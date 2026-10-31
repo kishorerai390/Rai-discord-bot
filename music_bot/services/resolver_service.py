@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import tempfile
 import time
 import traceback
@@ -1045,18 +1046,35 @@ def get_ffmpeg_executable() -> str:
     return "ffmpeg"
 
 
+_CACHED_JS_RUNTIMES: Optional[Dict[str, Any]] = None
+
 def _detect_js_runtimes() -> Dict[str, Any]:
     """Detect available JavaScript runtimes (Node.js or Deno) for yt-dlp EJS challenge solver."""
+    global _CACHED_JS_RUNTIMES
+    if _CACHED_JS_RUNTIMES is not None:
+        return _CACHED_JS_RUNTIMES
+
     runtimes: Dict[str, Any] = {}
 
+    def _can_run(binary: Union[str, Path]) -> bool:
+        try:
+            p = Path(binary)
+            if not (p.is_file() and os.access(p, os.X_OK)):
+                return False
+            res = subprocess.run([str(p), "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.5)
+            return res.returncode == 0
+        except Exception:
+            return False
+
     node_path = shutil.which("node")
-    if not node_path:
+    if not (node_path and _can_run(node_path)):
+        node_path = None
         for candidate in [
             "/usr/bin/node",
             "/usr/local/bin/node",
             "/opt/render/project/.nvm/versions/node/default/bin/node",
         ]:
-            if Path(candidate).exists():
+            if _can_run(candidate):
                 node_path = candidate
                 break
 
@@ -1064,23 +1082,25 @@ def _detect_js_runtimes() -> Dict[str, Any]:
         runtimes["node"] = {"path": node_path}
 
     deno_path = shutil.which("deno")
-    if not deno_path:
+    if not (deno_path and _can_run(deno_path)):
+        deno_path = None
         for candidate in [
-            Path(__file__).resolve().parent.parent.parent / ".deno" / "bin" / "deno",
-            Path.home() / ".deno" / "bin" / "deno",
+            Path("/usr/local/deno/bin/deno"),
             Path("/usr/local/bin/deno"),
             Path("/usr/bin/deno"),
+            Path.home() / ".deno" / "bin" / "deno",
+            Path(__file__).resolve().parent.parent.parent / ".deno" / "bin" / "deno",
             Path(".tools/bin/deno"),
-            Path("/root/.deno/bin/deno"),
             Path("/opt/render/.deno/bin/deno"),
         ]:
-            if candidate.exists():
+            if _can_run(candidate):
                 deno_path = str(candidate)
                 break
 
     if deno_path:
         runtimes["deno"] = {"path": deno_path}
 
+    _CACHED_JS_RUNTIMES = runtimes
     return runtimes
 
 
