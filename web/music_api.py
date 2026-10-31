@@ -117,21 +117,30 @@ class MusicApiRouter:
         channel_name: Optional[str] = None,
         text_channel: Optional[Any] = None,
     ) -> None:
-        """Send formatted Discord notification matching slash-command style when an action is executed from the web app."""
+        """Send formatted Discord notification matching slash-command style directly into the respective voice channel's text chat."""
         if not guild:
             return
         try:
             target_text_ch = text_channel
-            if not target_text_ch and hasattr(guild, "system_channel") and guild.system_channel:
-                target_text_ch = guild.system_channel
-            if not target_text_ch and hasattr(guild, "text_channels"):
-                target_text_ch = next((c for c in guild.text_channels if hasattr(c, "permissions_for") and c.permissions_for(guild.me).send_messages), None)
 
+            # Prioritize the respective selected voice channel text chat
+            if not target_text_ch:
+                vc = getattr(guild, "voice_client", None)
+                vch = getattr(vc, "channel", None)
+                if vch and hasattr(vch, "send") and hasattr(vch, "permissions_for"):
+                    try:
+                        p = vch.permissions_for(guild.me)
+                        if getattr(p, "send_messages", False):
+                            target_text_ch = vch
+                    except Exception:
+                        pass
+
+            # Only post if a dedicated voice channel text chat is targeted (never spam #general or system channel)
             if not target_text_ch or not hasattr(target_text_ch, "send"):
                 return
 
             user_mention = f"<@{user_id}>" if user_id else "@User"
-            web_url = "https://rai-music-rgpzau.v2.appdeploy.ai"
+            web_url = "https://rai-discord-bot.onrender.com"
             act_upper = action.upper()
 
             nl = chr(10)
@@ -162,7 +171,11 @@ class MusicApiRouter:
             else:
                 content = f"{user_mention} used `/{action.lower()}` on the [web app]({web_url})"
 
-            res = target_text_ch.send(content)
+            # Send notice with suppressed embeds so giant screenshot previews are never embedded
+            send_kwargs = {}
+            if hasattr(target_text_ch.send, "__code__") and "suppress_embeds" in target_text_ch.send.__code__.co_varnames:
+                send_kwargs["suppress_embeds"] = True
+            res = target_text_ch.send(content, **send_kwargs)
             if inspect.isawaitable(res):
                 await res
         except Exception as e:
@@ -1382,7 +1395,7 @@ class MusicApiRouter:
                         msg = f"Rem joined #{vc_name} 🔊"
                         await self.db.mark_web_action_completed(action_id, {"status": "connected", "channel": vc_name, "channel_id": vc_id_str})
                         self._broadcast_music_update(str(guild_id_val), action, extra={"channel": vc_name, "channel_id": vc_id_str})
-                        asyncio.create_task(self._send_web_discord_notice(g, user_id, action, channel_name=vc_name, text_channel=txt_channel if "txt_channel" in locals() else None))
+                        asyncio.create_task(self._send_web_discord_notice(g, user_id, action, channel_name=vc_name, text_channel=target_vc))
                         return json_success({"action_id": action_id, "action": action, "status": "CONNECTED", "channel": vc_name, "channel_id": vc_id_str, "message": msg})
 
             vl_player = g.voice_client if g else None
@@ -1499,7 +1512,7 @@ class MusicApiRouter:
                                 self._broadcast_music_update(str(guild_id_val), action, extra={"title": title, "channel": vc_ch_name})
                                 is_pl = bool(hasattr(tracks, "tracks"))
                                 trk_cnt = len(tracks.tracks) if is_pl else 1
-                                asyncio.create_task(self._send_web_discord_notice(g, user_id, action, title=title, is_playlist=is_pl, track_count=trk_cnt, channel_name=vc_ch_name))
+                                asyncio.create_task(self._send_web_discord_notice(g, user_id, action, title=title, is_playlist=is_pl, track_count=trk_cnt, channel_name=vc_ch_name, text_channel=getattr(vl_player, "channel", None)))
                                 return json_success({"action_id": action_id, "action": action, "status": "PLAYING" if (action == "PLAY_NOW" or not vl_player.is_playing) else "ENQUEUED", "title": title, "channel": vc_ch_name, "message": msg})
 
                     elif action in ("LEAVE_VOICE", "DISCONNECT", "LEAVE"):
