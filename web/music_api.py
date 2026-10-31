@@ -140,7 +140,7 @@ class MusicApiRouter:
                 return
 
             user_mention = f"<@{user_id}>" if user_id else "@User"
-            web_url = "https://rai-discord-bot.onrender.com"
+            web_url = (os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/") or "https://rai-discord-bot.onrender.com")
             act_upper = action.upper()
 
             nl = chr(10)

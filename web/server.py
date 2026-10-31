@@ -407,12 +407,12 @@ class RaiCommunityOSServer:
         allowed_origin = None
         if origin:
             clean_orig = origin.strip().lower()
-            pub_base = (os.getenv("PUBLIC_BASE_URL", "").strip().lower() or "https://rai-music-rgpzau.v2.appdeploy.ai")
+            pub_base = (os.getenv("PUBLIC_BASE_URL", "").strip().lower() or "https://rai-discord-bot.onrender.com")
             if (
                 clean_orig.startswith("http://localhost:")
                 or clean_orig.startswith("http://127.0.0.1:")
                 or clean_orig == pub_base.rstrip("/")
-                or clean_orig == "https://rai-music-rgpzau.v2.appdeploy.ai"
+                or clean_orig == "https://rai-discord-bot.onrender.com"
                 or clean_orig.endswith(".appdeploy.ai")
                 or clean_orig == "https://rai-discord-bot.onrender.com"
             ):
