@@ -5758,3 +5758,8 @@ select:focus-visible {
   .bar-right-col { width: 18%; }
   .bar-volume .bar-vol-slider, .bar-volume .bar-vol-text { display: none; }
 }
+
+@media (max-width: 600px) {
+  .top-actions .connect-button { font-size: 10px !important; white-space: nowrap; gap: 5px; padding: 9px 10px; min-height: 38px; }
+  .top-actions .connect-button svg { width: 14px; height: 14px; flex: 0 0 auto; }
+}
