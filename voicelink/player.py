@@ -575,10 +575,17 @@ class Player(VoiceProtocol):
             if not embed.color:
                 embed.color = Config().embed_color
 
+            # Prioritize voice channel integrated text chat so controls post directly into the VC chat
+            vc_chat = self.channel if (self.channel and hasattr(self.channel, "send") and hasattr(self.channel, "permissions_for") and getattr(self.channel.permissions_for(self.guild.me), "send_messages", False)) else None
             target_ctx = self.context
-            text_channel = getattr(target_ctx, "channel", None)
+            text_channel = vc_chat or getattr(target_ctx, "channel", None)
             if not text_channel and self.guild:
                 text_channel = self.guild.system_channel or next((c for c in self.guild.text_channels if c.permissions_for(self.guild.me).send_messages), None)
+            if target_ctx and text_channel and hasattr(target_ctx, "channel") and target_ctx.channel != text_channel:
+                try:
+                    target_ctx.channel = text_channel
+                except Exception:
+                    pass
 
             if not self.controller:
                 if request_channel_data := self.settings.get("music_request_channel"):
@@ -589,12 +596,20 @@ class Player(VoiceProtocol):
                         except errors.NotFound:
                             self.controller = None
                 
-                # Send a new controller message if none exists
+                # Send a new controller message directly into the voice channel's integrated text chat if available
                 if not self.controller:
-                    try:
-                        self.controller = await dispatch_message(target_ctx, content=embed, view=view, delete_after=None, requires_fetch=True)
-                    except Exception as e:
-                        self._logger.warning(f"dispatch_message via target_ctx failed ({e}), falling back to direct channel send")
+                    if vc_chat:
+                        try:
+                            self.controller = await vc_chat.send(embed=embed, view=view)
+                        except Exception as e:
+                            self._logger.warning(f"Posting controller to vc_chat #{getattr(vc_chat, 'name', 'vc')} failed ({e}), falling back to target_ctx")
+                            self.controller = None
+
+                    if not self.controller:
+                        try:
+                            self.controller = await dispatch_message(target_ctx, content=embed, view=view, delete_after=None, requires_fetch=True)
+                        except Exception as e:
+                            self._logger.warning(f"dispatch_message via target_ctx failed ({e}), falling back to direct channel send")
 
                     if not self.controller and text_channel:
                         self.controller = await text_channel.send(embed=embed, view=view)
@@ -605,10 +620,18 @@ class Player(VoiceProtocol):
                 except errors.NotFound:
                     self.controller = None
                     
-                try:
-                    self.controller = await dispatch_message(target_ctx, content=embed, view=view, delete_after=None, requires_fetch=True)
-                except Exception as e:
-                    self._logger.warning(f"dispatch_message via target_ctx failed ({e}), falling back to direct channel send")
+                if vc_chat:
+                    try:
+                        self.controller = await vc_chat.send(embed=embed, view=view)
+                    except Exception as e:
+                        self._logger.warning(f"Reposting controller to vc_chat #{getattr(vc_chat, 'name', 'vc')} failed ({e}), falling back to target_ctx")
+                        self.controller = None
+
+                if not self.controller:
+                    try:
+                        self.controller = await dispatch_message(target_ctx, content=embed, view=view, delete_after=None, requires_fetch=True)
+                    except Exception as e:
+                        self._logger.warning(f"dispatch_message via target_ctx failed ({e}), falling back to direct channel send")
 
                 if not self.controller and text_channel:
                     self.controller = await text_channel.send(embed=embed, view=view)
@@ -637,8 +660,14 @@ class Player(VoiceProtocol):
     async def is_position_fresh(self):
         """Checks if the current controller message is among the most recent messages."""
         try:
-            channel = getattr(self.context, "channel", None) or getattr(self.controller, "channel", None)
-            if not channel or not self.controller:
+            if not self.controller:
+                return False
+            # If voice channel text chat is available but controller is posted elsewhere, refresh it into VC chat
+            if self.channel and hasattr(self.channel, "id") and getattr(self.controller.channel, "id", None) != self.channel.id:
+                if hasattr(self.channel, "permissions_for") and getattr(self.channel.permissions_for(self.guild.me), "send_messages", False):
+                    return False
+            channel = getattr(self.controller, "channel", None) or getattr(self.context, "channel", None)
+            if not channel:
                 return False
             async for message in channel.history(limit=5):
                 if message.id == self.controller.id:

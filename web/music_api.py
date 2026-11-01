@@ -149,27 +149,27 @@ class MusicApiRouter:
                 if is_playlist:
                     tot = processed_count or track_count
                     content = (
-                        f"{user_mention} used `{cmd_name}` on the [web app]({web_url}){nl}{nl}"
+                        f"{user_mention} used `{cmd_name}` on the [web app](<{web_url}>){nl}{nl}"
                         f"🌊 **{user_mention}** Added **{track_count} track(s)** from **{title or 'Playlist'}** to the queue.{nl}"
                         f"> Processed **{tot}** track(s)"
                     )
                 else:
                     content = (
-                        f"{user_mention} used `{cmd_name}` on the [web app]({web_url}){nl}{nl}"
+                        f"{user_mention} used `{cmd_name}` on the [web app](<{web_url}>){nl}{nl}"
                         f"🌊 **{user_mention}** Added **{title or 'track'}** to the queue."
                     )
             elif act_upper in ("CONNECT_VOICE", "JOIN_VOICE"):
-                content = f"{user_mention} used `/connect` on the [web app]({web_url}){nl}🔊 Joined **#{channel_name or 'Voice'}**"
+                content = f"{user_mention} used `/connect` on the [web app](<{web_url}>){nl}🔊 Joined **#{channel_name or 'Voice'}**"
             elif act_upper == "SKIP":
-                content = f"{user_mention} used `/skip` on the [web app]({web_url})"
+                content = f"{user_mention} used `/skip` on the [web app](<{web_url}>)"
             elif act_upper == "PAUSE":
-                content = f"{user_mention} used `/pause` on the [web app]({web_url})"
+                content = f"{user_mention} used `/pause` on the [web app](<{web_url}>)"
             elif act_upper == "RESUME":
-                content = f"{user_mention} used `/resume` on the [web app]({web_url})"
+                content = f"{user_mention} used `/resume` on the [web app](<{web_url}>)"
             elif act_upper == "STOP":
-                content = f"{user_mention} used `/stop` on the [web app]({web_url})"
+                content = f"{user_mention} used `/stop` on the [web app](<{web_url}>)"
             else:
-                content = f"{user_mention} used `/{action.lower()}` on the [web app]({web_url})"
+                content = f"{user_mention} used `/{action.lower()}` on the [web app](<{web_url}>)"
 
             # Send notice with suppressed embeds so giant screenshot previews are never embedded
             send_kwargs = {}
@@ -581,13 +581,14 @@ class MusicApiRouter:
                 track = vl_player.current
                 total = int(track.length / 1000) if getattr(track, "length", None) else 0
                 elapsed = int(vl_player.position / 1000) if getattr(vl_player, "position", None) else 0
-                is_playing = bool(getattr(vl_player, "is_playing", False))
-                is_paused = bool(getattr(vl_player, "is_paused", False))
+                is_paused = vl_player.is_paused() if callable(getattr(vl_player, "is_paused", None)) else bool(getattr(vl_player, "is_paused", False))
+                raw_playing = vl_player.is_playing() if callable(getattr(vl_player, "is_playing", None)) else bool(getattr(vl_player, "is_playing", False))
+                is_playing = raw_playing and not is_paused
                 q_cnt = getattr(getattr(vl_player, "queue", None), "count", 0)
 
                 data = {
                     "guild_id": str(guild_id),
-                    "state": "PLAYING" if is_playing else ("PAUSED" if is_paused else "IDLE"),
+                    "state": "PAUSED" if is_paused else ("PLAYING" if is_playing else "IDLE"),
                     "is_playing": is_playing,
                     "is_paused": is_paused,
                     "current_track": {
@@ -1373,10 +1374,14 @@ class MusicApiRouter:
                                     self.author = user_obj
                                     self.user = user_obj
                                     self.interaction = None
-                            txt_channel = (
-                                g.system_channel
-                                or next((c for c in g.text_channels if c.permissions_for(g.me).send_messages), None)
-                            )
+                            txt_channel = target_vc if (hasattr(target_vc, "send") and hasattr(target_vc, "permissions_for") and target_vc.permissions_for(g.me).send_messages) else None
+                            if not txt_channel:
+                                txt_channel = getattr(vl_player, "channel", None)
+                            if not txt_channel:
+                                txt_channel = (
+                                    g.system_channel
+                                    or next((c for c in g.text_channels if c.permissions_for(g.me).send_messages), None)
+                                )
                             author_mem = g.get_member(int(user_id)) if user_id else g.me
                             if not author_mem:
                                 author_mem = g.me
@@ -1411,14 +1416,18 @@ class MusicApiRouter:
                     if action == "PAUSE":
                         await vl_player.set_pause(True)
                         await self.db.mark_web_action_completed(action_id, {"status": "paused", "message": "Playback paused"})
-                        self._broadcast_music_update(str(guild_id_val), action)
-                        return json_success({"action_id": action_id, "action": action, "status": "PAUSED", "message": "Playback paused ⏸️"})
+                        self._broadcast_music_update(str(guild_id_val), action, extra={"is_paused": True, "is_playing": False, "state": "PAUSED"})
+                        if hasattr(vl_player, "invoke_controller"):
+                            asyncio.create_task(vl_player.invoke_controller())
+                        return json_success({"action_id": action_id, "action": action, "status": "PAUSED", "is_paused": True, "is_playing": False, "message": "Playback paused ⏸️"})
 
                     elif action == "RESUME" or (action == "PLAY" and not (payload.get("query") or payload.get("url"))):
                         await vl_player.set_pause(False)
                         await self.db.mark_web_action_completed(action_id, {"status": "resumed", "message": "Playback resumed"})
-                        self._broadcast_music_update(str(guild_id_val), action)
-                        return json_success({"action_id": action_id, "action": action, "status": "PLAYING", "message": "Playback resumed ▶️"})
+                        self._broadcast_music_update(str(guild_id_val), action, extra={"is_paused": False, "is_playing": True, "state": "PLAYING"})
+                        if hasattr(vl_player, "invoke_controller"):
+                            asyncio.create_task(vl_player.invoke_controller())
+                        return json_success({"action_id": action_id, "action": action, "status": "PLAYING", "is_paused": False, "is_playing": True, "message": "Playback resumed ▶️"})
 
                     elif action in ("SKIP", "NEXT"):
                         await vl_player.stop()
@@ -1528,6 +1537,8 @@ class MusicApiRouter:
                                 is_playing = vl_player.is_playing() if callable(vl_player.is_playing) else bool(vl_player.is_playing)
                                 if not is_playing or not getattr(vl_player, "current", None):
                                     await vl_player.do_next()
+                                if hasattr(vl_player, "invoke_controller"):
+                                    asyncio.create_task(vl_player.invoke_controller(repost=True))
 
                                 raw_ch_name = getattr(getattr(vl_player, "channel", None), "name", None) or (getattr(target_vc, "name", None) if "target_vc" in locals() and target_vc else "Voice")
                                 vc_ch_name = str(raw_ch_name) if isinstance(raw_ch_name, str) else "Voice"

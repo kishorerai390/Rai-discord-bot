@@ -32,6 +32,7 @@ import {
   SkipForward,
   Sparkles,
   Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -113,6 +114,7 @@ export default function App() {
   // Inputs & states
   const [trackQuery, setTrackQuery] = useState('');
   const [selectedVcId, setSelectedVcId] = useState('');
+  const [volume, setVolume] = useState<number>(85);
   const [soundCategory, setSoundCategory] = useState('All');
   const [soundSearch, setSoundSearch] = useState('');
   const [commandCategory, setCommandCategory] = useState('All');
@@ -189,6 +191,9 @@ export default function App() {
           setLiveSession(sData);
           if (sData.voice_channel_id) {
             setSelectedVcId(String(sData.voice_channel_id));
+          }
+          if (sData.volume !== undefined && sData.volume !== null) {
+            setVolume(Number(sData.volume));
           }
           setLiveBridgeReady(true);
           setBotReachable(true);
@@ -297,7 +302,14 @@ export default function App() {
 
   // Real-time track formatting
   const currentTrack = liveSession?.current_track;
-  const isPlaying = Boolean(liveSession?.is_playing);
+  const isPaused = Boolean(liveSession?.is_paused) || liveSession?.state === 'PAUSED';
+  const isPlaying = (Boolean(liveSession?.is_playing) || liveSession?.state === 'PLAYING') && !isPaused;
+
+  const handleVolume = async (newVol: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(newVol)));
+    setVolume(clamped);
+    await runLiveControl('VOLUME', { volume: clamped });
+  };
   const positionSec = Number(liveSession?.position_seconds || 0);
   const durationSec = Number(liveSession?.duration_seconds || currentTrack?.duration || 0);
   const formatTime = (sec: number) => {
@@ -623,11 +635,35 @@ export default function App() {
                       </div>
 
                       <div className="player-controls">
-                        <button onClick={() => runLiveControl('PREVIOUS')} aria-label="Previous"><SkipBack size={19} /></button>
-                        <button className="main-play" onClick={() => runLiveControl(isPlaying ? 'PAUSE' : 'RESUME')} aria-label="Play/Pause">
+                        <button onClick={() => runLiveControl('PREVIOUS')} title="Previous Track" aria-label="Previous"><SkipBack size={19} /></button>
+                        <button
+                          className="main-play"
+                          onClick={() => runLiveControl(isPlaying ? 'PAUSE' : 'RESUME')}
+                          title={isPlaying ? 'Pause (Click to Pause)' : 'Resume (Click to Play)'}
+                          aria-label={isPlaying ? 'Pause' : 'Resume'}
+                        >
                           {isPlaying ? <Pause size={21} fill="currentColor" /> : <Play size={21} fill="currentColor" />}
                         </button>
-                        <button onClick={() => runLiveControl('SKIP')} aria-label="Skip"><SkipForward size={19} /></button>
+                        <button onClick={() => runLiveControl('SKIP')} title="Skip Track" aria-label="Skip"><SkipForward size={19} /></button>
+                      </div>
+
+                      <div className="volume-control" style={{ maxWidth: 280, margin: '10px auto 0 auto' }}>
+                        <button
+                          style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}
+                          onClick={() => handleVolume(volume === 0 ? 85 : 0)}
+                          title={volume === 0 ? 'Unmute' : 'Mute'}
+                        >
+                          {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                        </button>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          value={volume}
+                          onChange={e => handleVolume(Number(e.target.value))}
+                          aria-label="Volume Slider"
+                        />
+                        <span>{volume}%</span>
                       </div>
                     </div>
                   </div>
@@ -772,11 +808,35 @@ export default function App() {
                   </div>
 
                   <div className="player-controls">
-                    <button onClick={() => runLiveControl('PREVIOUS')} aria-label="Previous"><SkipBack size={21} /></button>
-                    <button className="main-play" onClick={() => runLiveControl(isPlaying ? 'PAUSE' : 'RESUME')} aria-label="Play/Pause">
+                    <button onClick={() => runLiveControl('PREVIOUS')} title="Previous Track" aria-label="Previous"><SkipBack size={21} /></button>
+                    <button
+                      className="main-play"
+                      onClick={() => runLiveControl(isPlaying ? 'PAUSE' : 'RESUME')}
+                      title={isPlaying ? 'Pause (Click to Pause)' : 'Resume (Click to Play)'}
+                      aria-label={isPlaying ? 'Pause' : 'Resume'}
+                    >
                       {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
                     </button>
-                    <button onClick={() => runLiveControl('SKIP')} aria-label="Skip"><SkipForward size={21} /></button>
+                    <button onClick={() => runLiveControl('SKIP')} title="Skip Track" aria-label="Skip"><SkipForward size={21} /></button>
+                  </div>
+
+                  <div className="volume-control" style={{ maxWidth: 280, margin: '10px auto 0 auto' }}>
+                    <button
+                      style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}
+                      onClick={() => handleVolume(volume === 0 ? 85 : 0)}
+                      title={volume === 0 ? 'Unmute' : 'Mute'}
+                    >
+                      {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                    </button>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={volume}
+                      onChange={e => handleVolume(Number(e.target.value))}
+                      aria-label="Volume Slider"
+                    />
+                    <span>{volume}%</span>
                   </div>
 
                   <div className="deck-quick-input" style={{ marginTop: 20 }}>
