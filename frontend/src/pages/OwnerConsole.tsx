@@ -20,7 +20,8 @@ import {
   Radio,
   Clock,
   Database,
-  ArrowRight
+  ArrowRight,
+  Megaphone
 } from 'lucide-react';
 
 interface OwnerConsoleProps {

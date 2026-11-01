@@ -257,7 +257,7 @@ class Basic(commands.Cog):
                 position = await player.add_track(tracks[0], start_time=format_to_ms(start), end_time=format_to_ms(end))
                 await announce_track(ctx, tracks[0], queued=position >= 1 and player.is_playing)
         finally:
-            if not player.is_playing:
+            if not player.is_playing and getattr(player, "current", None) is None:
                 if getattr(player, "volume", 100) <= 0:
                     await player.set_volume(80)
                 await player.do_next()
@@ -326,7 +326,7 @@ class Basic(commands.Cog):
                 position = await player.add_track(tracks[0])
                 await announce_track(interaction, tracks[0], queued=position >= 1 and player.is_playing)
         finally:
-            if not player.is_playing:
+            if not player.is_playing and getattr(player, "current", None) is None:
                 await player.do_next()
 
     @commands.hybrid_command(name="search", aliases=get_aliases("search"))
@@ -373,7 +373,7 @@ class Basic(commands.Cog):
                 position = await player.add_track(track)
                 await announce_track(ctx, track, queued=already_playing or index > 0 or (position >= 1 and player.is_playing))
 
-            if not player.is_playing:
+            if not player.is_playing and getattr(player, "current", None) is None:
                 await player.do_next()
 
     @commands.hybrid_command(name="playtop", aliases=get_aliases("playtop"))

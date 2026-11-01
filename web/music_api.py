@@ -1307,7 +1307,7 @@ class MusicApiRouter:
                         res_err = getattr(AudioResolver, "last_resolver_error", None) or f"Could not find or resolve track for: '{query}'"
                         return json_error("RESOLVE_FAILED", res_err, status=404)
 
-                elif action == "PLAY_NOW":
+                elif action in ("PLAY_NOW", "PLAY"):
                     query = payload.get("query", "").strip()
                     title_hint = payload.get("title", "").strip() or None
                     artist_hint = payload.get("artist", "").strip() or None
@@ -1318,18 +1318,22 @@ class MusicApiRouter:
                             query, user_id, "Web User", title_hint=title_hint, artist_hint=artist_hint
                         )
                         if track:
-                            if session.is_playing:
-                                session.queue.appendleft(track)
-                                await MusicPlayerService.skip(self.bot, session)
+                            is_active = session.is_playing or session.has_active_track
+                            if is_active:
+                                session.queue.append(track)
+                                msg = f"Added '{track.title}' to queue ➕"
+                                await MusicPlayerService.send_now_playing_panel(session)
+                                await self.db.mark_web_action_completed(action_id, {"status": "enqueued", "title": track.title, "message": msg})
+                                return json_success({"action_id": action_id, "action": action, "status": "ENQUEUED", "title": track.title, "message": msg})
                             else:
                                 if session.voice_client and session.voice_client.is_connected():
                                     await MusicPlayerService.start_playback(self.bot, session, track)
                                 else:
-                                    session.queue.appendleft(track)
-                            await MusicPlayerService.send_now_playing_panel(session)
-                            msg = f"Playing '{track.title}' immediately! ⚡"
-                            await self.db.mark_web_action_completed(action_id, {"status": "playing_now", "title": track.title, "message": msg})
-                            return json_success({"action_id": action_id, "action": action, "status": "PLAYING_NOW", "title": track.title, "message": msg})
+                                    session.queue.append(track)
+                                await MusicPlayerService.send_now_playing_panel(session)
+                                msg = f"Playing '{track.title}' immediately! ⚡"
+                                await self.db.mark_web_action_completed(action_id, {"status": "playing", "title": track.title, "message": msg})
+                                return json_success({"action_id": action_id, "action": action, "status": "PLAYING", "title": track.title, "message": msg})
                         res_err = getattr(AudioResolver, "last_resolver_error", None) or f"Could not find or resolve track for: '{query}'"
                         return json_error("RESOLVE_FAILED", res_err, status=404)
 
@@ -1741,21 +1745,22 @@ class MusicApiRouter:
                                     pass
 
                             if tracks:
+                                is_playing = vl_player.is_playing() if callable(vl_player.is_playing) else bool(vl_player.is_playing)
+                                has_current = getattr(vl_player, "current", None) is not None
+                                is_active = is_playing or has_current
+
+                                # When a song is playing or active, always append to the queue without interrupting!
+                                at_front = False
                                 if hasattr(tracks, "tracks"):
-                                    await vl_player.add_track(tracks.tracks, at_front=(action == "PLAY_NOW"), duplicate=True)
+                                    await vl_player.add_track(tracks.tracks, at_front=at_front, duplicate=True)
                                     title = getattr(tracks, "name", q_str)
                                 else:
                                     trk = tracks[0] if isinstance(tracks, list) else tracks
-                                    await vl_player.add_track(trk, at_front=(action == "PLAY_NOW"), duplicate=True)
+                                    await vl_player.add_track(trk, at_front=at_front, duplicate=True)
                                     title = getattr(trk, "title", q_str)
 
-                                is_playing = vl_player.is_playing() if callable(vl_player.is_playing) else bool(vl_player.is_playing)
-                                has_current = getattr(vl_player, "current", None) is not None
-
-                                if action == "PLAY_NOW" and (is_playing or has_current):
-                                    if hasattr(vl_player, "stop"):
-                                        await vl_player.stop()
-                                elif not is_playing or not has_current:
+                                # Only trigger next track if the player is completely idle / stopped
+                                if not is_active:
                                     if hasattr(vl_player, "do_next"):
                                         await vl_player.do_next()
 
@@ -1764,13 +1769,13 @@ class MusicApiRouter:
 
                                 raw_ch_name = getattr(getattr(vl_player, "channel", None), "name", None) or (getattr(target_vc, "name", None) if "target_vc" in locals() and target_vc else "Voice")
                                 vc_ch_name = str(raw_ch_name) if isinstance(raw_ch_name, str) else "Voice"
-                                msg = f"Rem is now playing '{title}' in #{vc_ch_name} 🎶" if (action == "PLAY_NOW" or not is_playing) else f"Added '{title}' to queue in #{vc_ch_name} ➕"
-                                await self.db.mark_web_action_completed(action_id, {"status": "playing" if (action == "PLAY_NOW" or not is_playing) else "enqueued", "title": title, "channel": vc_ch_name})
-                                self._broadcast_music_update(str(guild_id_val), action, extra={"title": title, "channel": vc_ch_name})
+                                msg = f"Added '{title}' to queue in #{vc_ch_name} ➕" if is_active else f"Rem is now playing '{title}' in #{vc_ch_name} 🎶"
+                                await self.db.mark_web_action_completed(action_id, {"status": "enqueued" if is_active else "playing", "title": title, "channel": vc_ch_name})
+                                self._broadcast_music_update(str(guild_id_val), action, extra={"title": title, "channel": vc_ch_name, "enqueued": is_active})
                                 is_pl = bool(hasattr(tracks, "tracks"))
                                 trk_cnt = len(tracks.tracks) if is_pl else 1
                                 asyncio.create_task(self._send_web_discord_notice(g, user_id, action, title=title, is_playlist=is_pl, track_count=trk_cnt, channel_name=vc_ch_name, text_channel=getattr(vl_player, "channel", None)))
-                                return json_success({"action_id": action_id, "action": action, "status": "PLAYING" if (action == "PLAY_NOW" or not is_playing) else "ENQUEUED", "title": title, "channel": vc_ch_name, "message": msg})
+                                return json_success({"action_id": action_id, "action": action, "status": "ENQUEUED" if is_active else "PLAYING", "title": title, "channel": vc_ch_name, "message": msg})
                             else:
                                 return json_error("TRACK_NOT_FOUND", f"Could not find any tracks matching '{q_str}'. Try another search or paste a direct music URL! 🎵", status=404)
 

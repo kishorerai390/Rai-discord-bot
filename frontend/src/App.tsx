@@ -504,9 +504,20 @@ export default function App() {
       return;
     }
     const targetVc = selectedVcId || (liveSession?.voice_channel_id ? String(liveSession.voice_channel_id) : '');
-    notify(`Searching "${q.length > 30 ? q.slice(0, 30) + '...' : q}"... 🎵`, 'music');
+    const isCurrentlyActive = Boolean(
+      liveSession?.is_playing ||
+      liveSession?.is_active ||
+      liveSession?.current_track ||
+      (liveSession?.state && liveSession?.state !== 'IDLE' && liveSession?.state !== 'DISCONNECTED')
+    );
+    notify(
+      isCurrentlyActive
+        ? `Adding "${q.length > 30 ? q.slice(0, 30) + '...' : q}" to queue... ➕`
+        : `Searching "${q.length > 30 ? q.slice(0, 30) + '...' : q}"... 🎵`,
+      'music'
+    );
     setTrackQuery('');
-    await runLiveControl('PLAY_NOW', { query: q, channel_id: targetVc });
+    await runLiveControl(isCurrentlyActive ? 'ENQUEUE' : 'PLAY', { query: q, channel_id: targetVc });
   };
 
   // Stop Playback
@@ -954,7 +965,15 @@ export default function App() {
                     onKeyDown={e => { if (e.key === 'Enter') handlePlayQuery(); }}
                   />
                   <button className="primary-button" onClick={() => handlePlayQuery()}>
-                    <Play size={15} fill="currentColor" /> Play in VC
+                    {Boolean(liveSession?.is_playing || liveSession?.current_track || liveSession?.is_active) ? (
+                      <>
+                        <ListMusic size={15} /> Add to Queue
+                      </>
+                    ) : (
+                      <>
+                        <Play size={15} fill="currentColor" /> Play in VC
+                      </>
+                    )}
                   </button>
                 </div>
 
