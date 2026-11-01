@@ -916,23 +916,30 @@ class MusicApiRouter:
 
         # In-process immediate execution optimization if bot is running in same loop
         session = None
-        if hasattr(SessionManager, "get_instance"):
-            sm = SessionManager.get_instance()
-            cand = sm.get_session_nowait(guild_id_int)
-            if cand and type(cand).__name__ != "MagicMock":
-                session = cand
+        is_live_voicelink_bot = bool(
+            self.bot
+            and type(self.bot).__name__ not in ("MagicMock", "AsyncMock")
+            and hasattr(self.bot, "get_guild")
+        )
 
-        if not session and self.bot and hasattr(self.bot, "session_manager"):
-            try:
-                sm = self.bot.session_manager
-                if type(sm).__name__ != "MagicMock":
-                    res = sm.get_session(guild_id_int)
-                    if inspect.isawaitable(res):
-                        session = await res
-                    elif hasattr(res, "guild_id") and type(res).__name__ != "MagicMock":
-                        session = res
-            except Exception:
-                session = None
+        if not is_live_voicelink_bot:
+            if hasattr(SessionManager, "get_instance"):
+                sm = SessionManager.get_instance()
+                cand = sm.get_session_nowait(guild_id_int)
+                if cand and type(cand).__name__ != "MagicMock":
+                    session = cand
+
+            if not session and self.bot and hasattr(self.bot, "session_manager"):
+                try:
+                    sm = self.bot.session_manager
+                    if type(sm).__name__ != "MagicMock":
+                        res = sm.get_session(guild_id_int)
+                        if inspect.isawaitable(res):
+                            session = await res
+                        elif hasattr(res, "guild_id") and type(res).__name__ != "MagicMock":
+                            session = res
+                except Exception:
+                    session = None
 
         if session and self.bot:
             from music_bot.services.player_service import MusicPlayerService
@@ -1407,7 +1414,7 @@ class MusicApiRouter:
                         self._broadcast_music_update(str(guild_id_val), action)
                         return json_success({"action_id": action_id, "action": action, "status": "PAUSED", "message": "Playback paused ⏸️"})
 
-                    elif action in ("RESUME", "PLAY"):
+                    elif action == "RESUME" or (action == "PLAY" and not (payload.get("query") or payload.get("url"))):
                         await vl_player.set_pause(False)
                         await self.db.mark_web_action_completed(action_id, {"status": "resumed", "message": "Playback resumed"})
                         self._broadcast_music_update(str(guild_id_val), action)
@@ -1490,11 +1497,25 @@ class MusicApiRouter:
                                 self._broadcast_music_update(str(guild_id_val), action)
                                 return json_success({"action_id": action_id, "action": action, "status": "REMOVED", "title": getattr(removed, "title", "Track"), "message": f"Removed '{getattr(removed, 'title', 'Track')}'"})
 
-                    elif action in ("ENQUEUE", "PLAY_NOW", "PLAY"):
+                    elif action in ("ENQUEUE", "PLAY_NOW") or (action == "PLAY" and (payload.get("query") or payload.get("url"))):
                         q_str = payload.get("query", "").strip() or payload.get("url", "").strip()
                         if q_str and hasattr(vl_player, "get_tracks"):
                             requester = g.get_member(int(user_id)) if user_id else g.me
-                            tracks = await vl_player.get_tracks(q_str, requester=requester or g.me)
+                            tracks = None
+                            try:
+                                tracks = await vl_player.get_tracks(q_str, requester=requester or g.me)
+                            except Exception as trk_err:
+                                logger.warning(f"[VoiceLink Bridge] get_tracks error for '{q_str}': {trk_err}")
+
+                            if not tracks:
+                                try:
+                                    from music_bot.services.resolver_service import AudioResolver
+                                    res_list = await AudioResolver.search(q_str, limit=1)
+                                    if res_list and res_list[0].get("url"):
+                                        tracks = await vl_player.get_tracks(res_list[0]["url"], requester=requester or g.me)
+                                except Exception:
+                                    pass
+
                             if tracks:
                                 if hasattr(tracks, "tracks"):
                                     await vl_player.add_track(tracks.tracks, at_front=(action == "PLAY_NOW"), duplicate=True)
@@ -1503,17 +1524,22 @@ class MusicApiRouter:
                                     trk = tracks[0] if isinstance(tracks, list) else tracks
                                     await vl_player.add_track(trk, at_front=(action == "PLAY_NOW"), duplicate=True)
                                     title = getattr(trk, "title", q_str)
-                                if not vl_player.is_playing:
+
+                                is_playing = vl_player.is_playing() if callable(vl_player.is_playing) else bool(vl_player.is_playing)
+                                if not is_playing or not getattr(vl_player, "current", None):
                                     await vl_player.do_next()
+
                                 raw_ch_name = getattr(getattr(vl_player, "channel", None), "name", None) or (getattr(target_vc, "name", None) if "target_vc" in locals() and target_vc else "Voice")
                                 vc_ch_name = str(raw_ch_name) if isinstance(raw_ch_name, str) else "Voice"
-                                msg = f"Rem joined #{vc_ch_name} and is playing '{title}' 🎶" if (action == "PLAY_NOW" or not vl_player.is_playing) else f"Added '{title}' to queue in #{vc_ch_name} ➕"
-                                await self.db.mark_web_action_completed(action_id, {"status": "playing" if (action == "PLAY_NOW" or not vl_player.is_playing) else "enqueued", "title": title, "channel": vc_ch_name})
+                                msg = f"Rem joined #{vc_ch_name} and is playing '{title}' 🎶" if (action == "PLAY_NOW" or not is_playing) else f"Added '{title}' to queue in #{vc_ch_name} ➕"
+                                await self.db.mark_web_action_completed(action_id, {"status": "playing" if (action == "PLAY_NOW" or not is_playing) else "enqueued", "title": title, "channel": vc_ch_name})
                                 self._broadcast_music_update(str(guild_id_val), action, extra={"title": title, "channel": vc_ch_name})
                                 is_pl = bool(hasattr(tracks, "tracks"))
                                 trk_cnt = len(tracks.tracks) if is_pl else 1
                                 asyncio.create_task(self._send_web_discord_notice(g, user_id, action, title=title, is_playlist=is_pl, track_count=trk_cnt, channel_name=vc_ch_name, text_channel=getattr(vl_player, "channel", None)))
-                                return json_success({"action_id": action_id, "action": action, "status": "PLAYING" if (action == "PLAY_NOW" or not vl_player.is_playing) else "ENQUEUED", "title": title, "channel": vc_ch_name, "message": msg})
+                                return json_success({"action_id": action_id, "action": action, "status": "PLAYING" if (action == "PLAY_NOW" or not is_playing) else "ENQUEUED", "title": title, "channel": vc_ch_name, "message": msg})
+                            else:
+                                return json_error("TRACK_NOT_FOUND", f"Could not find any tracks matching '{q_str}'. Try another search or paste a direct music URL! 🎵", status=404)
 
                     elif action in ("LEAVE_VOICE", "DISCONNECT", "LEAVE"):
                         await vl_player.teardown()

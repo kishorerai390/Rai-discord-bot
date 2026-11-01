@@ -344,17 +344,24 @@ def _start_immediate_health_server():
                                 elif action_name == "CLEAR_QUEUE":
                                     if hasattr(player, "clear_queue"):
                                         await player.clear_queue("queue")
-                                elif action_name in ("ENQUEUE", "PLAY_NOW"):
-                                    q_text = action_payload.get("query") or action_payload.get("title")
+                                elif action_name in ("ENQUEUE", "PLAY_NOW", "PLAY"):
+                                    q_text = action_payload.get("query") or action_payload.get("title") or action_payload.get("url")
                                     if q_text and hasattr(player, "get_tracks"):
-                                        tracks = await player.get_tracks(q_text)
+                                        req_mem = getattr(player.guild, "me", None)
+                                        tracks = await player.get_tracks(q_text, requester=req_mem)
                                         if tracks:
-                                            t_item = tracks[0] if isinstance(tracks, list) else tracks
-                                            if hasattr(player, "add_track"):
+                                            if hasattr(tracks, "tracks"):
+                                                t_item = tracks.tracks[0] if tracks.tracks else None
+                                            elif isinstance(tracks, list):
+                                                t_item = tracks[0] if tracks else None
+                                            else:
+                                                t_item = tracks
+                                            if t_item and hasattr(player, "add_track"):
                                                 await player.add_track(t_item, at_front=(action_name == "PLAY_NOW"))
-                                            if action_name == "PLAY_NOW" and getattr(player, "is_playing", False):
+                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
+                                            if action_name == "PLAY_NOW" and is_p:
                                                 await player.stop()
-                                            elif not getattr(player, "is_playing", False) and hasattr(player, "do_next"):
+                                            elif not is_p and hasattr(player, "do_next"):
                                                 await player.do_next()
                                 elif action_name == "RADIO":
                                     st = (action_payload.get("station") or action_payload.get("args") or "lofi").lower()
@@ -367,13 +374,15 @@ def _start_immediate_health_server():
                                     }
                                     url = stations.get(st, stations["lofi"])
                                     if hasattr(player, "get_tracks"):
-                                        tracks = await player.get_tracks(url)
+                                        req_mem = getattr(player.guild, "me", None)
+                                        tracks = await player.get_tracks(url, requester=req_mem)
                                         if tracks:
                                             t_item = tracks[0] if isinstance(tracks, list) else tracks
                                             await player.add_track(t_item, at_front=True)
-                                            if getattr(player, "is_playing", False):
+                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
+                                            if is_p:
                                                 await player.stop()
-                                            else:
+                                            elif hasattr(player, "do_next"):
                                                 await player.do_next()
                                 elif action_name == "SOUNDBOARD":
                                     s = (action_payload.get("sound") or action_payload.get("args") or "airhorn").lower()
@@ -389,13 +398,15 @@ def _start_immediate_health_server():
                                     }
                                     url = sfx_tracks.get(s, sfx_tracks["airhorn"])
                                     if hasattr(player, "get_tracks"):
-                                        tracks = await player.get_tracks(url)
+                                        req_mem = getattr(player.guild, "me", None)
+                                        tracks = await player.get_tracks(url, requester=req_mem)
                                         if tracks:
                                             t_item = tracks[0] if isinstance(tracks, list) else tracks
                                             await player.add_track(t_item, at_front=True)
-                                            if getattr(player, "is_playing", False):
+                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
+                                            if is_p:
                                                 await player.stop()
-                                            else:
+                                            elif hasattr(player, "do_next"):
                                                 await player.do_next()
                                 elif action_name == "VIBE":
                                     mood = (action_payload.get("mood") or action_payload.get("args") or "anime").lower()
@@ -409,12 +420,14 @@ def _start_immediate_health_server():
                                     }
                                     q_vibe = mood_queries.get(mood, mood_queries["anime"])
                                     if hasattr(player, "get_tracks"):
-                                        tracks = await player.get_tracks(q_vibe)
+                                        req_mem = getattr(player.guild, "me", None)
+                                        tracks = await player.get_tracks(q_vibe, requester=req_mem)
                                         if tracks:
-                                            items = tracks if isinstance(tracks, list) else [tracks]
+                                            items = tracks if isinstance(tracks, list) else (tracks.tracks if hasattr(tracks, "tracks") else [tracks])
                                             for itm in items[:10]:
                                                 await player.add_track(itm)
-                                            if not getattr(player, "is_playing", False):
+                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
+                                            if not is_p and hasattr(player, "do_next"):
                                                 await player.do_next()
                             except Exception as e:
                                 print(f"[BOT_DISPATCH_ERROR] {action_name}: {e}")
@@ -858,17 +871,24 @@ def _start_immediate_health_server():
                                 elif action_name == "CLEAR_QUEUE":
                                     if hasattr(player, "clear_queue"):
                                         await player.clear_queue("queue")
-                                elif action_name in ("ENQUEUE", "PLAY_NOW"):
-                                    q_text = action_payload.get("query") or action_payload.get("title")
+                                elif action_name in ("ENQUEUE", "PLAY_NOW", "PLAY"):
+                                    q_text = action_payload.get("query") or action_payload.get("title") or action_payload.get("url")
                                     if q_text and hasattr(player, "get_tracks"):
-                                        tracks = await player.get_tracks(q_text)
+                                        req_mem = getattr(player.guild, "me", None)
+                                        tracks = await player.get_tracks(q_text, requester=req_mem)
                                         if tracks:
-                                            t_item = tracks[0] if isinstance(tracks, list) else tracks
-                                            if hasattr(player, "add_track"):
+                                            if hasattr(tracks, "tracks"):
+                                                t_item = tracks.tracks[0] if tracks.tracks else None
+                                            elif isinstance(tracks, list):
+                                                t_item = tracks[0] if tracks else None
+                                            else:
+                                                t_item = tracks
+                                            if t_item and hasattr(player, "add_track"):
                                                 await player.add_track(t_item, at_front=(action_name == "PLAY_NOW"))
-                                            if action_name == "PLAY_NOW" and getattr(player, "is_playing", False):
+                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
+                                            if action_name == "PLAY_NOW" and is_p:
                                                 await player.stop()
-                                            elif not getattr(player, "is_playing", False) and hasattr(player, "do_next"):
+                                            elif not is_p and hasattr(player, "do_next"):
                                                 await player.do_next()
                                 elif action_name == "RADIO":
                                     st = (action_payload.get("station") or action_payload.get("args") or "lofi").lower()
@@ -881,13 +901,15 @@ def _start_immediate_health_server():
                                     }
                                     url = stations.get(st, stations["lofi"])
                                     if hasattr(player, "get_tracks"):
-                                        tracks = await player.get_tracks(url)
+                                        req_mem = getattr(player.guild, "me", None)
+                                        tracks = await player.get_tracks(url, requester=req_mem)
                                         if tracks:
                                             t_item = tracks[0] if isinstance(tracks, list) else tracks
                                             await player.add_track(t_item, at_front=True)
-                                            if getattr(player, "is_playing", False):
+                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
+                                            if is_p:
                                                 await player.stop()
-                                            else:
+                                            elif hasattr(player, "do_next"):
                                                 await player.do_next()
                                 elif action_name == "SOUNDBOARD":
                                     s = (action_payload.get("sound") or action_payload.get("args") or "airhorn").lower()
@@ -903,13 +925,15 @@ def _start_immediate_health_server():
                                     }
                                     url = sfx_tracks.get(s, sfx_tracks["airhorn"])
                                     if hasattr(player, "get_tracks"):
-                                        tracks = await player.get_tracks(url)
+                                        req_mem = getattr(player.guild, "me", None)
+                                        tracks = await player.get_tracks(url, requester=req_mem)
                                         if tracks:
                                             t_item = tracks[0] if isinstance(tracks, list) else tracks
                                             await player.add_track(t_item, at_front=True)
-                                            if getattr(player, "is_playing", False):
+                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
+                                            if is_p:
                                                 await player.stop()
-                                            else:
+                                            elif hasattr(player, "do_next"):
                                                 await player.do_next()
                                 elif action_name == "VIBE":
                                     mood = (action_payload.get("mood") or action_payload.get("args") or "anime").lower()
@@ -923,12 +947,14 @@ def _start_immediate_health_server():
                                     }
                                     q_vibe = mood_queries.get(mood, mood_queries["anime"])
                                     if hasattr(player, "get_tracks"):
-                                        tracks = await player.get_tracks(q_vibe)
+                                        req_mem = getattr(player.guild, "me", None)
+                                        tracks = await player.get_tracks(q_vibe, requester=req_mem)
                                         if tracks:
-                                            items = tracks if isinstance(tracks, list) else [tracks]
+                                            items = tracks if isinstance(tracks, list) else (tracks.tracks if hasattr(tracks, "tracks") else [tracks])
                                             for itm in items[:10]:
                                                 await player.add_track(itm)
-                                            if not getattr(player, "is_playing", False):
+                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
+                                            if not is_p and hasattr(player, "do_next"):
                                                 await player.do_next()
                             except Exception as e:
                                 print(f"[BOT_DISPATCH_ERROR] {action_name}: {e}")

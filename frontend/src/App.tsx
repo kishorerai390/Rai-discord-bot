@@ -185,7 +185,11 @@ export default function App() {
 
         if (!active) return;
         if (sessionRes.data?.data) {
-          setLiveSession(sessionRes.data.data);
+          const sData = sessionRes.data.data;
+          setLiveSession(sData);
+          if (sData.voice_channel_id) {
+            setSelectedVcId(String(sData.voice_channel_id));
+          }
           setLiveBridgeReady(true);
           setBotReachable(true);
         }
@@ -259,6 +263,7 @@ export default function App() {
       notify('No voice channel available in this server. Please create or join one first!', 'warning');
       return;
     }
+    setSelectedVcId(String(targetId));
     const vcObj = vcs.find((c: any) => String(c.id) === String(targetId));
     const vcName = vcObj?.name || 'Voice Channel';
     notify(`Summoning Rem to ${vcName}... 🔊`, 'music');
@@ -270,8 +275,9 @@ export default function App() {
   const handlePlayQuery = async (queryText?: string) => {
     const q = (queryText || trackQuery).trim();
     if (!q) return;
+    const targetVc = selectedVcId || (liveSession?.voice_channel_id ? String(liveSession.voice_channel_id) : '');
     notify(`Searching & streaming: "${q}"... 🎵`, 'music');
-    await runLiveControl('ENQUEUE', { query: q, channel_id: selectedVcId });
+    await runLiveControl('PLAY_NOW', { query: q, channel_id: targetVc });
     setTrackQuery('');
   };
 
