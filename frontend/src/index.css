@@ -5712,3 +5712,49 @@ select:focus-visible {
     flex-wrap: wrap;
   }
 }
+
+
+/* Rem Live — dedicated mobile presentation. Desktop rules remain unchanged. */
+@media (max-width: 600px) {
+  .main { padding-bottom: 84px !important; }
+  .topbar { min-height: 60px; height: auto; padding: 10px 12px; gap: 8px; }
+  .breadcrumbs { font-size: 10px; gap: 6px; }
+  .top-actions { gap: 6px; }
+  .top-actions .user-server-select { max-width: 104px !important; min-width: 0; font-size: 10px !important; }
+  .top-actions .outline-button { padding: 7px 9px !important; }
+  .page-content { padding: 16px 12px 100px !important; }
+  .live-hero-card { padding: 20px 16px !important; border-radius: 20px; }
+  .live-hero-top { flex-wrap: wrap; gap: 8px; }
+  .live-hero-card h2 { font-size: clamp(23px, 6vw, 30px); line-height: 1.22; }
+  .live-hero-card p { font-size: 13px; line-height: 1.55; }
+  .quick-search-box { gap: 9px; padding: 10px !important; }
+  .quick-search-box input { min-width: 0; width: 100%; flex: 1 1 calc(100% - 34px); font-size: 13px; }
+  .quick-search-box .primary-button { flex: 1 1 100%; min-height: 44px; justify-content: center; }
+  .quick-genre-tags { gap: 7px; }
+  .genre-pill { white-space: nowrap; }
+  .music-center-grid { display: flex !important; flex-direction: column; gap: 14px; }
+  .player-deck-card, .queue-panel-card, .vc-control-deck { border-radius: 18px; }
+  .persistent-player-bar { height: 76px; padding: 8px 12px; gap: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .bar-track-col { width: auto; min-width: 0; gap: 9px; overflow: hidden; }
+  .bar-thumb { width: 44px; height: 44px; border-radius: 10px; }
+  .bar-meta { min-width: 0; }
+  .bar-title { max-width: 100%; font-size: 12px; }
+  .bar-artist { max-width: 100%; font-size: 10px; }
+  .bar-status-chip { display: none; }
+  .bar-center-col { width: auto; max-width: none; gap: 0; }
+  .bar-controls { gap: 7px; }
+  .bar-controls .bar-ctrl-btn { display: none; }
+  .bar-controls .bar-ctrl-btn:nth-child(2), .bar-controls .bar-ctrl-btn:nth-child(4) { display: grid; }
+  .bar-controls .bar-play-btn { width: 44px; height: 44px; }
+  .bar-scrubber, .bar-right-col { display: none !important; }
+  .persistent-player-bar button { min-width: 40px; min-height: 40px; }
+  .main { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important; }
+  .persistent-player-bar { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (min-width: 601px) and (max-width: 900px) {
+  .persistent-player-bar { padding: 0 16px; }
+  .bar-track-col { min-width: 0; width: 34%; }
+  .bar-center-col { width: 48%; }
+  .bar-right-col { width: 18%; }
+  .bar-volume .bar-vol-slider, .bar-volume .bar-vol-text { display: none; }
+}
