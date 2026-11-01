@@ -147,7 +147,7 @@ export function LoginView({ currentUser, onNavigate }: LoginViewProps) {
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col gap-3 w-full max-w-sm">
+              <div className="relative z-20 flex flex-col gap-3 w-full max-w-sm self-stretch">
                 <a
                   href="/api/auth/login"
                   className="w-full flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-2xl font-black text-base text-white bg-gradient-to-r from-[#5865F2] to-[#4752C4] hover:opacity-95 shadow-xl shadow-[#5865F2]/30 transition-all hover:scale-[1.01] active:scale-[0.99]"
