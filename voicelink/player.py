@@ -1144,19 +1144,49 @@ class Player(VoiceProtocol):
                 await self.set_pause(True)
     
     async def get_recommendations(self, *, track: Optional[Track] = None) -> bool:
-        """Fetches and adds recommended tracks based on the provided track or recent history."""
+        """Fetches and adds recommended tracks based on the provided track or recent history.
+        Enforces tiered autoplay queue limits: 25 tracks for Free users, up to 100 tracks for Rem Premium/Owner."""
         if not track:
             try:
                 track = choice(self.queue.history(incTrack=True)[-5:])
             except IndexError:
                 return False
 
+        # Tiered Autoplay limit: 25 for Free, 100 for Premium/Owner
+        max_autoplay = 25
+        try:
+            req_id = getattr(getattr(track, "requester", None), "id", None)
+            from music_bot.config import is_bot_owner
+            if req_id and is_bot_owner(req_id):
+                max_autoplay = 100
+            elif self._bot and hasattr(self._bot, "db"):
+                import inspect
+                if req_id and hasattr(self._bot.db, "get_user_entitlement"):
+                    res = self._bot.db.get_user_entitlement(req_id)
+                    ent = (await res) if inspect.isawaitable(res) else res
+                    if ent and (ent.get("is_premium") or ent.get("tier") in ("premium", "vip", "creator", "owner")):
+                        max_autoplay = 100
+                if max_autoplay == 25 and hasattr(self._bot.db, "get_guild_settings"):
+                    res_g = self._bot.db.get_guild_settings(self.guild.id)
+                    g_ent = (await res_g) if inspect.isawaitable(res_g) else res_g
+                    if g_ent and (getattr(g_ent, "is_premium", False) or getattr(g_ent, "premium", False)):
+                        max_autoplay = 100
+        except Exception:
+            max_autoplay = 25
+
+        current_count = getattr(self.queue, "count", len(getattr(self.queue, "_queue", [])))
+        if current_count >= max_autoplay:
+            self._logger.debug(f"Autoplay queue in {self.guild.name} reached limit ({current_count}/{max_autoplay} tracks).")
+            return False
+
         tracks = await track.get_recommendations(self._node)
         if tracks:
-            await self.add_track(tracks, duplicate=False)
-            
-            self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) has been requested recommendations.")
-            return True
+            available_slots = max(0, max_autoplay - current_count)
+            allowed_tracks = tracks[:available_slots]
+            if allowed_tracks:
+                await self.add_track(allowed_tracks, duplicate=False)
+                self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) queued {len(allowed_tracks)} recommendations (limit: {max_autoplay}).")
+                return True
         return False
     
     async def update_voice_status(self, remove_status: bool = False) -> None:

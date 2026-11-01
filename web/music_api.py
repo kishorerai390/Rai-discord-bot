@@ -1610,7 +1610,42 @@ class MusicApiRouter:
                         self._broadcast_music_update(str(guild_id_val), "AUTODJ_TOGGLED", extra={"autoplay": check})
                         if check and not vl_player.is_playing:
                             await vl_player.do_next()
-                        return json_success({"action_id": action_id, "action": action, "status": "AUTODJ_TOGGLED", "enabled": check, "message": f"Autoplay {'enabled' if check else 'disabled'} 🤖"})
+                        is_prem = bool(user.get("is_premium") or user.get("is_owner"))
+                        limit_txt = "100 songs (Rem Premium)" if is_prem else "25 songs (Free)"
+                        return json_success({"action_id": action_id, "action": action, "status": "AUTODJ_TOGGLED", "enabled": check, "limit": 100 if is_prem else 25, "message": f"Autoplay {'enabled (Limit: ' + limit_txt + ')' if check else 'disabled'} 🤖"})
+
+                    elif action in ("SET_FILTER", "FILTER"):
+                        filter_name = str(payload.get("filter", "flat")).lower().strip()
+                        from voicelink import Filters
+                        avail = Filters.get_available_filters()
+                        
+                        if filter_name in ("flat", "off", "reset", "normal"):
+                            if hasattr(vl_player, "reset_filters"):
+                                try:
+                                    await vl_player.reset_filters()
+                                except Exception:
+                                    pass
+                            if session:
+                                session.eq_preset = "Flat"
+                            await self.db.mark_web_action_completed(action_id, {"status": "filter_reset", "filter": "Flat"})
+                            self._broadcast_music_update(str(guild_id_val), action, extra={"filter": "Flat"})
+                            return json_success({"action_id": action_id, "action": action, "status": "FILTER_RESET", "filter": "Flat", "message": "Audio filters reset to Flat 🎚️"})
+                        
+                        filter_cls = avail.get(filter_name)
+                        if filter_cls:
+                            filter_obj = filter_cls()
+                            if hasattr(vl_player, "add_filter"):
+                                try:
+                                    await vl_player.add_filter(filter_obj)
+                                except Exception as flt_err:
+                                    logger.warning(f"Error applying filter {filter_name}: {flt_err}")
+                            if session:
+                                session.eq_preset = filter_name.title()
+                            await self.db.mark_web_action_completed(action_id, {"status": "filter_applied", "filter": filter_name})
+                            self._broadcast_music_update(str(guild_id_val), action, extra={"filter": filter_name})
+                            return json_success({"action_id": action_id, "action": action, "status": "FILTER_APPLIED", "filter": filter_name, "message": f"{filter_name.title()} filter active 🎧"})
+                        else:
+                            return json_error("UNKNOWN_FILTER", f"Unknown filter preset '{filter_name}'.", 400)
 
                     elif action == "SEEK":
                         target_s = int(payload.get("seconds", 0))
@@ -2339,35 +2374,58 @@ class MusicApiRouter:
         if is_server and not user.get("is_admin") and not user.get("is_owner"):
             is_server = False
 
+        is_prem = bool(user.get("is_premium") or user.get("is_owner"))
+        max_import = 100 if is_prem else 25
+
         from music_bot.services.spotify_service import SpotifyItemType, SpotifyService, SpotifyTrack
         parsed = SpotifyService.match_spotify_link(spotify_url)
-        if not parsed:
-            return json_error("INVALID_SPOTIFY_URL", "Please enter a valid Spotify playlist, album, or track URL (e.g., https://open.spotify.com/playlist/...)", 400)
-
-        item_type, item_id = parsed
         collection_title = custom_name
         tracks_loaded: List[Any] = []
 
-        try:
-            if item_type == SpotifyItemType.PLAYLIST:
-                col = await SpotifyService.get_playlist(item_id, limit=100)
-                if col:
-                    collection_title = collection_title or col.title
-                    tracks_loaded = col.tracks
-            elif item_type == SpotifyItemType.ALBUM:
-                col = await SpotifyService.get_album(item_id, limit=100)
-                if col:
-                    collection_title = collection_title or col.title
-                    tracks_loaded = col.tracks
-            elif item_type == SpotifyItemType.TRACK:
-                trk = await SpotifyService.get_track(item_id)
-                if trk:
-                    collection_title = collection_title or trk.title
-                    tracks_loaded = [trk]
-        except Exception as sp_err:
-            logger.warning(f"[SpotifyImport] SpotifyService metadata fetch error: {sp_err}")
-
-        collection_title = collection_title or f"Spotify {item_type.value.title()}"
+        if parsed:
+            item_type, item_id = parsed
+            try:
+                if item_type == SpotifyItemType.PLAYLIST:
+                    col = await SpotifyService.get_playlist(item_id, limit=max_import)
+                    if col:
+                        collection_title = collection_title or col.title
+                        tracks_loaded = col.tracks[:max_import]
+                elif item_type == SpotifyItemType.ALBUM:
+                    col = await SpotifyService.get_album(item_id, limit=max_import)
+                    if col:
+                        collection_title = collection_title or col.title
+                        tracks_loaded = col.tracks[:max_import]
+                elif item_type == SpotifyItemType.TRACK:
+                    trk = await SpotifyService.get_track(item_id)
+                    if trk:
+                        collection_title = collection_title or trk.title
+                        tracks_loaded = [trk]
+            except Exception as sp_err:
+                logger.warning(f"[SpotifyImport] SpotifyService metadata fetch error: {sp_err}")
+            collection_title = collection_title or f"Spotify {item_type.value.title()}"
+        elif ("list=" in spotify_url or "/sets/" in spotify_url) and ("youtube.com" in spotify_url or "youtu.be" in spotify_url or "soundcloud.com" in spotify_url):
+            # Universal YouTube / Web Playlist Import
+            collection_title = collection_title or "Universal Playlist"
+            g = self.bot.get_guild(guild_id) if (self.bot and hasattr(self.bot, "get_guild")) else None
+            vl_player = g.voice_client if g else None
+            if vl_player and hasattr(vl_player, "get_tracks"):
+                try:
+                    res = await vl_player.get_tracks(spotify_url)
+                    raw = getattr(res, "tracks", res if isinstance(res, list) else [res])
+                    if raw:
+                        collection_title = getattr(res, "name", collection_title)
+                        for r_item in raw[:max_import]:
+                            tracks_loaded.append(SpotifyTrack(
+                                title=getattr(r_item, "title", "Track"),
+                                artist=getattr(r_item, "author", "Artist"),
+                                duration_ms=getattr(r_item, "length", 0) or 0,
+                                thumbnail=getattr(r_item, "thumbnail", None),
+                                uri=getattr(r_item, "uri", None),
+                            ))
+                except Exception as yt_err:
+                    logger.warning(f"[UniversalPlaylist] Error resolving via player: {yt_err}")
+        else:
+            return json_error("INVALID_SPOTIFY_URL", "Please enter a valid Spotify or YouTube playlist/album URL.", 400)
 
         enqueued_count = 0
         saved_count = 0

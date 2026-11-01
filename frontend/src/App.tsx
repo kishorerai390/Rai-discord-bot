@@ -746,6 +746,21 @@ export default function App() {
     }
   };
 
+  // Soundboard Hotkeys (Press 1-9 on keyboard)
+  useEffect(() => {
+    if (page !== 'soundboard') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
+      const num = parseInt(e.key, 10);
+      if (num >= 1 && num <= 9 && liveSounds[num - 1]) {
+        const snd = liveSounds[num - 1];
+        triggerSound(snd.id, snd.name);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [page, liveSounds]);
+
   // Trigger Soundboard Clip
   const triggerSound = async (soundId: string, soundName: string) => {
     notify(`Playing ${soundName} in voice channel! 📢`, 'music');
@@ -1313,6 +1328,65 @@ export default function App() {
                         >
                           <Repeat size={17} />
                         </button>
+                        <button
+                          onClick={() => runLiveControl('AUTODJ_TOGGLE')}
+                          title={`Endless Auto-Play: ${liveSession?.auto_dj ? 'ON (Limit: ' + (discordAccount?.is_premium ? '100' : '25') + ' tracks)' : 'OFF'}`}
+                          aria-label="Autoplay"
+                          style={{
+                            color: liveSession?.auto_dj ? '#ec4899' : 'inherit',
+                            position: 'relative'
+                          }}
+                        >
+                          <Flame size={17} />
+                          {liveSession?.auto_dj && (
+                            <span style={{
+                              position: 'absolute',
+                              top: -4,
+                              right: -6,
+                              background: discordAccount?.is_premium ? '#a855f7' : '#ec4899',
+                              color: '#fff',
+                              fontSize: '8px',
+                              fontWeight: 800,
+                              padding: '1px 3px',
+                              borderRadius: '4px',
+                              lineHeight: 1
+                            }}>
+                              {discordAccount?.is_premium ? '100' : '25'}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Live Audio Filters */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap', marginTop: 12 }}>
+                        <span style={{ fontSize: 10, fontWeight: 700, color: '#8c82a2', textTransform: 'uppercase', letterSpacing: 0.5 }}>Filters:</span>
+                        {[
+                          { id: 'flat', label: 'Flat' },
+                          { id: 'bassboost', label: 'Bass Boost 🔊' },
+                          { id: 'nightcore', label: 'Nightcore ⚡' },
+                          { id: '8d', label: '8D Audio 🎧' },
+                          { id: 'vaporwave', label: 'Vaporwave 🌊' },
+                          { id: 'karaoke', label: 'Karaoke 🎤' },
+                        ].map(flt => (
+                          <button
+                            key={flt.id}
+                            type="button"
+                            onClick={() => runLiveControl('SET_FILTER', { filter: flt.id })}
+                            style={{
+                              background: (liveSession?.eq_preset?.toLowerCase() === flt.id || (flt.id === 'flat' && (!liveSession?.eq_preset || liveSession.eq_preset === 'Flat'))) ? 'linear-gradient(135deg, #a855f7, #ec4899)' : 'rgba(255,255,255,0.06)',
+                              border: '1px solid rgba(255,255,255,0.1)',
+                              color: '#fff',
+                              borderRadius: 14,
+                              padding: '3px 9px',
+                              fontSize: 10,
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              transition: 'all 0.15s ease'
+                            }}
+                          >
+                            {flt.label}
+                          </button>
+                        ))}
                       </div>
 
                       {/* Volume Slider */}
@@ -1943,6 +2017,27 @@ export default function App() {
                   </button>
                 ))}
               </div>
+
+              {/* Bot Presence Controller Shortcut for Owner */}
+              {discordAccount?.is_owner && (
+                <div style={{ marginTop: 24, padding: 18, background: 'rgba(168,85,247,0.08)', borderRadius: 12, border: '1px solid rgba(168,85,247,0.3)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <Radio size={18} color="#c084fc" />
+                    <h4 style={{ margin: 0, fontSize: 14, color: '#f3e8ff' }}>Discord Bot Presence & Activity Controller</h4>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12, color: '#c4b5fd' }}>
+                    Control Rem's live Discord Gateway status (Online, Idle, DND, Invisible), activity message, and companion presets.
+                  </p>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    style={{ marginTop: 12, padding: '7px 16px', fontSize: 12 }}
+                    onClick={() => setPage('owner')}
+                  >
+                    Open Bot Presence Controller in Owner Console →
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
@@ -2023,6 +2118,30 @@ export default function App() {
               className={`bar-ctrl-btn ${(liveSession?.loop_mode && liveSession.loop_mode !== 'off') ? 'active' : ''}`}
             >
               <Repeat size={15} />
+            </button>
+            <button
+              onClick={() => runLiveControl('AUTODJ_TOGGLE')}
+              title={`Endless Auto-Play: ${liveSession?.auto_dj ? 'ON (Limit: ' + (discordAccount?.is_premium ? '100' : '25') + ' tracks)' : 'OFF'}`}
+              className={`bar-ctrl-btn ${liveSession?.auto_dj ? 'active' : ''}`}
+              style={{ position: 'relative' }}
+            >
+              <Flame size={15} />
+              {liveSession?.auto_dj && (
+                <span style={{
+                  position: 'absolute',
+                  top: -4,
+                  right: -4,
+                  background: discordAccount?.is_premium ? '#a855f7' : '#ec4899',
+                  color: '#fff',
+                  fontSize: '7px',
+                  fontWeight: 800,
+                  padding: '1px 3px',
+                  borderRadius: '3px',
+                  lineHeight: 1
+                }}>
+                  {discordAccount?.is_premium ? '100' : '25'}
+                </span>
+              )}
             </button>
           </div>
           <div className="bar-scrubber">

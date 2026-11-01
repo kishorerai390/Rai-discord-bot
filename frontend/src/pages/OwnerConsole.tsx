@@ -39,7 +39,17 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
 }) => {
   const isOwner = Boolean(discordAccount?.is_owner);
 
-  const [activeTab, setActiveTab] = useState<'servers' | 'entitlements' | 'audit'>('servers');
+  const [activeTab, setActiveTab] = useState<'servers' | 'presence' | 'entitlements' | 'audit'>('servers');
+
+  // Bot Presence Controller State
+  const [presenceMode, setPresenceMode] = useState<'dynamic' | 'manual'>('dynamic');
+  const [presenceStatus, setPresenceStatus] = useState<string>('online');
+  const [activityType, setActivityType] = useState<string>('listening');
+  const [activityText, setActivityText] = useState<string>('/play | Rem 🎧💜');
+  const [idleText, setIdleText] = useState<string>('Ready for music! (•ᴗ•) 🌸');
+  const [signatureSymbol, setSignatureSymbol] = useState<string>('vr_headset');
+  const [presenceGatewayConnected, setPresenceGatewayConnected] = useState<boolean>(true);
+  const [presenceSaving, setPresenceSaving] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
   const [copiedDiag, setCopiedDiag] = useState(false);
 
@@ -135,6 +145,19 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
       if (audRes.ok && audRes.data?.data?.audit_logs) {
         setAuditLogs(audRes.data.data.audit_logs);
       }
+      try {
+        const presRes = await api.get('/api/owner/presence');
+        if (presRes.ok && presRes.data?.data) {
+          const pd = presRes.data.data;
+          if (pd.mode) setPresenceMode(pd.mode);
+          if (pd.status || pd.configured_status) setPresenceStatus(pd.status || pd.configured_status);
+          if (pd.activity_type) setActivityType(pd.activity_type);
+          if (pd.activity_text !== undefined) setActivityText(pd.activity_text || '');
+          if (pd.idle_text !== undefined) setIdleText(pd.idle_text || '');
+          if (pd.signature_symbol) setSignatureSymbol(pd.signature_symbol);
+          setPresenceGatewayConnected(Boolean(pd.gateway_connected));
+        }
+      } catch {}
     } catch (e: any) {
       notify('Failed to load owner telemetry: ' + (e?.message || 'Network error'), 'danger');
     } finally {
@@ -157,6 +180,31 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
     if (d > 0) return `${d}d ${h}h ${m}m`;
     if (h > 0) return `${h}h ${m}m`;
     return `${m}m`;
+  };
+
+  // Save Bot Presence to Discord Gateway
+  const handleSavePresence = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setPresenceSaving(true);
+    try {
+      const res = await api.post('/api/owner/presence', {
+        mode: presenceMode,
+        status: presenceStatus,
+        activity_type: activityType,
+        activity_text: activityText,
+        idle_text: idleText,
+        signature_symbol: signatureSymbol,
+      });
+      if (res.ok) {
+        notify('Discord Presence synchronized with Gateway! 🌸', 'success');
+      } else {
+        notify('Failed to update presence: ' + (res.data?.error?.message || 'Error'), 'danger');
+      }
+    } catch (err: any) {
+      notify('Error updating presence: ' + err.message, 'danger');
+    } finally {
+      setPresenceSaving(false);
+    }
   };
 
   // Search User Entitlements
@@ -448,8 +496,25 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
         </div>
       </div>
 
-      {/* Quick Operator Maintenance & Broadcast Controls */}
+      {/* Quick Operator Maintenance, Presence & Broadcast Controls */}
       <div className="owner-operations-banner">
+        <div className="owner-op-card" style={{ borderColor: 'rgba(168,85,247,0.4)', background: 'linear-gradient(135deg, rgba(168,85,247,0.12), rgba(236,72,153,0.06))' }}>
+          <div className="owner-op-header">
+            <Radio size={16} style={{ color: '#c084fc' }} />
+            <h4>Discord Presence & Status Controller</h4>
+          </div>
+          <p>
+            Status: <strong style={{ color: presenceStatus === 'online' ? '#10b981' : '#f59e0b', textTransform: 'capitalize' }}>{presenceStatus}</strong> • Mode: <strong style={{ textTransform: 'capitalize' }}>{presenceMode}</strong> • {presenceGatewayConnected ? '🟢 Gateway Live' : '🔴 Standby'}
+          </p>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => setActiveTab('presence')}
+            style={{ marginTop: 8, padding: '7px 14px', fontSize: 12 }}
+          >
+            🎮 Open Bot Presence Controller
+          </button>
+        </div>
         <div className="owner-op-card">
           <div className="owner-op-header">
             <Trash2 size={16} style={{ color: '#ec4899' }} />
@@ -524,6 +589,13 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
           <span>Server Fleet ({guilds.length})</span>
         </button>
         <button
+          className={`owner-tab-btn ${activeTab === 'presence' ? 'active' : ''}`}
+          onClick={() => setActiveTab('presence')}
+        >
+          <Radio size={15} />
+          <span>Bot Presence Controller</span>
+        </button>
+        <button
           className={`owner-tab-btn ${activeTab === 'entitlements' ? 'active' : ''}`}
           onClick={() => setActiveTab('entitlements')}
         >
@@ -538,6 +610,257 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
           <span>Incidents & Audit Logs</span>
         </button>
       </div>
+
+      {/* TAB: Bot Presence Controller */}
+      {activeTab === 'presence' && (
+        <div className="owner-panel-section">
+          <div className="owner-panel-header">
+            <div className="panel-title-wrap">
+              <Radio size={18} color="#c084fc" />
+              <h3>Discord Gateway Presence & Activity Controller</h3>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className={`status-pill ${presenceGatewayConnected ? 'status-connected' : 'status-recovering'}`}>
+                {presenceGatewayConnected ? '🟢 Gateway Socket Active' : '🟡 Reconnecting to Discord'}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20, marginTop: 16 }}>
+            {/* Live Discord Client Preview */}
+            <div className="owner-server-card" style={{ padding: 20, border: '1px solid rgba(168,85,247,0.3)', background: '#120e22' }}>
+              <h4 style={{ fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5, color: '#9d93b3', marginBottom: 14 }}>
+                Live Discord Member Preview
+              </h4>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, background: '#18122c', padding: 16, borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+                <div style={{ position: 'relative' }}>
+                  <img
+                    src="/public/rem_avatar_static.png"
+                    alt="Rem"
+                    style={{ width: 48, height: 48, borderRadius: '50%', objectFit: 'cover', border: '2px solid rgba(168,85,247,0.6)' }}
+                  />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      bottom: 0,
+                      right: 0,
+                      width: 14,
+                      height: 14,
+                      borderRadius: '50%',
+                      background: presenceStatus === 'online' ? '#10b981' : (presenceStatus === 'idle' ? '#f59e0b' : (presenceStatus === 'dnd' ? '#ef4444' : '#6b7280')),
+                      border: '2px solid #18122c',
+                    }}
+                  />
+                </div>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <strong style={{ fontSize: 15, color: '#f3e8ff' }}>Rem</strong>
+                    <span style={{ background: '#5865F2', color: '#fff', fontSize: 10, fontWeight: 700, padding: '1px 5px', borderRadius: 4 }}>BOT</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#c084fc', marginTop: 3 }}>
+                    <span style={{ textTransform: 'capitalize' }}>{activityType}</span> to <strong style={{ color: '#fff' }}>{activityText || idleText || 'Lossless Audio'}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Presets */}
+              <div style={{ marginTop: 20 }}>
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#9d93b3', textTransform: 'uppercase' }}>
+                  Quick Presets
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="outline-button"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => {
+                      setActivityType('listening');
+                      setActivityText('/play | Rem 🎧💜');
+                      setPresenceStatus('online');
+                    }}
+                  >
+                    🎧 Rem Default Vibe
+                  </button>
+                  <button
+                    type="button"
+                    className="outline-button"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => {
+                      setActivityType('listening');
+                      setActivityText('Endless 2:00 AM Lofi Radio 🌸');
+                      setPresenceStatus('online');
+                    }}
+                  >
+                    🌸 Anime Radio 24/7
+                  </button>
+                  <button
+                    type="button"
+                    className="outline-button"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => {
+                      setActivityType('playing');
+                      setActivityText('Lossless Hi-Fi Studio Audio 🎵');
+                      setPresenceStatus('online');
+                    }}
+                  >
+                    🎮 Hi-Fi Studio Mode
+                  </button>
+                  <button
+                    type="button"
+                    className="outline-button"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    onClick={() => {
+                      setActivityType('watching');
+                      setActivityText('Cluster Maintenance 🛠️');
+                      setPresenceStatus('idle');
+                    }}
+                  >
+                    🛠️ Maintenance Mode
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Presence Configuration Form */}
+            <form onSubmit={handleSavePresence} className="owner-server-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Mode Switch */}
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: '#9d93b3', display: 'block', marginBottom: 6 }}>
+                  Presence Mode
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={presenceMode === 'dynamic' ? 'primary-button' : 'secondary-button'}
+                    style={{ flex: 1, padding: '8px 12px', fontSize: 12 }}
+                    onClick={() => setPresenceMode('dynamic')}
+                  >
+                    🔄 Dynamic Autopilot
+                  </button>
+                  <button
+                    type="button"
+                    className={presenceMode === 'manual' ? 'primary-button' : 'secondary-button'}
+                    style={{ flex: 1, padding: '8px 12px', fontSize: 12 }}
+                    onClick={() => setPresenceMode('manual')}
+                  >
+                    🔒 Manual Override
+                  </button>
+                </div>
+                <span style={{ fontSize: 11, color: '#8c82a2', display: 'block', marginTop: 4 }}>
+                  {presenceMode === 'dynamic' ? 'Autopilot automatically synchronizes status with current music track or idle companion message.' : 'Manual mode locks custom Discord presence permanently.'}
+                </span>
+              </div>
+
+              {/* Discord Status */}
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: '#9d93b3', display: 'block', marginBottom: 6 }}>
+                  Discord Status
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+                  {[
+                    { id: 'online', label: 'Online', color: '#10b981' },
+                    { id: 'idle', label: 'Idle', color: '#f59e0b' },
+                    { id: 'dnd', label: 'DND', color: '#ef4444' },
+                    { id: 'invisible', label: 'Invisible', color: '#6b7280' },
+                  ].map(st => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className="outline-button"
+                      style={{
+                        padding: '6px 4px',
+                        fontSize: 11,
+                        borderColor: presenceStatus === st.id ? st.color : 'rgba(255,255,255,0.1)',
+                        background: presenceStatus === st.id ? `${st.color}22` : 'transparent',
+                        color: presenceStatus === st.id ? '#fff' : '#8c82a2',
+                      }}
+                      onClick={() => setPresenceStatus(st.id)}
+                    >
+                      <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: st.color, marginRight: 5 }} />
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Activity Type & Text */}
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: '#9d93b3', display: 'block', marginBottom: 6 }}>
+                  Activity Type & Display Message
+                </label>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                  <select
+                    className="user-server-select"
+                    value={activityType}
+                    onChange={e => setActivityType(e.target.value)}
+                    style={{ width: 140, height: 38, fontSize: 12 }}
+                  >
+                    <option value="listening">Listening to</option>
+                    <option value="playing">Playing</option>
+                    <option value="watching">Watching</option>
+                    <option value="competing">Competing in</option>
+                    <option value="custom">Custom Status</option>
+                  </select>
+                  <input
+                    type="text"
+                    className="owner-search-input"
+                    placeholder="e.g. /play | Rem 🎧💜"
+                    value={activityText}
+                    maxLength={120}
+                    onChange={e => setActivityText(e.target.value)}
+                    style={{ flex: 1, padding: '8px 12px', fontSize: 12 }}
+                  />
+                </div>
+              </div>
+
+              {/* Idle Message */}
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: '#9d93b3', display: 'block', marginBottom: 6 }}>
+                  Idle Text (When no music is active)
+                </label>
+                <input
+                  type="text"
+                  className="owner-search-input"
+                  placeholder="e.g. Ready for music! (•ᴗ•) 🌸"
+                  value={idleText}
+                  maxLength={120}
+                  onChange={e => setIdleText(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', fontSize: 12 }}
+                />
+              </div>
+
+              {/* Signature Symbol */}
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: '#9d93b3', display: 'block', marginBottom: 6 }}>
+                  Signature Symbol
+                </label>
+                <select
+                  className="user-server-select"
+                  value={signatureSymbol}
+                  onChange={e => setSignatureSymbol(e.target.value)}
+                  style={{ width: '100%', height: 38, fontSize: 12 }}
+                >
+                  <option value="vr_headset">🎧 VR Headset (Rem Anime Companion)</option>
+                  <option value="music_note">🎵 Music Note (Lossless Hi-Fi)</option>
+                  <option value="soundwave">🌊 Soundwave (Cyber Studio)</option>
+                  <option value="radio">📻 Radio (Endless 2:00 AM)</option>
+                  <option value="vinyl">💿 Vinyl (Retro Collector)</option>
+                  <option value="energy_core">⚡ Energy Core (Apex Boost)</option>
+                </select>
+              </div>
+
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={presenceSaving}
+                style={{ marginTop: 8, padding: '10px 18px', fontSize: 13, fontWeight: 700 }}
+              >
+                {presenceSaving ? 'Synchronizing with Gateway...' : '🚀 Apply to Discord Gateway'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: Server Fleet */}
       {activeTab === 'servers' && (

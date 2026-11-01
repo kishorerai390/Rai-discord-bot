@@ -988,7 +988,22 @@ class Basic(commands.Cog):
             pass
 
         status_text = await LangHandler.get_lang(ctx.guild.id, "common.status.enabled" if check else "common.status.disabled")
-        await send_localized_message(ctx, "player.controls.autoplay", status_text)
+        if check:
+            from music_bot.config import is_bot_owner
+            is_prem = is_bot_owner(ctx.author.id)
+            if not is_prem and hasattr(self.bot, "db") and hasattr(self.bot.db, "get_user_entitlement"):
+                try:
+                    import inspect
+                    res_ent = self.bot.db.get_user_entitlement(ctx.author.id)
+                    ent = (await res_ent) if inspect.isawaitable(res_ent) else res_ent
+                    if ent and (ent.get("is_premium") or ent.get("tier") in ("premium", "vip", "creator", "owner")):
+                        is_prem = True
+                except Exception:
+                    pass
+            limit_msg = " (Premium Limit: 100 tracks 💎)" if is_prem else " (Free Limit: 25 tracks • Upgrade to Rem Premium for up to 100 tracks ⚡)"
+            await ctx.send(f"🤖 Autoplay is now **Enabled**!{limit_msg}")
+        else:
+            await send_localized_message(ctx, "player.controls.autoplay", status_text)
 
         if check and not player.is_playing:
             await player.do_next()
