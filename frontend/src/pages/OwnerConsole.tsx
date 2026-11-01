@@ -59,6 +59,50 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
   const [grantDays, setGrantDays] = useState('30');
   const [grantReason, setGrantReason] = useState('Promotional owner grant via Web Console');
   const [updatingEntitlement, setUpdatingEntitlement] = useState(false);
+  const [purgingCache, setPurgingCache] = useState(false);
+  const [announcementText, setAnnouncementText] = useState('');
+  const [announcementType, setAnnouncementType] = useState('info');
+  const [announcementActive, setAnnouncementActive] = useState(false);
+  const [updatingAnnouncement, setUpdatingAnnouncement] = useState(false);
+
+  const handlePurgeCache = async () => {
+    if (!window.confirm('Purge temporary audio cache and downloaded chunks? This is non-destructive.')) return;
+    setPurgingCache(true);
+    try {
+      const res = await api.post('/api/owner/cache/purge');
+      if (res.ok && res.data?.success) {
+        notify(res.data.message || 'Temporary audio cache purged successfully!', 'success');
+        fetchOwnerTelemetry();
+      } else {
+        notify(res.data?.error?.message || 'Failed to purge cache', 'danger');
+      }
+    } catch (e: any) {
+      notify('Purge failed: ' + (e?.message || 'Network error'), 'danger');
+    } finally {
+      setPurgingCache(false);
+    }
+  };
+
+  const handleUpdateAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUpdatingAnnouncement(true);
+    try {
+      const res = await api.post('/api/owner/announcement', {
+        message: announcementText,
+        type: announcementType,
+        active: announcementActive,
+      });
+      if (res.ok && res.data?.success) {
+        notify('Global dashboard announcement broadcasted! 📢', 'success');
+      } else {
+        notify('Failed to broadcast announcement', 'danger');
+      }
+    } catch (e: any) {
+      notify('Broadcast failed: ' + (e?.message || 'Network error'), 'danger');
+    } finally {
+      setUpdatingAnnouncement(false);
+    }
+  };
 
   // Fetch all owner data
   const fetchOwnerTelemetry = async () => {
@@ -378,6 +422,72 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
             <strong className="owner-stat-val">{health?.database?.mode || 'SQLite WAL'}</strong>
             <span className="owner-stat-sub">Integrity: {health?.database?.integrity || 'verified'}</span>
           </div>
+        </div>
+      </div>
+
+      {/* Quick Operator Maintenance & Broadcast Controls */}
+      <div className="owner-operations-banner">
+        <div className="owner-op-card">
+          <div className="owner-op-header">
+            <Trash2 size={16} style={{ color: '#ec4899' }} />
+            <h4>Audio Storage & Cache Maintenance</h4>
+          </div>
+          <p>Clear temporary audio stream chunks and obsolete ffmpeg buffers to free disk storage on Render.</p>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={handlePurgeCache}
+            disabled={purgingCache}
+            style={{ marginTop: 8 }}
+          >
+            {purgingCache ? 'Purging Cache...' : '⚡ Purge Audio Cache'}
+          </button>
+        </div>
+
+        <div className="owner-op-card broadcast-card">
+          <div className="owner-op-header">
+            <Megaphone size={16} style={{ color: '#a855f7' }} />
+            <h4>Global Dashboard Announcement Banner</h4>
+          </div>
+          <form onSubmit={handleUpdateAnnouncement} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+            <input
+              type="text"
+              className="owner-search-input"
+              placeholder="e.g. Scheduled audio node upgrade tonight at 2 AM UTC..."
+              value={announcementText}
+              onChange={e => setAnnouncementText(e.target.value)}
+              style={{ width: '100%', padding: '7px 10px', fontSize: 12 }}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <select
+                className="user-server-select"
+                value={announcementType}
+                onChange={e => setAnnouncementType(e.target.value)}
+                style={{ width: 110, height: 32, fontSize: 11 }}
+              >
+                <option value="info">Info (Purple)</option>
+                <option value="warning">Warning (Amber)</option>
+                <option value="success">Success (Green)</option>
+                <option value="danger">Urgent (Rose)</option>
+              </select>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer', color: '#d1c8e6' }}>
+                <input
+                  type="checkbox"
+                  checked={announcementActive}
+                  onChange={e => setAnnouncementActive(e.target.checked)}
+                />
+                <span>Active Banner</span>
+              </label>
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={updatingAnnouncement}
+                style={{ padding: '6px 14px', fontSize: 12, marginLeft: 'auto' }}
+              >
+                {updatingAnnouncement ? 'Syncing...' : 'Broadcast'}
+              </button>
+            </div>
+          </form>
         </div>
       </div>
 

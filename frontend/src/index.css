@@ -6247,3 +6247,47 @@ select:focus-visible {
   color: #8c82a2;
   font-size: 11px;
 }
+
+
+/* ==========================================================================
+   Owner Operations & Maintenance Banner
+   ========================================================================== */
+.owner-operations-banner {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 16px;
+  margin: 20px 0;
+}
+@media (max-width: 860px) {
+  .owner-operations-banner {
+    grid-template-columns: 1fr;
+  }
+}
+.owner-op-card {
+  background: rgba(18, 14, 28, 0.7);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(168, 85, 247, 0.22);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.owner-op-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.owner-op-header h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f0f7;
+}
+.owner-op-card p {
+  margin: 0 0 10px 0;
+  font-size: 11px;
+  color: #8c82a2;
+  line-height: 1.4;
+}

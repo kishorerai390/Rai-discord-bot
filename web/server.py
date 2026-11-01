@@ -667,6 +667,10 @@ class RaiCommunityOSServer:
         app.router.add_get("/api/owner/audit-logs", o.list_audit_logs)
         app.router.add_get("/api/owner/presence", o.get_presence)
         app.router.add_post("/api/owner/presence", o.update_presence)
+        app.router.add_post("/api/owner/cache/purge", o.purge_cache)
+        app.router.add_get("/api/owner/announcement", o.get_announcement)
+        app.router.add_post("/api/owner/announcement", o.set_announcement)
+        app.router.add_get("/api/music/announcement", o.get_announcement)
 
         # Static assets serving (Avatar, Banner, Icons)
         public_dir = Path(__file__).resolve().parent.parent / "public"
