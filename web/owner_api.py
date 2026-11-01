@@ -222,30 +222,61 @@ class OwnerApiRouter:
 
         guilds_data = []
         if self.bot and hasattr(self.bot, "guilds"):
+            from music_bot.services.session_service import SessionManager
+            sm = SessionManager.get_instance()
             for g in self.bot.guilds:
-                session = None
-                if hasattr(self.bot, "session_manager"):
-                    session = self.bot.session_manager.get_session(g.id)
+                session = sm.get_session_nowait(g.id) if hasattr(sm, "get_session_nowait") else None
+                vl_player = getattr(g, "voice_client", None)
 
+                # Real Voice Channel Detection (voicelink.Player, Discord VoiceState, and SessionManager)
                 voice_channel_name = None
-                if session and session.voice_channel:
-                    voice_channel_name = getattr(session.voice_channel, "name", "Voice Channel")
+                if vl_player and getattr(vl_player, "channel", None):
+                    voice_channel_name = getattr(vl_player.channel, "name", None)
+                elif hasattr(g, "me") and g.me and getattr(g.me, "voice", None) and getattr(g.me.voice, "channel", None):
+                    voice_channel_name = getattr(g.me.voice.channel, "name", None)
+                elif session and getattr(session, "voice_channel", None):
+                    voice_channel_name = getattr(session.voice_channel, "name", None)
 
+                # Playback State & Metadata
+                has_active_player = False
+                is_paused = False
                 current_track_title = None
-                if session and session.current_track:
-                    current_track_title = session.current_track.title
+                volume = 80
+                queue_length = 0
+
+                if vl_player:
+                    try:
+                        raw_playing = vl_player.is_playing() if callable(getattr(vl_player, "is_playing", None)) else bool(getattr(vl_player, "is_playing", False))
+                        raw_paused = vl_player.is_paused() if callable(getattr(vl_player, "is_paused", None)) else bool(getattr(vl_player, "is_paused", False))
+                        has_active_player = bool(raw_playing or raw_paused)
+                        is_paused = bool(raw_paused)
+                        if getattr(vl_player, "current", None):
+                            current_track_title = getattr(vl_player.current, "title", None)
+                        volume = getattr(vl_player, "volume", 80)
+                        queue_obj = getattr(vl_player, "queue", None)
+                        queue_length = getattr(queue_obj, "count", 0) if queue_obj else 0
+                    except Exception:
+                        pass
+
+                if not has_active_player and session:
+                    has_active_player = bool(session.is_playing or session.is_paused)
+                    is_paused = bool(session.is_paused)
+                    if session.current_track:
+                        current_track_title = getattr(session.current_track, "title", None)
+                    volume = getattr(session, "volume", 80)
+                    queue_length = len(session.queue) if getattr(session, "queue", None) else 0
 
                 guilds_data.append({
                     "id": str(g.id),
                     "name": g.name,
                     "member_count": getattr(g, "member_count", 0),
                     "icon_url": g.icon.url if g.icon else None,
-                    "has_active_player": bool(session and session.is_playing),
-                    "is_paused": bool(session and session.is_paused),
-                    "volume": session.volume if session else 80,
+                    "has_active_player": has_active_player,
+                    "is_paused": is_paused,
+                    "volume": volume,
                     "voice_channel": voice_channel_name,
                     "now_playing": current_track_title,
-                    "queue_length": len(session.queue) if session and session.queue else 0,
+                    "queue_length": queue_length,
                 })
 
         return web.json_response({

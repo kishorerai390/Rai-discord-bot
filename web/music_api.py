@@ -383,21 +383,31 @@ class MusicApiRouter:
                     vc = guild_obj.voice_client
 
             is_connected = False
-            if vc and hasattr(vc, "is_connected"):
-                try:
-                    conn = vc.is_connected() if callable(vc.is_connected) else vc.is_connected
-                    is_connected = bool(conn)
-                except Exception:
-                    is_connected = False
-
             voice_name = None
+
+            if vc:
+                if hasattr(vc, "is_connected"):
+                    try:
+                        conn = vc.is_connected() if callable(vc.is_connected) else vc.is_connected
+                        is_connected = bool(conn)
+                    except Exception:
+                        pass
+                if getattr(vc, "channel", None):
+                    is_connected = True
+                    ch_name = getattr(vc.channel, "name", None)
+                    if isinstance(ch_name, str):
+                        voice_name = ch_name
+                    elif ch_name is not None and not hasattr(ch_name, "_mock_name"):
+                        voice_name = str(ch_name)
+
+            # Direct fallback to Discord gateway member voice state (g_obj.me.voice.channel)
+            if not voice_name and hasattr(g_obj, "me") and g_obj.me and getattr(g_obj.me, "voice", None):
+                bot_voice = g_obj.me.voice
+                if bot_voice and getattr(bot_voice, "channel", None):
+                    voice_name = getattr(bot_voice.channel, "name", None)
+                    is_connected = True
+
             voice_status = "Connected" if is_connected else "Disconnected"
-            if is_connected and getattr(vc, "channel", None):
-                ch_name = getattr(vc.channel, "name", None)
-                if isinstance(ch_name, str):
-                    voice_name = ch_name
-                elif ch_name is not None and not hasattr(ch_name, "_mock_name"):
-                    voice_name = str(ch_name)
 
             bot_present = True
             if self.bot and hasattr(self.bot, "get_guild"):
@@ -488,7 +498,7 @@ class MusicApiRouter:
             if g and g.voice_client:
                 is_conn = g.voice_client.is_connected() if callable(g.voice_client.is_connected) else bool(g.voice_client.is_connected)
                 ch = getattr(g.voice_client, "channel", None)
-                if is_conn and ch:
+                if (is_conn or ch) and ch:
                     vc_name = getattr(ch, "name", "Voice")
                     vc_id = getattr(ch, "id", None)
                     voice_status = "Connected"
@@ -496,6 +506,13 @@ class MusicApiRouter:
                         session.voice_client = g.voice_client
                 elif getattr(g.voice_client, "is_connecting", lambda: False)():
                     voice_status = "Connecting"
+            # Fallback to Discord member voice state (g.me.voice.channel)
+            if not vc_name and g and hasattr(g, "me") and g.me and getattr(g.me, "voice", None):
+                bot_voice = g.me.voice
+                if bot_voice and getattr(bot_voice, "channel", None):
+                    vc_name = getattr(bot_voice.channel, "name", "Voice")
+                    vc_id = getattr(bot_voice.channel, "id", None)
+                    voice_status = "Connected"
 
         # Check persistent 24/7 setting from database if not set in memory
         is_247_enabled = getattr(session, "twenty_four_seven", False)
