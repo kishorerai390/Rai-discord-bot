@@ -2307,6 +2307,128 @@ class MusicApiRouter:
 
         return json_success({"deleted": bool(deleted), "name": name, "playlist_id": playlist_id})
 
+    async def import_spotify_playlist(self, request: web.Request) -> web.Response:
+        """Import a Spotify playlist, album, or track: enqueues directly to voice or saves to cloud playlists."""
+        await self._ensure_db()
+        body = await request.json()
+        guild_id = int(body.get("guild_id", 1525030316845301781))
+        spotify_url = body.get("url", "").strip()
+        action = body.get("action", "both").lower()  # "queue", "save", "both"
+        custom_name = body.get("name", "").strip()
+        is_server = bool(body.get("is_server", False))
+
+        if not spotify_url:
+            return json_error("MISSING_URL", "Spotify playlist or album URL is required", 400)
+
+        user = await self._require_authenticated_user(request)
+        user_id = user["user_id"]
+        await self._verify_guild_access(user, guild_id)
+
+        if is_server and not user.get("is_admin") and not user.get("is_owner"):
+            is_server = False
+
+        from music_bot.services.spotify_service import SpotifyItemType, SpotifyService, SpotifyTrack
+        parsed = SpotifyService.match_spotify_link(spotify_url)
+        if not parsed:
+            return json_error("INVALID_SPOTIFY_URL", "Please enter a valid Spotify playlist, album, or track URL (e.g., https://open.spotify.com/playlist/...)", 400)
+
+        item_type, item_id = parsed
+        collection_title = custom_name
+        tracks_loaded: List[Any] = []
+
+        try:
+            if item_type == SpotifyItemType.PLAYLIST:
+                col = await SpotifyService.get_playlist(item_id, limit=100)
+                if col:
+                    collection_title = collection_title or col.title
+                    tracks_loaded = col.tracks
+            elif item_type == SpotifyItemType.ALBUM:
+                col = await SpotifyService.get_album(item_id, limit=100)
+                if col:
+                    collection_title = collection_title or col.title
+                    tracks_loaded = col.tracks
+            elif item_type == SpotifyItemType.TRACK:
+                trk = await SpotifyService.get_track(item_id)
+                if trk:
+                    collection_title = collection_title or trk.title
+                    tracks_loaded = [trk]
+        except Exception as sp_err:
+            logger.warning(f"[SpotifyImport] SpotifyService metadata fetch error: {sp_err}")
+
+        collection_title = collection_title or f"Spotify {item_type.value.title()}"
+
+        enqueued_count = 0
+        saved_count = 0
+
+        # Enqueue into active voice client
+        if action in ("queue", "both"):
+            g = self.bot.get_guild(guild_id) if (self.bot and hasattr(self.bot, "get_guild")) else None
+            vl_player = g.voice_client if g else None
+            if vl_player and hasattr(vl_player, "get_tracks"):
+                # Try direct Lavalink load first
+                try:
+                    resolved = await vl_player.get_tracks(spotify_url)
+                    if resolved:
+                        raw_tracks = resolved.tracks if hasattr(resolved, "tracks") else (resolved if isinstance(resolved, list) else [resolved])
+                        is_active = (vl_player.is_playing() if callable(vl_player.is_playing) else bool(vl_player.is_playing)) or getattr(vl_player, "current", None) is not None
+                        await vl_player.add_track(raw_tracks, at_front=False, duplicate=True)
+                        if not is_active and hasattr(vl_player, "do_next"):
+                            await vl_player.do_next()
+                        enqueued_count = len(raw_tracks)
+                except Exception as pl_err:
+                    logger.info(f"[SpotifyImport] Lavalink direct load notice: {pl_err}")
+
+                # If Lavalink didn't resolve directly, queue the resolved tracks via search
+                if enqueued_count == 0 and tracks_loaded:
+                    is_active = (vl_player.is_playing() if callable(vl_player.is_playing) else bool(vl_player.is_playing)) or getattr(vl_player, "current", None) is not None
+                    for t in tracks_loaded[:50]:
+                        try:
+                            q_query = t.search_query if hasattr(t, "search_query") else f"{getattr(t, 'title', '')} {getattr(t, 'artist', '')}"
+                            res = await vl_player.get_tracks(q_query)
+                            if res:
+                                trk_obj = res[0] if isinstance(res, list) else (res.tracks[0] if hasattr(res, "tracks") else res)
+                                await vl_player.add_track(trk_obj, at_front=False, duplicate=True)
+                                enqueued_count += 1
+                        except Exception:
+                            continue
+                    if not is_active and enqueued_count > 0 and hasattr(vl_player, "do_next"):
+                        await vl_player.do_next()
+
+        # Save to Cloud Playlists library
+        if action in ("save", "both") and tracks_loaded:
+            pl_id = await self.db.create_playlist(guild_id, user_id, collection_title, is_server=is_server)
+            if pl_id:
+                for t in tracks_loaded[:100]:
+                    await self.db.add_playlist_track(
+                        playlist_id=pl_id,
+                        title=getattr(t, "title", "Unknown Track"),
+                        url=getattr(t, "url", getattr(t, "uri", "")),
+                        duration=getattr(t, "duration_seconds", getattr(t, "duration", 0)),
+                        artist=getattr(t, "artist", getattr(t, "author", "Unknown Artist")),
+                        thumbnail=getattr(t, "thumbnail_url", getattr(t, "thumbnail", None)),
+                    )
+                saved_count = len(tracks_loaded[:100])
+
+        if enqueued_count == 0 and saved_count == 0 and not tracks_loaded:
+            return json_error("LOAD_FAILED", f"Could not load tracks from Spotify link '{spotify_url}'. Please verify the URL or ensure the playlist is public.", 404)
+
+        msg = f"Successfully loaded '{collection_title}' from Spotify! 🎧"
+        if enqueued_count > 0 and saved_count > 0:
+            msg = f"Loaded '{collection_title}': {enqueued_count} tracks queued to voice & saved to Cloud Playlists! 🎧"
+        elif enqueued_count > 0:
+            msg = f"Queued {enqueued_count} tracks from '{collection_title}' into voice! 🎶"
+        elif saved_count > 0:
+            msg = f"Saved '{collection_title}' ({saved_count} tracks) to Cloud Playlists! 💾"
+
+        self._broadcast_music_update(str(guild_id), "PLAYLIST_LOADED", extra={"name": collection_title, "count": max(enqueued_count, saved_count)})
+        return json_success({
+            "name": collection_title,
+            "tracks_enqueued": enqueued_count,
+            "tracks_saved": saved_count,
+            "total_tracks": len(tracks_loaded),
+            "message": msg
+        })
+
     # ==========================================
     # 9. AUTO-DJ (STATUS, SETTINGS, RECOMMENDATIONS)
     # ==========================================

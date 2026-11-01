@@ -182,6 +182,14 @@ export default function App() {
   const [playlistsLoading, setPlaylistsLoading] = useState(false);
   const [playlistSaving, setPlaylistSaving] = useState(false);
 
+  // Spotify Playlist Import States
+  const [showSpotifyModal, setShowSpotifyModal] = useState(false);
+  const [spotifyUrlInput, setSpotifyUrlInput] = useState('');
+  const [spotifyNameInput, setSpotifyNameInput] = useState('');
+  const [spotifyAction, setSpotifyAction] = useState<'both' | 'queue' | 'save'>('both');
+  const [spotifyIsServer, setSpotifyIsServer] = useState(false);
+  const [spotifyImporting, setSpotifyImporting] = useState(false);
+
   // Active Guild Object
   const currentGuild = useMemo(() => {
     return liveGuilds.find(g => String(g.id) === String(liveGuildId)) || liveGuilds[0] || { name: 'No Server Selected', id: '' };
@@ -600,6 +608,46 @@ export default function App() {
       }
     } catch (err: any) {
       notify(err?.response?.data?.error || err?.message || 'Error loading playlist', 'danger');
+    }
+  };
+
+  const handleImportSpotify = async () => {
+    if (!spotifyUrlInput.trim()) {
+      notify('Please enter a Spotify playlist, album, or track URL', 'warning');
+      return;
+    }
+    if (!liveGuildId) {
+      notify('Please select a Discord server first', 'warning');
+      return;
+    }
+    setSpotifyImporting(true);
+    notify('Resolving Spotify playlist metadata... ⏳', 'info');
+    try {
+      const res = await api.post('/api/music/spotify/import', {
+        guild_id: liveGuildId,
+        url: spotifyUrlInput.trim(),
+        action: spotifyAction,
+        name: spotifyNameInput.trim(),
+        is_server: spotifyIsServer,
+      });
+      if (res.data?.success) {
+        notify(res.data?.data?.message || 'Spotify playlist imported successfully! 🎧', 'success');
+        setShowSpotifyModal(false);
+        setSpotifyUrlInput('');
+        setSpotifyNameInput('');
+        if (liveGuildId) {
+          api.get('/api/music/queue?guild_id=' + encodeURIComponent(liveGuildId)).then(qRes => {
+            if (qRes.data?.data?.tracks) setLiveQueue(qRes.data.data.tracks);
+          }).catch(() => {});
+        }
+        fetchPlaylists();
+      } else {
+        notify(res.data?.error?.message || res.data?.error || 'Failed to import Spotify playlist', 'danger');
+      }
+    } catch (err: any) {
+      notify(err?.response?.data?.error?.message || err?.message || 'Error importing Spotify playlist', 'danger');
+    } finally {
+      setSpotifyImporting(false);
     }
   };
 
@@ -1397,6 +1445,22 @@ export default function App() {
                           <FolderOpen size={12} /> Playlists
                         </button>
                         <button
+                          className="outline-button spotify-trigger-btn"
+                          onClick={() => setShowSpotifyModal(true)}
+                          title="Add Playlist by Spotify"
+                          style={{
+                            padding: '4px 8px',
+                            fontSize: 11,
+                            borderColor: 'rgba(29, 185, 84, 0.45)',
+                            color: '#1ed760',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          <Disc3 size={12} style={{ color: '#1ed760' }} /> + Spotify
+                        </button>
+                        <button
                           className="outline-button"
                           onClick={() => setShowSavePlaylistModal(true)}
                           disabled={liveQueue.length === 0 && !currentTrack}
@@ -2002,6 +2066,131 @@ export default function App() {
         </div>
       </footer>
 
+      {/* Feature: Add Playlist by Spotify Modal */}
+      {showSpotifyModal && (
+        <div className="modal-backdrop" onClick={() => setShowSpotifyModal(false)}>
+          <div className="diagnostics-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 480, border: '1px solid rgba(29, 185, 84, 0.35)', boxShadow: '0 16px 50px rgba(0, 0, 0, 0.8), 0 0 30px rgba(29, 185, 84, 0.2)' }}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(29, 185, 84, 0.15)', display: 'grid', placeItems: 'center' }}>
+                  <Disc3 size={18} style={{ color: '#1ed760' }} />
+                </div>
+                <div>
+                  <h3 style={{ color: '#fff', fontSize: 16 }}>Add Playlist by Spotify</h3>
+                  <span style={{ fontSize: 11, color: '#1ed760' }}>Direct Spotify Stream & Playlist Import</span>
+                </div>
+              </div>
+              <button className="modal-close-btn" onClick={() => setShowSpotifyModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <p className="modal-subtitle">
+              Paste any public Spotify playlist, album, or track URL to stream directly into your voice channel or save to your cloud playlist library.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, margin: '14px 0' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, color: '#86efac', marginBottom: 6, fontWeight: 600 }}>Spotify URL</label>
+                <input
+                  type="text"
+                  placeholder="https://open.spotify.com/playlist/... or album/..."
+                  value={spotifyUrlInput}
+                  onChange={e => setSpotifyUrlInput(e.target.value)}
+                  style={{ width: '100%', padding: '10px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(29, 185, 84, 0.35)', color: '#fff', outline: 'none' }}
+                  onKeyDown={e => { if (e.key === 'Enter') handleImportSpotify(); }}
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, color: '#c4b5fd', marginBottom: 6, fontWeight: 600 }}>Custom Playlist Name (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="Leave blank to use Spotify's original title"
+                  value={spotifyNameInput}
+                  onChange={e => setSpotifyNameInput(e.target.value)}
+                  style={{ width: '100%', padding: '9px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(168,85,247,0.3)', color: '#fff', outline: 'none' }}
+                />
+              </div>
+
+              <div style={{ background: 'rgba(255,255,255,0.02)', padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
+                <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 8, fontWeight: 600 }}>IMPORT ACTION</div>
+                <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12, color: '#e2e8f0' }}>
+                    <input
+                      type="radio"
+                      name="spotify_action"
+                      checked={spotifyAction === 'both'}
+                      onChange={() => setSpotifyAction('both')}
+                      style={{ accentColor: '#1ed760' }}
+                    />
+                    <span>Queue & Save</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12, color: '#e2e8f0' }}>
+                    <input
+                      type="radio"
+                      name="spotify_action"
+                      checked={spotifyAction === 'queue'}
+                      onChange={() => setSpotifyAction('queue')}
+                      style={{ accentColor: '#1ed760' }}
+                    />
+                    <span>Queue to VC only</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12, color: '#e2e8f0' }}>
+                    <input
+                      type="radio"
+                      name="spotify_action"
+                      checked={spotifyAction === 'save'}
+                      onChange={() => setSpotifyAction('save')}
+                      style={{ accentColor: '#1ed760' }}
+                    />
+                    <span>Save to Library only</span>
+                  </label>
+                </div>
+              </div>
+
+              {spotifyAction !== 'queue' && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12, color: '#e2e8f0' }}>
+                  <input
+                    type="checkbox"
+                    checked={spotifyIsServer}
+                    onChange={e => setSpotifyIsServer(e.target.checked)}
+                    style={{ accentColor: '#1ed760' }}
+                  />
+                  <span>Share playlist server-wide (Public Server Playlist)</span>
+                </label>
+              )}
+            </div>
+
+            <div className="modal-actions" style={{ marginTop: 12 }}>
+              <button className="outline-button" onClick={() => setShowSpotifyModal(false)}>Cancel</button>
+              <button
+                className="primary-button"
+                onClick={handleImportSpotify}
+                disabled={spotifyImporting || !spotifyUrlInput.trim()}
+                style={{
+                  padding: '8px 18px',
+                  fontSize: 13,
+                  background: 'linear-gradient(135deg, #1ed760 0%, #15803d 100%)',
+                  boxShadow: '0 4px 20px rgba(29, 185, 84, 0.4)',
+                  border: 'none',
+                }}
+              >
+                {spotifyImporting ? (
+                  <>
+                    <RefreshCw size={13} className="spin-icon" /> Importing Spotify...
+                  </>
+                ) : (
+                  <>
+                    <Disc3 size={13} /> Load Spotify Playlist
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Save Playlist Modal */}
       {showSavePlaylistModal && (
         <div className="modal-backdrop" onClick={() => setShowSavePlaylistModal(false)}>
@@ -2071,6 +2260,14 @@ export default function App() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <FolderOpen size={18} style={{ color: '#a855f7' }} />
                 <h3>Cloud Playlists Library</h3>
+                <button
+                  className="outline-button"
+                  onClick={() => { setShowLoadPlaylistModal(false); setShowSpotifyModal(true); }}
+                  style={{ padding: '3px 8px', fontSize: 10.5, borderColor: 'rgba(29, 185, 84, 0.4)', color: '#1ed760', marginLeft: 8 }}
+                  title="Import from Spotify"
+                >
+                  <Disc3 size={11} /> + Spotify
+                </button>
               </div>
               <button className="modal-close-btn" onClick={() => setShowLoadPlaylistModal(false)}>
                 <X size={16} />

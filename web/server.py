@@ -628,6 +628,7 @@ class RaiCommunityOSServer:
         app.router.add_post("/api/music/playlists/save", m.save_playlist)
         app.router.add_post("/api/music/playlists/load", m.load_playlist)
         app.router.add_post("/api/music/playlists/delete", m.delete_playlist)
+        app.router.add_post("/api/music/spotify/import", m.import_spotify_playlist)
         app.router.add_get("/api/music/autodj", m.get_autodj_status)
         app.router.add_post("/api/music/autodj/settings", m.set_autodj_settings)
         app.router.add_get("/api/music/autodj/recommendations", m.get_autodj_recommendations)
