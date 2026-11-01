@@ -16,7 +16,25 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="initial-loader" style="position:fixed;inset:0;background:#090810;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;font-family:'Plus Jakarta Sans',sans-serif;color:#fff;">
+        <div style="position:relative;width:64px;height:64px;display:flex;align-items:center;justify-content:center;margin-bottom:18px;">
+          <div style="position:absolute;inset:-4px;border-radius:20px;border:2px solid rgba(168,85,247,0.45);animation:spinRing 2s linear infinite;"></div>
+          <div style="width:56px;height:56px;border-radius:16px;background:linear-gradient(135deg,#a855f7,#6366f1);display:flex;align-items:center;justify-content:center;box-shadow:0 0 30px rgba(168,85,247,0.6);">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
+          </div>
+        </div>
+        <div style="font-size:11px;font-weight:700;letter-spacing:2px;color:#a855f7;text-transform:uppercase;margin-bottom:6px;">✦ Rem Sound Studio</div>
+        <div style="font-size:22px;font-weight:800;letter-spacing:0.5px;color:#fff;margin-bottom:14px;">RAI <span style="background:linear-gradient(135deg,#c084fc,#f472b6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">MUSIC</span></div>
+        <div style="width:140px;height:3px;background:rgba(255,255,255,0.08);border-radius:3px;overflow:hidden;position:relative;">
+          <div style="position:absolute;top:0;left:0;bottom:0;width:40%;background:linear-gradient(90deg,#a855f7,#38bdf8);border-radius:3px;animation:loadBar 1.2s ease-in-out infinite alternate;"></div>
+        </div>
+        <style>
+          @keyframes spinRing { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+          @keyframes loadBar { 0% { transform: translateX(0); width: 25%; } 100% { transform: translateX(110px); width: 50%; } }
+        </style>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

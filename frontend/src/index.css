@@ -1100,9 +1100,16 @@ select:focus-visible {
   color: #82dfb2;
   flex-shrink: 0;
 }
-.mobile-menu,
-.mobile-scrim {
+.mobile-menu {
   display: none;
+}
+.mobile-scrim {
+  display: none !important;
+  pointer-events: none;
+}
+.mobile-scrim.open {
+  display: block !important;
+  pointer-events: auto;
 }
 .status-chip,
 .rem-status {
@@ -2098,39 +2105,65 @@ select:focus-visible {
   }
 }
 @media (max-width: 900px) {
+  .shell {
+    display: block !important;
+    width: 100% !important;
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
   .sidebar {
-    width: 250px;
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 270px !important;
+    max-width: 82vw;
+    height: 100vh;
+    z-index: 100 !important;
     transform: translateX(-100%);
-    transition: transform 0.25s;
+    transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: none;
+    flex: none !important;
   }
   .sidebar.sidebar-open,
   .sidebar.open {
-    transform: translateX(0);
+    transform: translateX(0) !important;
+    box-shadow: 12px 0 35px rgba(0, 0, 0, 0.85) !important;
   }
   .main {
     width: 100% !important;
+    max-width: 100vw !important;
     margin-left: 0 !important;
+    padding-left: 0 !important;
+    flex: 1 1 100% !important;
+    position: relative;
+    z-index: 1;
   }
   .sidebar-close,
   .mobile-menu {
     display: grid !important;
   }
   .mobile-scrim {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: #0009;
-    border: 0;
-    z-index: 19;
+    display: none !important;
+    pointer-events: none;
   }
-  .main {
-    margin-left: 0;
+  .mobile-scrim.open {
+    display: block !important;
+    pointer-events: auto;
+    position: fixed !important;
+    inset: 0 !important;
+    background: rgba(0, 0, 0, 0.75) !important;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    z-index: 90 !important;
+    border: 0;
   }
   .mini-player {
     left: 0;
   }
   .topbar {
-    padding: 0 20px;
+    padding: 0 16px;
   }
   .top-actions .searchbox {
     display: none;
