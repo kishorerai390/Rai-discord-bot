@@ -1,26 +1,9 @@
-const getStoredToken = (): string => {
-  try {
-    let t = localStorage.getItem('rai_session_token');
-    if (!t) {
-      t = 'guest_' + Math.random().toString(36).substring(2, 10);
-      localStorage.setItem('rai_session_token', t);
-    }
-    // Sync cookie for credentials: 'include'
-    if (typeof document !== 'undefined' && !document.cookie.includes('rai_session_token=')) {
-      document.cookie = `rai_session_token=${t}; path=/; max-age=31536000; SameSite=Lax`;
-    }
-    return t;
-  } catch {
-    return 'guest_listener';
-  }
-};
-
 export const api = {
   get: async (url: string) => {
     try {
-      const token = getStoredToken();
+      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('rai_session_token') : null;
       const headers: Record<string, string> = { Accept: 'application/json' };
-      if (token) {
+      if (token && !token.startsWith('guest_')) {
         headers['X-Session-Token'] = token;
         headers['Authorization'] = `Bearer ${token}`;
       }
@@ -37,12 +20,12 @@ export const api = {
   },
   post: async (url: string, body?: any) => {
     try {
-      const token = getStoredToken();
+      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('rai_session_token') : null;
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         Accept: 'application/json',
       };
-      if (token) {
+      if (token && !token.startsWith('guest_')) {
         headers['X-Session-Token'] = token;
         headers['Authorization'] = `Bearer ${token}`;
       }

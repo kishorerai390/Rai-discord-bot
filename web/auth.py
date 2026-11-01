@@ -393,7 +393,7 @@ class AuthManager:
 
     async def get_session_from_request(self, request: web.Request) -> Optional[Dict[str, Any]]:
         """Extract and validate session from cookie or Authorization header."""
-        session_id = request.cookies.get(SESSION_COOKIE_NAME) or request.cookies.get("rai_discord_session") or request.cookies.get("rai_session_token")
+        session_id = request.cookies.get(SESSION_COOKIE_NAME) or request.cookies.get("rai_discord_session") or request.cookies.get("rai_session") or request.cookies.get("rai_session_token")
         if not session_id:
             auth_header = request.headers.get("Authorization", "")
             if auth_header.startswith("Bearer "):
@@ -430,19 +430,9 @@ class AuthManager:
 
         if not session_id or session_id in self._revoked_sessions:
             return None
-
-        # Guest listener web identity support for seamless browser controls
+        # Disallow synthetic guest tokens from authenticating as real sessions
         if session_id.startswith("guest_"):
-            return {
-                "id": "1457380609641938981",
-                "user_id": 1457380609641938981,
-                "username": "Web Listener",
-                "display_name": "Web Listener",
-                "is_guest": True,
-                "is_owner": False,
-                "is_admin": False,
-                "is_premium": False,
-            }
+            return None
 
         # Check persistent storage as authoritative source of truth
         import inspect

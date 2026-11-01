@@ -61,7 +61,7 @@ class TestRaivoraMusicWebPlatform(AioHTTPTestCase):
 
     async def test_01_music_guilds_endpoint(self):
         """1. GET /api/music/guilds returns accessible guilds list."""
-        resp = await self.client.get("/api/music/guilds")
+        resp = await self.client.get("/api/music/guilds", cookies=self.auth_cookies)
         assert resp.status == 200
         json_data = await resp.json()
         assert json_data["success"] is True

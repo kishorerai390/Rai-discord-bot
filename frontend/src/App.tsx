@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
+import { OwnerConsole } from './pages/OwnerConsole';
+import { PremiumPage } from './pages/PremiumPage';
 import {
   Activity,
   AlertCircle,
@@ -10,6 +12,8 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  Crown,
+  ShieldAlert,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -50,7 +54,7 @@ import {
   Zap,
 } from 'lucide-react';
 
-type Page = 'overview' | 'live' | 'soundboard' | 'commands' | 'history' | 'settings';
+type Page = 'overview' | 'live' | 'soundboard' | 'commands' | 'history' | 'settings' | 'owner' | 'premium';
 
 interface ToastItem {
   id: string;
@@ -267,12 +271,11 @@ export default function App() {
   const removeToast = (id: string) => setToasts(prev => prev.filter(t => t.id !== id));
 
   // Initialize guest token so visitor can immediately control & stream without friction
-  useEffect(() => {
+    useEffect(() => {
     try {
       const stored = localStorage.getItem('rai_session_token');
-      if (!stored) {
-        const guestId = 'guest_' + Math.random().toString(36).substring(2, 10);
-        localStorage.setItem('rai_session_token', guestId);
+      if (stored && stored.startsWith('guest_')) {
+        localStorage.removeItem('rai_session_token');
       }
     } catch {}
   }, []);
@@ -678,6 +681,11 @@ export default function App() {
           </button>
 
           <div className="nav-group-title" style={{ marginTop: 18 }}>DISCOVERY & SYSTEM</div>
+          <button className={`nav-link ${page === 'premium' ? 'active' : ''}`} onClick={() => { setPage('premium'); setMobileOpen(false); }}>
+            <Crown size={17} />
+            <span>Rem Premium</span>
+            <span className="nav-badge-pill pro">PRO</span>
+          </button>
           <button className={`nav-link ${page === 'commands' ? 'active' : ''}`} onClick={() => { setPage('commands'); setMobileOpen(false); }}>
             <ListMusic size={17} />
             <span>Slash Commands</span>
@@ -690,6 +698,16 @@ export default function App() {
             <Settings size={17} />
             <span>Preferences</span>
           </button>
+          {Boolean(discordAccount?.is_owner) && (
+            <>
+              <div className="nav-group-title" style={{ marginTop: 18 }}>OWNER & CLUSTER</div>
+              <button className={`nav-link ${page === 'owner' ? 'active' : ''}`} onClick={() => { setPage('owner'); setMobileOpen(false); }}>
+                <ShieldAlert size={17} />
+                <span>Owner Console</span>
+                <span className="nav-badge-pill vip">VIP</span>
+              </button>
+            </>
+          )}
         </nav>
 
         {/* Real-time Telemetry Card in Sidebar */}
@@ -1613,6 +1631,21 @@ export default function App() {
                 ))}
               </div>
             </section>
+          )}
+
+          {page === 'owner' && (
+            <OwnerConsole
+              discordAccount={discordAccount}
+              onNavigateHome={() => setPage('overview')}
+              notify={notify}
+            />
+          )}
+
+          {page === 'premium' && (
+            <PremiumPage
+              discordAccount={discordAccount}
+              notify={notify}
+            />
           )}
         </div>
       </main>

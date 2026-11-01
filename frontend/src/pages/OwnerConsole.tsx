@@ -1,0 +1,745 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { api } from '../api';
+import {
+  ShieldAlert,
+  Server,
+  Cpu,
+  Activity,
+  AlertTriangle,
+  Users,
+  Search,
+  RefreshCw,
+  Copy,
+  Check,
+  Power,
+  Volume2,
+  Trash2,
+  CheckCircle2,
+  Lock,
+  Zap,
+  Radio,
+  Clock,
+  Database,
+  ArrowRight
+} from 'lucide-react';
+
+interface OwnerConsoleProps {
+  discordAccount: any;
+  onNavigateHome: () => void;
+  notify: (msg: string, type?: 'info' | 'success' | 'warning' | 'music' | 'danger') => void;
+}
+
+export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
+  discordAccount,
+  onNavigateHome,
+  notify,
+}) => {
+  const isOwner = Boolean(discordAccount?.is_owner);
+
+  const [activeTab, setActiveTab] = useState<'servers' | 'entitlements' | 'audit'>('servers');
+  const [loading, setLoading] = useState(false);
+  const [copiedDiag, setCopiedDiag] = useState(false);
+
+  // Telemetry data
+  const [overview, setOverview] = useState<any>(null);
+  const [health, setHealth] = useState<any>(null);
+  const [guilds, setGuilds] = useState<any[]>([]);
+  const [incidents, setIncidents] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+
+  // Search and filters
+  const [guildSearch, setGuildSearch] = useState('');
+  const [disconnectModalGuild, setDisconnectModalGuild] = useState<any | null>(null);
+
+  // User entitlement search & update
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [searchedUser, setSearchedUser] = useState<any | null>(null);
+  const [searchingUser, setSearchingUser] = useState(false);
+  const [grantTier, setGrantTier] = useState('premium');
+  const [grantDays, setGrantDays] = useState('30');
+  const [grantReason, setGrantReason] = useState('Promotional owner grant via Web Console');
+  const [updatingEntitlement, setUpdatingEntitlement] = useState(false);
+
+  // Fetch all owner data
+  const fetchOwnerTelemetry = async () => {
+    if (!isOwner) return;
+    setLoading(true);
+    try {
+      const [ovRes, hlRes, gdRes, incRes, audRes] = await Promise.all([
+        api.get('/api/owner/overview'),
+        api.get('/api/owner/health'),
+        api.get('/api/owner/guilds'),
+        api.get('/api/owner/incidents'),
+        api.get('/api/owner/audit-logs'),
+      ]);
+
+      if (ovRes.ok && ovRes.data?.data) {
+        setOverview(ovRes.data.data);
+      }
+      if (hlRes.ok && hlRes.data?.data) {
+        setHealth(hlRes.data.data);
+      }
+      if (gdRes.ok && gdRes.data?.data?.guilds) {
+        setGuilds(gdRes.data.data.guilds);
+      }
+      if (incRes.ok && incRes.data?.data?.incidents) {
+        setIncidents(incRes.data.data.incidents);
+      }
+      if (audRes.ok && audRes.data?.data?.audit_logs) {
+        setAuditLogs(audRes.data.data.audit_logs);
+      }
+    } catch (e: any) {
+      notify('Failed to load owner telemetry: ' + (e?.message || 'Network error'), 'danger');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOwner) {
+      fetchOwnerTelemetry();
+    }
+  }, [isOwner]);
+
+  // Format uptime seconds into human-readable string
+  const formatUptime = (seconds?: number) => {
+    if (typeof seconds !== 'number' || seconds <= 0) return '0m';
+    const d = Math.floor(seconds / 86400);
+    const h = Math.floor((seconds % 86400) / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+  };
+
+  // Search User Entitlements
+  const handleSearchUser = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const q = userSearchQuery.trim();
+    if (!q) {
+      notify('Please enter a Discord snowflake ID or username', 'warning');
+      return;
+    }
+    setSearchingUser(true);
+    setSearchedUser(null);
+    try {
+      const res = await api.get(`/api/owner/users/search?user_id=${encodeURIComponent(q)}`);
+      if (res.ok && res.data?.data) {
+        setSearchedUser(res.data.data);
+        notify('User entitlement record retrieved', 'success');
+      } else {
+        const msg = res.data?.error?.message || 'User not found';
+        notify(msg, 'warning');
+      }
+    } catch (err: any) {
+      notify('Search failed: ' + (err?.message || 'Network error'), 'danger');
+    } finally {
+      setSearchingUser(false);
+    }
+  };
+
+  // Submit Entitlement Grant / Revoke
+  const handleUpdateEntitlement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const uid = searchedUser?.user_id || userSearchQuery.trim();
+    if (!uid) {
+      notify('No target user specified', 'warning');
+      return;
+    }
+    setUpdatingEntitlement(true);
+    try {
+      const body = {
+        user_id: String(uid),
+        tier: grantTier,
+        duration_days: parseInt(grantDays, 10) || 0,
+        reason: grantReason.trim() || 'Owner console administrative update',
+      };
+      const res = await api.post('/api/owner/users/entitlement', body);
+      if (res.ok && res.data?.success) {
+        notify(`Entitlement updated: Tier '${grantTier}' applied to user ${uid}`, 'success');
+        // Refresh searched user and audit logs
+        handleSearchUser();
+        const audRes = await api.get('/api/owner/audit-logs');
+        if (audRes.ok && audRes.data?.data?.audit_logs) {
+          setAuditLogs(audRes.data.data.audit_logs);
+        }
+      } else {
+        notify(res.data?.error?.message || 'Failed to update entitlement', 'danger');
+      }
+    } catch (err: any) {
+      notify('Entitlement request failed: ' + (err?.message || 'Network error'), 'danger');
+    } finally {
+      setUpdatingEntitlement(false);
+    }
+  };
+
+  // Disconnect bot from server voice channel
+  const handleDisconnectGuild = async (guildId: string) => {
+    try {
+      const res = await api.post('/api/music/control', {
+        action: 'LEAVE',
+        guild_id: String(guildId),
+      });
+      if (res.ok) {
+        notify(`Rem disconnected from server ${guildId}`, 'success');
+        setDisconnectModalGuild(null);
+        // Refresh guild list
+        const gdRes = await api.get('/api/owner/guilds');
+        if (gdRes.ok && gdRes.data?.data?.guilds) {
+          setGuilds(gdRes.data.data.guilds);
+        }
+      } else {
+        notify(res.data?.error?.message || 'Failed to disconnect from voice', 'danger');
+      }
+    } catch (err: any) {
+      notify('Action failed: ' + (err?.message || 'Network error'), 'danger');
+    }
+  };
+
+  // Acknowledge Incident
+  const handleAcknowledgeIncident = async (incidentId: string) => {
+    try {
+      const res = await api.post('/api/owner/incidents/acknowledge', {
+        incident_id: incidentId,
+      });
+      if (res.ok) {
+        notify(`Incident ${incidentId.slice(0, 8)} acknowledged`, 'success');
+        setIncidents(prev => prev.filter(inc => inc.id !== incidentId && inc.correlation_id !== incidentId));
+      }
+    } catch {
+      notify('Failed to acknowledge incident', 'danger');
+    }
+  };
+
+  // Sanitized Copy Diagnostics
+  const handleCopyDiagnostics = () => {
+    const diag = {
+      timestamp: new Date().toISOString(),
+      cluster: overview?.cluster_name || 'Rem-Core-01',
+      version: overview?.version || '2.7.0',
+      commit: overview?.commit || 'staging',
+      bot_status: overview?.bot_status || 'UNKNOWN',
+      uptime_seconds: overview?.uptime_seconds ?? null,
+      gateway_latency_ms: overview?.gateway_latency_ms ?? null,
+      active_guilds: overview?.active_guilds ?? null,
+      active_voice_sessions: overview?.active_voice_sessions ?? null,
+      currently_playing: overview?.currently_playing ?? null,
+      system: health?.system || null,
+      database: health?.database || null,
+      audio_engine: health?.audio_engine || null,
+    };
+    navigator.clipboard.writeText(JSON.stringify(diag, null, 2));
+    setCopiedDiag(true);
+    notify('Sanitized cluster diagnostics copied to clipboard!', 'success');
+    setTimeout(() => setCopiedDiag(false), 2500);
+  };
+
+  // Filter guilds by search
+  const filteredGuilds = useMemo(() => {
+    const q = guildSearch.toLowerCase().trim();
+    if (!q) return guilds;
+    return guilds.filter(g =>
+      (g.name && g.name.toLowerCase().includes(q)) ||
+      (g.id && String(g.id).includes(q))
+    );
+  }, [guilds, guildSearch]);
+
+  // If unauthorized, show Access Denied
+  if (!isOwner) {
+    return (
+      <div className="owner-access-denied-container">
+        <div className="owner-denied-card">
+          <div className="denied-icon-wrap">
+            <ShieldAlert size={42} color="#ef4444" />
+          </div>
+          <h2>403 — Owner Authorization Required</h2>
+          <p>
+            The Owner Console is strictly restricted to verified bot operators.
+            Your current Discord identity (ID: {discordAccount?.id || 'Unauthenticated'})
+            is not registered as an authorized bot developer.
+          </p>
+          <div className="denied-actions">
+            <button className="primary-button" onClick={onNavigateHome}>
+              Return to Music Dashboard
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="owner-console-wrapper">
+      {/* Header */}
+      <div className="owner-top-header">
+        <div className="owner-header-left">
+          <div className="owner-badge">
+            <ShieldAlert size={14} />
+            <span>OPERATOR ACCESS</span>
+          </div>
+          <h1>Cluster Control Center</h1>
+          <p>Real-time cluster telemetry, server fleet management, user entitlement grants, and audit log.</p>
+        </div>
+
+        <div className="owner-header-actions">
+          <button
+            className="secondary-button"
+            onClick={fetchOwnerTelemetry}
+            disabled={loading}
+            title="Refresh live telemetry"
+          >
+            <RefreshCw size={14} className={loading ? 'spin' : ''} />
+            <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
+          </button>
+          <button
+            className="primary-button"
+            onClick={handleCopyDiagnostics}
+            title="Copy sanitized cluster diagnostics (excludes tokens & credentials)"
+          >
+            {copiedDiag ? <Check size={14} /> : <Copy size={14} />}
+            <span>{copiedDiag ? 'Copied' : 'Copy Diagnostics'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Telemetry Stat Cards Grid */}
+      <div className="owner-stat-grid">
+        <div className="owner-stat-card">
+          <div className="owner-stat-icon-wrap status-icon">
+            <Power size={20} color={overview?.bot_status === 'ONLINE' ? '#10b981' : '#f59e0b'} />
+          </div>
+          <div className="owner-stat-meta">
+            <span className="owner-stat-title">Bot Core Status</span>
+            <div className="owner-stat-val-row">
+              <strong className={`status-pill ${overview?.bot_status === 'ONLINE' ? 'online' : 'starting'}`}>
+                {overview?.bot_status || 'UNKNOWN'}
+              </strong>
+              {typeof overview?.gateway_latency_ms === 'number' && (
+                <span className="owner-stat-sub">{overview.gateway_latency_ms}ms ping</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="owner-stat-card">
+          <div className="owner-stat-icon-wrap uptime-icon">
+            <Clock size={20} color="#a855f7" />
+          </div>
+          <div className="owner-stat-meta">
+            <span className="owner-stat-title">Cluster Uptime</span>
+            <strong className="owner-stat-val">{formatUptime(overview?.uptime_seconds)}</strong>
+            <span className="owner-stat-sub">Commit: {overview?.commit || 'prod'}</span>
+          </div>
+        </div>
+
+        <div className="owner-stat-card">
+          <div className="owner-stat-icon-wrap guilds-icon">
+            <Server size={20} color="#38bdf8" />
+          </div>
+          <div className="owner-stat-meta">
+            <span className="owner-stat-title">Connected Servers</span>
+            <strong className="owner-stat-val">{overview?.active_guilds ?? guilds.length}</strong>
+            <span className="owner-stat-sub">Across cluster</span>
+          </div>
+        </div>
+
+        <div className="owner-stat-card">
+          <div className="owner-stat-icon-wrap voice-icon">
+            <Radio size={20} color="#ec4899" />
+          </div>
+          <div className="owner-stat-meta">
+            <span className="owner-stat-title">Active Voice Rooms</span>
+            <strong className="owner-stat-val">{overview?.active_voice_sessions ?? 0}</strong>
+            <span className="owner-stat-sub">{overview?.currently_playing ?? 0} streaming audio</span>
+          </div>
+        </div>
+
+        <div className="owner-stat-card">
+          <div className="owner-stat-icon-wrap mem-icon">
+            <Cpu size={20} color="#6366f1" />
+          </div>
+          <div className="owner-stat-meta">
+            <span className="owner-stat-title">Host Resources</span>
+            <strong className="owner-stat-val">
+              {health?.system?.memory_mb ? `${health.system.memory_mb} MB` : 'N/A'}
+            </strong>
+            <span className="owner-stat-sub">
+              {typeof health?.system?.cpu_percent === 'number' ? `CPU: ${health.system.cpu_percent}%` : 'Python 3.11'}
+            </span>
+          </div>
+        </div>
+
+        <div className="owner-stat-card">
+          <div className="owner-stat-icon-wrap db-icon">
+            <Database size={20} color="#14b8a6" />
+          </div>
+          <div className="owner-stat-meta">
+            <span className="owner-stat-title">Database Storage</span>
+            <strong className="owner-stat-val">{health?.database?.mode || 'SQLite WAL'}</strong>
+            <span className="owner-stat-sub">Integrity: {health?.database?.integrity || 'verified'}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="owner-tabs">
+        <button
+          className={`owner-tab-btn ${activeTab === 'servers' ? 'active' : ''}`}
+          onClick={() => setActiveTab('servers')}
+        >
+          <Server size={15} />
+          <span>Server Fleet ({guilds.length})</span>
+        </button>
+        <button
+          className={`owner-tab-btn ${activeTab === 'entitlements' ? 'active' : ''}`}
+          onClick={() => setActiveTab('entitlements')}
+        >
+          <Zap size={15} />
+          <span>User Entitlements</span>
+        </button>
+        <button
+          className={`owner-tab-btn ${activeTab === 'audit' ? 'active' : ''}`}
+          onClick={() => setActiveTab('audit')}
+        >
+          <Activity size={15} />
+          <span>Incidents & Audit Logs</span>
+        </button>
+      </div>
+
+      {/* TAB 1: Server Fleet */}
+      {activeTab === 'servers' && (
+        <div className="owner-panel-section">
+          <div className="owner-panel-header">
+            <div>
+              <h3>Connected Discord Servers ({filteredGuilds.length})</h3>
+              <p>Search and manage server sessions where Rem is authorized.</p>
+            </div>
+            <div className="owner-search-wrap">
+              <Search size={15} className="search-icon" />
+              <input
+                type="text"
+                placeholder="Search server name or ID..."
+                value={guildSearch}
+                onChange={e => setGuildSearch(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="owner-table-card">
+            <table className="owner-table">
+              <thead>
+                <tr>
+                  <th>Server Name</th>
+                  <th>Server ID</th>
+                  <th>Members</th>
+                  <th>Voice Channel</th>
+                  <th>Player State</th>
+                  <th>Volume</th>
+                  <th style={{ textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredGuilds.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="empty-row">
+                      No matching servers found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredGuilds.map(g => (
+                    <tr key={g.id}>
+                      <td>
+                        <div className="guild-name-cell">
+                          {g.icon_url ? (
+                            <img src={g.icon_url} alt="" className="guild-icon-img" />
+                          ) : (
+                            <div className="guild-icon-fallback">
+                              {(g.name || 'S').charAt(0)}
+                            </div>
+                          )}
+                          <span className="guild-name-text">{g.name}</span>
+                        </div>
+                      </td>
+                      <td className="code-font">{g.id}</td>
+                      <td>{g.member_count ?? 'N/A'}</td>
+                      <td>
+                        {g.voice_channel ? (
+                          <span className="channel-pill">
+                            <Volume2 size={12} />
+                            #{g.voice_channel}
+                          </span>
+                        ) : (
+                          <span className="muted-text">Disconnected</span>
+                        )}
+                      </td>
+                      <td>
+                        {g.has_active_player ? (
+                          <span className="status-pill playing">
+                            {g.is_paused ? 'Paused' : 'Playing'}
+                          </span>
+                        ) : (
+                          <span className="status-pill idle">Idle</span>
+                        )}
+                      </td>
+                      <td>{g.volume ?? 80}%</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button
+                          className="danger-subtle-btn"
+                          disabled={!g.voice_channel}
+                          onClick={() => setDisconnectModalGuild(g)}
+                          title="Disconnect Rem from server voice channel"
+                        >
+                          <Power size={13} />
+                          <span>Disconnect VC</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: User Entitlements */}
+      {activeTab === 'entitlements' && (
+        <div className="owner-panel-section">
+          <div className="owner-panel-header">
+            <div>
+              <h3>User Entitlement Management</h3>
+              <p>Inspect Discord user accounts, grant promotional VIP tiers, or revoke entitlements.</p>
+            </div>
+          </div>
+
+          <div className="entitlements-two-col">
+            {/* User Search & Card */}
+            <div className="entitlement-card">
+              <h4>1. Inspect User Identity</h4>
+              <form onSubmit={handleSearchUser} className="user-search-form">
+                <input
+                  type="text"
+                  placeholder="Enter Discord Snowflake ID or Username..."
+                  value={userSearchQuery}
+                  onChange={e => setUserSearchQuery(e.target.value)}
+                />
+                <button type="submit" className="primary-button" disabled={searchingUser}>
+                  <Search size={14} />
+                  <span>{searchingUser ? 'Searching...' : 'Inspect User'}</span>
+                </button>
+              </form>
+
+              {searchedUser && (
+                <div className="inspected-user-box">
+                  <div className="user-profile-row">
+                    {searchedUser.avatar_url && (
+                      <img src={searchedUser.avatar_url} alt="" className="user-avatar-img" />
+                    )}
+                    <div>
+                      <strong className="user-title">{searchedUser.username || searchedUser.user_id}</strong>
+                      <span className="user-snowflake">ID: {searchedUser.user_id}</span>
+                    </div>
+                    <span className={`entitlement-badge ${searchedUser.current_tier || 'free'}`}>
+                      {(searchedUser.current_tier || 'free').toUpperCase()}
+                    </span>
+                  </div>
+
+                  <div className="user-detail-grid">
+                    <div>
+                      <span className="detail-lbl">Active Subscription:</span>
+                      <strong>{searchedUser.is_active ? 'Yes (Active)' : 'No'}</strong>
+                    </div>
+                    <div>
+                      <span className="detail-lbl">Expires:</span>
+                      <strong>{searchedUser.expires_at ? new Date(searchedUser.expires_at).toLocaleDateString() : 'Never / Lifetime'}</strong>
+                    </div>
+                    <div>
+                      <span className="detail-lbl">Granted By:</span>
+                      <strong>{searchedUser.granted_by || 'System'}</strong>
+                    </div>
+                    <div>
+                      <span className="detail-lbl">Last Reason:</span>
+                      <strong>{searchedUser.reason || 'None recorded'}</strong>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Grant / Revoke Form */}
+            <div className="entitlement-card">
+              <h4>2. Apply Entitlement Grant</h4>
+              <form onSubmit={handleUpdateEntitlement} className="entitlement-grant-form">
+                <div className="form-group">
+                  <label>Selected Tier:</label>
+                  <select value={grantTier} onChange={e => setGrantTier(e.target.value)}>
+                    <option value="free">Free Tier (Revoke Premium)</option>
+                    <option value="premium">Rem Premium VIP</option>
+                    <option value="creator_vip">Creator / Developer VIP (Lifetime)</option>
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label>Duration:</label>
+                  <select value={grantDays} onChange={e => setGrantDays(e.target.value)}>
+                    <option value="7">7 Days (Promotional)</option>
+                    <option value="30">30 Days (Standard Month)</option>
+                    <option value="90">90 Days (Quarterly)</option>
+                    <option value="365">365 Days (1 Year)</option>
+                    <option value="0">Permanent / Lifetime (0 days)</option>
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label>Mandatory Audit Reason:</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Creator partner sponsorship, bug bounty reward"
+                    value={grantReason}
+                    onChange={e => setGrantReason(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="primary-button grant-submit-btn"
+                  disabled={updatingEntitlement || (!searchedUser && !userSearchQuery.trim())}
+                >
+                  <Zap size={14} />
+                  <span>{updatingEntitlement ? 'Applying...' : 'Apply Entitlement Grant'}</span>
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: Incidents & Audit Logs */}
+      {activeTab === 'audit' && (
+        <div className="owner-panel-section">
+          {/* Recent Operational Incidents */}
+          <div className="incidents-container">
+            <div className="owner-panel-header">
+              <div>
+                <h3>Recent Operational Incidents ({incidents.length})</h3>
+                <p>Playback errors, gateway reconnects, and node anomalies logged chronologically.</p>
+              </div>
+            </div>
+
+            {incidents.length === 0 ? (
+              <div className="empty-card">
+                <CheckCircle2 size={24} color="#10b981" />
+                <span>Zero unresolved operational incidents. Cluster health is 100%.</span>
+              </div>
+            ) : (
+              <div className="incidents-list">
+                {incidents.map(inc => (
+                  <div key={inc.id || inc.correlation_id} className="incident-row">
+                    <div className="incident-meta">
+                      <span className={`severity-badge ${inc.severity || 'warning'}`}>
+                        {inc.severity || 'WARNING'}
+                      </span>
+                      <span className="incident-time">
+                        {inc.created_at ? new Date(inc.created_at).toLocaleString() : 'Recent'}
+                      </span>
+                      <span className="incident-corr">ID: {(inc.id || inc.correlation_id || '').slice(0, 12)}</span>
+                    </div>
+                    <div className="incident-msg">{inc.message || inc.error}</div>
+                    <button
+                      className="outline-button ack-btn"
+                      onClick={() => handleAcknowledgeIncident(inc.id || inc.correlation_id)}
+                    >
+                      Acknowledge
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Audit Logs Table */}
+          <div className="audit-logs-container" style={{ marginTop: 28 }}>
+            <div className="owner-panel-header">
+              <div>
+                <h3>Administrative Audit Logs</h3>
+                <p>Verifiable trail of all operator actions, entitlement grants, and configuration changes.</p>
+              </div>
+            </div>
+
+            <div className="owner-table-card">
+              <table className="owner-table">
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Actor ID</th>
+                    <th>Action</th>
+                    <th>Target User</th>
+                    <th>Reason / Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="empty-row">
+                        No audit logs recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    auditLogs.map((log, idx) => (
+                      <tr key={idx}>
+                        <td className="muted-text">
+                          {log.created_at ? new Date(log.created_at).toLocaleString() : 'N/A'}
+                        </td>
+                        <td className="code-font">{log.actor_id || log.admin_id || 'System'}</td>
+                        <td>
+                          <span className="action-pill">{log.action || 'UPDATE'}</span>
+                        </td>
+                        <td className="code-font">{log.target_id || log.target_user_id || '—'}</td>
+                        <td>{log.reason || log.details || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Disconnect VC Confirmation Modal */}
+      {disconnectModalGuild && (
+        <div className="modal-overlay" onClick={() => setDisconnectModalGuild(null)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="modal-title-wrap">
+                <AlertTriangle size={18} color="#ef4444" />
+                <h3>Disconnect Rem from Voice</h3>
+              </div>
+            </div>
+            <p className="modal-desc">
+              Are you sure you want to disconnect Rem from server{' '}
+              <strong>"{disconnectModalGuild.name}"</strong> (ID: {disconnectModalGuild.id})?
+              Any ongoing music playback in #{disconnectModalGuild.voice_channel || 'voice'} will immediately stop.
+            </p>
+            <div className="modal-actions">
+              <button
+                className="danger-button"
+                onClick={() => handleDisconnectGuild(disconnectModalGuild.id)}
+              >
+                Yes, Disconnect
+              </button>
+              <button
+                className="outline-button"
+                onClick={() => setDisconnectModalGuild(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+

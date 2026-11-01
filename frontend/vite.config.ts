@@ -6,7 +6,6 @@ export default defineConfig({
   plugins: [react(), viteSingleFile()],
   build: {
     outDir: 'dist',
-    target: 'esnext',
+    target: 'es2020',
   },
 });
-
