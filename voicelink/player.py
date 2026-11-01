@@ -882,13 +882,18 @@ class Player(VoiceProtocol):
         raw_tracks = raw_tracks[0] if isinstance(raw_tracks, List) and len(raw_tracks) == 1 else raw_tracks
         is_list = isinstance(raw_tracks, List)
 
-        # Always include the currently playing track: it is not stored in Queue._queue's
-        # pending section, so checking only queued URIs allowed immediate re-requests.
-        duplicate_uris = {
-            track.uri
-            for track in ([self._current] if self._current else []) + list(self.queue._queue)
-            if track and getattr(track, "uri", None)
-        }
+        # Determine if duplicate prevention is strictly enabled for this guild
+        allow_duplicates = getattr(self.queue, "_allow_duplicate", True)
+        duplicate_prevention = bool(self.settings.get("duplicate_track", False)) and not allow_duplicates and not duplicate
+
+        # If duplicate prevention is enabled and player is actively playing, track active URIs
+        duplicate_uris = set()
+        if duplicate_prevention:
+            duplicate_uris = {
+                track.uri
+                for track in ([self._current] if (self._current and self.is_playing) else []) + list(self.queue._queue)
+                if track and getattr(track, "uri", None)
+            }
 
         position = 0
         if is_list:

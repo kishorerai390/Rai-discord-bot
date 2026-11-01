@@ -4,6 +4,8 @@ import { OwnerConsole } from './pages/OwnerConsole';
 import { PremiumPage } from './pages/PremiumPage';
 import { PlayerVisualEffects } from './components/PlayerVisualEffects';
 import { ServerDropdown } from './components/ServerDropdown';
+import { ColorThemePicker } from './components/ColorThemePicker';
+import { WelcomeNeonGraphic } from './components/WelcomeNeonGraphic';
 import {
   Activity,
   AlertCircle,
@@ -755,24 +757,14 @@ export default function App() {
           </div>
 
           <div className="top-actions">
-            {/* Theme Selector */}
-            <select
-              className="user-server-select"
-              style={{ maxWidth: 110, height: 36, fontSize: 11 }}
-              value={theme}
-              onChange={e => {
-                setTheme(e.target.value);
-                notify(`${e.target.value} palette activated ✨`, 'info');
+            {/* Custom Frosted-Glass Color & Glow Picker */}
+            <ColorThemePicker
+              currentTheme={theme}
+              onThemeChange={(newTheme) => {
+                setTheme(newTheme);
+                notify(`${newTheme} palette activated ✨`, 'info');
               }}
-              title="Color Theme Palette"
-            >
-              <option value="Midnight">🔮 Midnight</option>
-              <option value="Cyan">💎 Cyan</option>
-              <option value="Emerald">🌿 Emerald</option>
-              <option value="Rose">🌸 Rose</option>
-              <option value="Aurora">✨ Aurora</option>
-              <option value="Mono">⚡ Mono</option>
-            </select>
+            />
 
             {/* Streamer Privacy Mode */}
             <button
@@ -921,6 +913,7 @@ export default function App() {
             <>
               {/* Top Hero Search & Stream Bar */}
               <section className="live-hero-card">
+                <WelcomeNeonGraphic />
                 <div className="live-hero-top">
                   <div className="live-status-pill">
                     <span className="pulse-dot" /> LIVE DISCORD MUSIC HUB

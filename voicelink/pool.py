@@ -395,6 +395,26 @@ class Node:
             raise TrackLoadError("There was an error while trying to load this track.")
         
         elif load_type == "empty":
+            # Multi-provider fallback: If primary provider returned empty results,
+            # try alternative providers (YouTube Music ytmsearch, SoundCloud scsearch, Spotify spsearch)
+            if not URL_REGEX.match(query):
+                raw_query = query.split(":", 1)[1] if ":" in query else query
+                current_prefix = query.split(":", 1)[0] if ":" in query else ""
+                fallback_providers = ["ytmsearch", "scsearch", "spsearch"]
+                for alt_provider in fallback_providers:
+                    if alt_provider == current_prefix:
+                        continue
+                    try:
+                        alt_query = f"{alt_provider}:{raw_query}"
+                        alt_resp = await self.send(RequestMethod.GET, f"loadtracks?identifier={quote(alt_query)}")
+                        alt_type = alt_resp.get("loadType")
+                        alt_data = alt_resp.get("data")
+                        if alt_type == "search" and alt_data:
+                            return [Track(track_id=track["encoded"], info=track["info"], requester=requester) for track in alt_data]
+                        elif alt_type == "track" and alt_data:
+                            return [Track(track_id=alt_data["encoded"], info=alt_data["info"], requester=requester)]
+                    except Exception:
+                        continue
             return None
 
         elif load_type == "error":
