@@ -191,7 +191,30 @@ class Listeners(commands.Cog):
             pass
 
     @commands.Cog.listener()
-    async def on_voicelink_track_end(self, player: voicelink.Player, track, _):
+    async def on_voicelink_track_end(self, player: voicelink.Player, track, reason: str = ""):
+        import re
+        if reason == "replaced":
+            return
+
+        if reason == "loadFailed":
+            func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting SoundCloud stream recovery.")
+            if track and not getattr(track, "_recovered", False):
+                track._recovered = True
+                clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
+                author = getattr(track, "author", "")
+                recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
+                try:
+                    alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
+                    if alt_tracks:
+                        alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                        alt._recovered = True
+                        func.logger.info(f"[Playback Recovery] Seamlessly playing SoundCloud fallback: {alt.title}")
+                        await player.play(alt)
+                        return
+                except Exception as rec_err:
+                    func.logger.warning(f"[Playback Recovery] Fallback failed: {rec_err}")
+            await asyncio.sleep(2.0)
+
         await player.do_next()
 
     @commands.Cog.listener()

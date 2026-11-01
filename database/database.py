@@ -1183,19 +1183,28 @@ class Database:
         self,
         session_id: str,
         user_id: int,
-        discord_user_id: int,
-        username: str,
+        discord_user_id: Optional[int] = None,
+        username: str = "",
         discriminator: str = "0",
         avatar: Optional[str] = None,
         access_token: Optional[str] = None,
         refresh_token: Optional[str] = None,
         expires_at: str = "",
         user_data_dict: Optional[Dict[str, Any]] = None,
+        **kwargs: Any,
     ) -> None:
         if not self._db:
             await self.connect()
         if not self._db:
             return
+
+        if user_data_dict is None and "user_data" in kwargs:
+            user_data_dict = kwargs["user_data"]
+        discord_user_id = discord_user_id or user_id
+        if not username and isinstance(user_data_dict, dict):
+            username = user_data_dict.get("username", f"User_{user_id}")
+            avatar = avatar or user_data_dict.get("avatar")
+            discriminator = discriminator or user_data_dict.get("discriminator", "0")
 
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         data_json = json.dumps(user_data_dict or {})

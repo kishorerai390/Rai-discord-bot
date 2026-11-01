@@ -464,8 +464,13 @@ class Player(VoiceProtocol):
         event_type = data.get("type")
         event: VoicelinkEvent = getattr(events, event_type)(data, self)
 
-        if isinstance(event, TrackEndEvent) and event.reason != "replaced":
-            self._current = None
+        if isinstance(event, TrackEndEvent):
+            if event.reason == "loadFailed":
+                if hasattr(self, "_node") and self._node:
+                    self._node._last_error_time = time.time()
+                self._logger.warning(f"TrackEndEvent loadFailed on node {getattr(self._node, '_identifier', '')}; marked node for failover.")
+            if event.reason != "replaced":
+                self._current = None
         
         if isinstance(event, TrackExceptionEvent) and event.exception["message"] == "This content isn’t available.":
             if self._node.yt_ratelimit:

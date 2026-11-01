@@ -466,7 +466,7 @@ class AuthManager:
         if not session:
             try:
                 import sys
-                main_mod = sys.modules.get("main")
+                main_mod = sys.modules.get("__main__") or sys.modules.get("main")
                 if main_mod and hasattr(main_mod, "_WEB_SESSIONS"):
                     web_sess = main_mod._WEB_SESSIONS.get(session_id)
                     if web_sess:

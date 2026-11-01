@@ -402,8 +402,11 @@ export default function App() {
           setLiveBridgeReady(true);
           setBotReachable(true);
         }
-        if (queueRes.data?.data?.tracks) {
-          setLiveQueue(queueRes.data.data.tracks);
+        const qTracks = Array.isArray(queueRes.data?.tracks)
+          ? queueRes.data.tracks
+          : (Array.isArray(queueRes.data?.data?.tracks) ? queueRes.data.data.tracks : null);
+        if (qTracks !== null) {
+          setLiveQueue(qTracks);
         }
         if (statsRes.data?.data) {
           setLiveStats(statsRes.data.data);
@@ -2228,6 +2231,9 @@ export default function App() {
                   onKeyDown={e => { if (e.key === 'Enter') handleImportSpotify(); }}
                   autoFocus
                 />
+                <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.55)', marginTop: 5, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span>💡 Tip: Ensure playlist privacy is set to <strong>Public</strong> (Spotify app &gt; Playlist &gt; ••• &gt; Make Public).</span>
+                </div>
               </div>
 
               <div>
