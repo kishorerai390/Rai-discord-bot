@@ -169,22 +169,31 @@ export default function App() {
     const hasVc = Boolean(liveSession?.voice_channel_id || liveSession?.voice_channel_name);
     const stateStr = (liveSession?.state || '').toUpperCase();
 
-    if (lastErr && !isPlaying) {
+    if (stateStr === 'FAILED_TO_START' || (lastErr && !isPlaying)) {
       return {
         key: 'FAILED',
-        label: 'Playback Failed',
+        label: 'Failed to start',
         className: 'status-failed',
         dotColor: '#ef4444',
-        desc: String(lastErr),
+        desc: String(lastErr || 'Playback failed to start in voice channel.'),
       };
     }
-    if (!hasVc && (vStatus === 'disconnected' || !vStatus)) {
+    if (stateStr === 'DISCONNECTED' || (!hasVc && (vStatus === 'disconnected' || !vStatus))) {
       return {
         key: 'DISCONNECTED',
         label: 'Disconnected',
         className: 'status-disconnected',
         dotColor: '#71717a',
         desc: 'Bot is not in any voice channel',
+      };
+    }
+    if (stateStr === 'STARTING') {
+      return {
+        key: 'STARTING',
+        label: 'Starting Audio...',
+        className: 'status-resolving',
+        dotColor: '#c084fc',
+        desc: 'Audio stream starting in voice channel...',
       };
     }
     if (vStatus === 'connecting' || vStatus === 'reconnecting') {
@@ -864,6 +873,51 @@ export default function App() {
         {/* Page Content Body */}
         <div className="page-content">
           {page === 'overview' && (
+            !discordAccount ? (
+              <section className="login-gateway-card">
+                <div className="login-gateway-top">
+                  <div className="gateway-badge">
+                    <Sparkles size={14} /> Discord OAuth Required
+                  </div>
+                </div>
+                <h2>Connect Discord to Access Rem Music</h2>
+                <p>
+                  Sign in with your Discord account to choose your server, inspect live queues, and control 320kbps lossless playback.
+                </p>
+                <div className="gateway-features">
+                  <div className="gateway-feat-item">
+                    <ShieldCheck size={18} />
+                    <span>Strict Server Permissions — only your mutual servers</span>
+                  </div>
+                  <div className="gateway-feat-item">
+                    <Radio size={18} />
+                    <span>Live Synchronized Voice & Queue Telemetry</span>
+                  </div>
+                  <div className="gateway-feat-item">
+                    <Headphones size={18} />
+                    <span>Zero-Latency Web DJ & Playback Controls</span>
+                  </div>
+                </div>
+                <div className="gateway-action-row">
+                  <a href="/api/auth/login" className="login-gateway-button">
+                    <Disc3 size={18} className="spin-icon" /> Sign in with Discord
+                  </a>
+                </div>
+                <span className="gateway-note">🔒 Rem strictly requires Discord OAuth and never uses guest spoofing.</span>
+              </section>
+            ) : !liveGuildId ? (
+              <section className="login-gateway-card select-server">
+                <div className="login-gateway-top">
+                  <div className="gateway-badge">
+                    <Sparkles size={14} /> Step 2: Choose Server
+                  </div>
+                </div>
+                <h2>Select a Discord Server</h2>
+                <p>
+                  Choose an authorized server from the dropdown above to view the live music player, inspect the current queue, and control playback.
+                </p>
+              </section>
+            ) : (
             <>
               {/* Top Hero Search & Stream Bar */}
               <section className="live-hero-card">
@@ -949,6 +1003,17 @@ export default function App() {
                       </button>
                     </div>
                   </div>
+
+                  {/* Volume 0% Muted Banner */}
+                  {volume <= 0 && (
+                    <div className="volume-muted-banner">
+                      <VolumeX size={15} style={{ color: '#ef4444', flexShrink: 0 }} />
+                      <span>Audio is muted (Volume 0%). Music will stream silently in Discord.</span>
+                      <button className="unmute-btn" onClick={() => handleVolume(80, true)}>
+                        <Volume2 size={13} /> Unmute (80%)
+                      </button>
+                    </div>
+                  )}
 
                   {/* Playback Error Banner if any */}
                   {playbackStatus.key === 'FAILED' && (
@@ -1317,6 +1382,7 @@ export default function App() {
                 </div>
               </section>
             </>
+            )
           )}
 
           {page === 'live' && (

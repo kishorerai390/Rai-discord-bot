@@ -258,6 +258,8 @@ class Basic(commands.Cog):
                 await announce_track(ctx, tracks[0], queued=position >= 1 and player.is_playing)
         finally:
             if not player.is_playing:
+                if getattr(player, "volume", 100) <= 0:
+                    await player.set_volume(80)
                 await player.do_next()
     
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)

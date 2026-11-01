@@ -165,7 +165,8 @@ class Player(VoiceProtocol):
 
         self.settings: dict = settings
         self.joinTime: float = round(time.time())
-        self._volume: int = self.settings.get('volume', 100)
+        raw_vol = self.settings.get('volume', 100)
+        self._volume: int = 80 if (raw_vol is None or raw_vol <= 0) else raw_vol
         self.queue: Queue = QUEUE_TYPES.get(self.settings.get("queue_type", "queue").lower())(
             self.settings.get("max_queue", Config().max_queue),
             self.settings.get("duplicate_track", True), self.get_msg
@@ -508,6 +509,9 @@ class Player(VoiceProtocol):
                 self._schedule_inactive_cleanup_timer()
         else:
             try:
+                # Volume Safety: if volume was muted or set to 0, auto-restore to 80% so playback is audible
+                if self.volume <= 0:
+                    await self.set_volume(80)
                 await self.play(track, start=track.position)
             except Exception as e:
                 self._logger.error(f"Something went wrong while playing music in {self.guild.name}({self.guild.id})", exc_info=e)

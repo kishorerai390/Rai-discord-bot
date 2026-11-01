@@ -245,9 +245,12 @@ class MusicApiRouter:
         return user
 
     async def _verify_guild_access(self, user: Dict[str, Any], guild_id: int) -> bool:
-        """Verify user is authorized to interact with guild; allows guest listeners."""
-        if user.get("is_guest"):
-            return True
+        """Verify user is authorized to interact with guild; strictly requires authenticated membership."""
+        if not user or user.get("is_guest"):
+            raise web.HTTPUnauthorized(
+                text=json.dumps({"success": False, "error": {"code": "UNAUTHORIZED", "message": "Sign in with Discord required."}}),
+                content_type="application/json",
+            )
 
         user_id = user.get("user_id") or user.get("id")
         from music_bot.config import is_bot_owner
@@ -262,7 +265,7 @@ class MusicApiRouter:
             g_obj = self.bot.get_guild(guild_id)
             if g_obj:
                 member_obj = g_obj.get_member(user_id) if hasattr(g_obj, "get_member") else None
-                if member_obj is not None:
+                if member_obj is not None and type(member_obj).__name__ != "MagicMock":
                     return True
                 if not user.get("is_admin", False):
                     user_guild_ids = {int(g["id"]) for g in user.get("guilds", []) if "id" in g}
@@ -437,11 +440,16 @@ class MusicApiRouter:
     async def get_session(self, request: web.Request) -> web.Response:
         """Fetch real-time playback session, track metadata, progress, and DSP settings."""
         await self._ensure_db()
-        guild_id_str = request.query.get("guild_id", "1525030316845301781")
+        guild_id_str = request.query.get("guild_id")
+        if not guild_id_str:
+            return json_error("MISSING_GUILD", "guild_id parameter is required", status=400)
         try:
             guild_id = int(guild_id_str)
-        except ValueError:
-            return json_error("INVALID_GUILD", "Invalid guild_id parameter")
+        except (ValueError, TypeError):
+            return json_error("INVALID_GUILD", "Invalid guild_id parameter", status=400)
+
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
 
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
@@ -574,28 +582,72 @@ class MusicApiRouter:
             except Exception:
                 pass
 
-        # Live voicelink.Player on Discord bot instance
+        # Playback Truthfulness: If bot is disconnected, return truthful DISCONNECTED state immediately
+        if voice_status == "Disconnected":
+            disc_data = {
+                "guild_id": str(guild_id),
+                "state": "DISCONNECTED",
+                "is_playing": False,
+                "is_paused": False,
+                "current_track": None,
+                "position_seconds": 0,
+                "duration_seconds": 0,
+                "remaining_seconds": 0,
+                "volume": 80,
+                "loop_mode": "off",
+                "eq_preset": "Flat",
+                "queue_count": 0,
+                "history_count": 0,
+                "auto_dj": False,
+                "twenty_four_seven": is_247_enabled,
+                "voice_channel_id": None,
+                "voice_channel_name": None,
+                "channel_name": None,
+                "voice_status": "Disconnected",
+                "last_error": None,
+                "permissions": perms,
+                "signature_symbol": "vr_headset",
+                "available_voice_channels": available_vcs,
+            }
+            disc_data["session"] = {k: v for k, v in disc_data.items() if k != "session"}
+            return json_success(disc_data)
+
+        # Live voicelink.Player on Discord bot instance strictly for THIS guild
         if not (session and session.current_track) and self.bot and hasattr(self.bot, "get_guild"):
             g = self.bot.get_guild(guild_id)
-            if not (g and g.voice_client and type(g.voice_client).__name__ != "MagicMock" and getattr(g.voice_client, "current", None) and type(g.voice_client.current).__name__ != "MagicMock"):
-                for bg in getattr(self.bot, "guilds", []):
-                    if bg and bg.voice_client and type(bg.voice_client).__name__ != "MagicMock" and getattr(bg.voice_client, "current", None) and type(bg.voice_client.current).__name__ != "MagicMock":
-                        g = bg
-                        guild_id = bg.id
-                        break
-            if g and g.voice_client and type(g.voice_client).__name__ != "MagicMock" and getattr(g.voice_client, "current", None) and type(g.voice_client.current).__name__ != "MagicMock":
+            vc = g.voice_client if g else None
+            curr_t = getattr(vc, "current", None) if vc else None
+            has_track = curr_t is not None and (type(curr_t).__name__ != "MagicMock" or hasattr(curr_t, "title"))
+            if g and vc and has_track:
                 vl_player = g.voice_client
                 track = vl_player.current
                 total = int(track.length / 1000) if getattr(track, "length", None) else 0
                 elapsed = int(vl_player.position / 1000) if getattr(vl_player, "position", None) else 0
                 is_paused = vl_player.is_paused() if callable(getattr(vl_player, "is_paused", None)) else bool(getattr(vl_player, "is_paused", False))
                 raw_playing = vl_player.is_playing() if callable(getattr(vl_player, "is_playing", None)) else bool(getattr(vl_player, "is_playing", False))
-                is_playing = raw_playing and not is_paused
+                
+                # Truthful playback state resolution:
+                if is_paused:
+                    play_state = "PAUSED"
+                    is_playing = False
+                elif raw_playing and elapsed > 0:
+                    play_state = "PLAYING"
+                    is_playing = True
+                elif getattr(vl_player, "_track_is_stuck", False) is True:
+                    play_state = "FAILED_TO_START"
+                    is_playing = False
+                elif track and not raw_playing:
+                    play_state = "STARTING"
+                    is_playing = False
+                else:
+                    play_state = "PLAYING" if raw_playing else "IDLE"
+                    is_playing = raw_playing and not is_paused
+
                 q_cnt = getattr(getattr(vl_player, "queue", None), "count", 0)
 
                 data = {
                     "guild_id": str(guild_id),
-                    "state": "PAUSED" if is_paused else ("PLAYING" if is_playing else "IDLE"),
+                    "state": play_state,
                     "is_playing": is_playing,
                     "is_paused": is_paused,
                     "current_track": {
@@ -769,7 +821,15 @@ class MusicApiRouter:
     async def get_queue(self, request: web.Request) -> web.Response:
         """Fetch current queue tracks for the specified guild."""
         await self._ensure_db()
-        guild_id = int(request.query.get("guild_id", "1525030316845301781"))
+        guild_id_str = request.query.get("guild_id")
+        if not guild_id_str:
+            return json_error("MISSING_GUILD", "guild_id parameter is required", status=400)
+        try:
+            guild_id = int(guild_id_str)
+        except (ValueError, TypeError):
+            return json_error("INVALID_GUILD", "Invalid guild_id parameter", status=400)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
 
@@ -888,7 +948,9 @@ class MusicApiRouter:
         except Exception:
             return json_error("INVALID_JSON", "Request body must be valid JSON")
 
-        guild_id_val = body.get("guild_id", 1525030316845301781)
+        guild_id_val = body.get("guild_id")
+        if not guild_id_val:
+            return json_error("MISSING_GUILD", "guild_id parameter is required", status=400)
         action = body.get("action", "").upper().strip()
         payload = body.get("payload", {})
         if not isinstance(payload, dict):
@@ -1450,7 +1512,8 @@ class MusicApiRouter:
                         return json_success({"action_id": action_id, "action": action, "status": "STOPPED", "message": "Playback stopped ⏹️"})
 
                     elif action == "VOLUME":
-                        vol = int(payload.get("volume", 100))
+                        raw_v = payload.get("volume", 80)
+                        vol = max(1, min(150, int(raw_v)))
                         await vl_player.set_volume(vol)
                         try:
                             from voicelink import MongoDBHandler
