@@ -692,10 +692,7 @@ def _start_immediate_health_server():
                             "voice_status": "Connected" if vc else "Idle"
                         })
                 if not guilds:
-                    guilds = [
-                        {"id": "1525030316845301781", "name": "THOR APEX ⚡", "bot_in_guild": True, "authorized": True, "voice_channel": "❄️. Fun Time !", "has_active_playback": True, "voice_status": "Connected"},
-                        {"id": "1457382179981099090", "name": "✦ ʀᴀɪ ʀᴀᴍ ✦", "bot_in_guild": True, "authorized": True, "voice_channel": None, "has_active_playback": False, "voice_status": "Idle"}
-                    ]
+                    guilds = []
                 return self._send_json({"success": True, "data": {"guilds": guilds}})
 
             if path in ["/api/music/session", "/api/music/now-playing"]:

@@ -147,7 +147,7 @@ export default function App() {
 
   // Active Guild Object
   const currentGuild = useMemo(() => {
-    return liveGuilds.find(g => String(g.id) === String(liveGuildId)) || liveGuilds[0] || { name: 'Active Discord Server', id: '1457382179981099090' };
+    return liveGuilds.find(g => String(g.id) === String(liveGuildId)) || liveGuilds[0] || { name: 'No Server Selected', id: '' };
   }, [liveGuilds, liveGuildId]);
 
   // Real-time track formatting
@@ -299,10 +299,12 @@ export default function App() {
         // 1. Fetch available servers
         const guildRes = await api.get('/api/music/guilds');
         const guilds = guildRes.data?.data?.guilds ?? guildRes.data?.guilds ?? [];
-        if (active && Array.isArray(guilds) && guilds.length > 0) {
+        if (active && Array.isArray(guilds)) {
           setLiveGuilds(guilds);
-          if (!liveGuildId) {
+          if (guilds.length > 0 && (!liveGuildId || !guilds.some((g: any) => String(g.id) === String(liveGuildId)))) {
             setLiveGuildId(String(guilds[0].id));
+          } else if (guilds.length === 0) {
+            setLiveGuildId('');
           }
         }
 
@@ -386,7 +388,7 @@ export default function App() {
       try {
         const [sfxRes, histRes] = await Promise.all([
           api.get('/api/music/soundboard'),
-          api.get('/api/music/history?guild_id=' + encodeURIComponent(liveGuildId || '1457382179981099090')),
+          api.get(liveGuildId ? ('/api/music/history?guild_id=' + encodeURIComponent(liveGuildId)) : '/api/music/history'),
         ]);
         if (active) {
           if (sfxRes.data?.data?.sounds) setLiveSounds(sfxRes.data.data.sounds);
@@ -399,7 +401,11 @@ export default function App() {
 
   // Control actions sent directly to live bot
   const runLiveControl = async (action: string, payload: Record<string, unknown> = {}) => {
-    const targetGuild = liveGuildId || (liveGuilds[0] ? String(liveGuilds[0].id) : '1457382179981099090');
+    const targetGuild = liveGuildId || (liveGuilds[0] ? String(liveGuilds[0].id) : '');
+    if (!targetGuild) {
+      notify('Please select an authorized Discord server first, or sign in to access your servers.', 'warning');
+      return;
+    }
     try {
       const res = await api.post('/api/music/control', {
         guild_id: targetGuild,
@@ -762,9 +768,13 @@ export default function App() {
                 notify(`Switched active server!`, 'info');
               }}
             >
-              {liveGuilds.map((g: any) => (
-                <option key={g.id} value={String(g.id)}>{g.name}</option>
-              ))}
+              {liveGuilds.length === 0 ? (
+                <option value="">{discordAccount ? 'No mutual servers found' : 'Sign in to select server'}</option>
+              ) : (
+                liveGuilds.map((g: any) => (
+                  <option key={g.id} value={String(g.id)}>{g.name}</option>
+                ))
+              )}
             </select>
 
             {/* Active Voice Channel Status & Instant Summon */}
