@@ -960,8 +960,15 @@ class Player(VoiceProtocol):
 
     async def set_volume(self, volume: int, requester: Member = None) -> int:
         """Sets the volume of the player as an integer. Lavalink accepts values from 0 to 500."""
-        await self.send(method=RequestMethod.PATCH, data={"volume": volume})
-        self._volume = volume
+        vol_int = max(0, min(500, int(volume)))
+        vol_float = max(0.0, min(5.0, round(vol_int / 100.0, 2)))
+        filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
+        filters_payload["volume"] = vol_float
+        await self.send(method=RequestMethod.PATCH, data={
+            "volume": vol_int,
+            "filters": filters_payload
+        })
+        self._volume = vol_int
 
         # Realtime Gateway telemetry broadcast to connected Web Dashboard & Frontends
         try:

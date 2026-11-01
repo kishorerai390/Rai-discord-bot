@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import {
   Activity,
@@ -250,7 +250,9 @@ export default function App() {
             setSelectedVcId(String(sData.voice_channel_id));
           }
           if (sData.volume !== undefined && sData.volume !== null) {
-            setVolume(Number(sData.volume));
+            if (Date.now() - userAdjustingVolumeRef.current > 4000) {
+              setVolume(Number(sData.volume));
+            }
           }
           setLiveBridgeReady(true);
           setBotReachable(true);
@@ -362,10 +364,24 @@ export default function App() {
   const isPaused = Boolean(liveSession?.is_paused) || liveSession?.state === 'PAUSED';
   const isPlaying = (Boolean(liveSession?.is_playing) || liveSession?.state === 'PLAYING') && !isPaused;
 
-  const handleVolume = async (newVol: number) => {
+  const volumeDebounceRef = useRef<number | null>(null);
+  const userAdjustingVolumeRef = useRef<number>(0);
+
+  const handleVolume = (newVol: number, immediate: boolean = false) => {
     const clamped = Math.max(0, Math.min(100, Math.round(newVol)));
     setVolume(clamped);
-    await runLiveControl('VOLUME', { volume: clamped });
+    userAdjustingVolumeRef.current = Date.now();
+    if (volumeDebounceRef.current) {
+      window.clearTimeout(volumeDebounceRef.current);
+      volumeDebounceRef.current = null;
+    }
+    if (immediate) {
+      runLiveControl('VOLUME', { volume: clamped });
+    } else {
+      volumeDebounceRef.current = window.setTimeout(() => {
+        runLiveControl('VOLUME', { volume: clamped });
+      }, 90);
+    }
   };
   const positionSec = Number(liveSession?.position_seconds || 0);
   const durationSec = Number(liveSession?.duration_seconds || currentTrack?.duration || 0);
@@ -730,7 +746,7 @@ export default function App() {
                       <div className="volume-control" style={{ maxWidth: 280, margin: '10px auto 0 auto' }}>
                         <button
                           style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}
-                          onClick={() => handleVolume(volume === 0 ? 85 : 0)}
+                          onClick={() => handleVolume(volume === 0 ? 85 : 0, true)}
                           title={volume === 0 ? 'Unmute' : 'Mute'}
                         >
                           {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -741,6 +757,7 @@ export default function App() {
                           max="100"
                           value={volume}
                           onChange={e => handleVolume(Number(e.target.value))}
+                          onPointerUp={e => handleVolume(Number((e.target as HTMLInputElement).value), true)}
                           aria-label="Volume Slider"
                         />
                         <span>{volume}%</span>
@@ -947,7 +964,7 @@ export default function App() {
                   <div className="volume-control" style={{ maxWidth: 280, margin: '10px auto 0 auto' }}>
                     <button
                       style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}
-                      onClick={() => handleVolume(volume === 0 ? 85 : 0)}
+                      onClick={() => handleVolume(volume === 0 ? 85 : 0, true)}
                       title={volume === 0 ? 'Unmute' : 'Mute'}
                     >
                       {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -958,6 +975,7 @@ export default function App() {
                       max="100"
                       value={volume}
                       onChange={e => handleVolume(Number(e.target.value))}
+                      onPointerUp={e => handleVolume(Number((e.target as HTMLInputElement).value), true)}
                       aria-label="Volume Slider"
                     />
                     <span>{volume}%</span>
