@@ -3661,3 +3661,35 @@ select:focus-visible {
   min-height: 200px;
   margin-top: 8px;
 }
+
+/* Audio Waveform Visualizer & Player Utilities */
+.wave-bar {
+  width: 4px;
+  background: var(--purple, #a855f7);
+  border-radius: 2px;
+  display: inline-block;
+  animation: pulseWave 1s ease-in-out infinite alternate;
+}
+.wave-bar.bar-1 { height: 12px; animation-delay: 0.1s; }
+.wave-bar.bar-2 { height: 24px; animation-delay: 0.35s; }
+.wave-bar.bar-3 { height: 32px; animation-delay: 0.05s; }
+.wave-bar.bar-4 { height: 18px; animation-delay: 0.4s; }
+.wave-bar.bar-5 { height: 14px; animation-delay: 0.2s; }
+
+@keyframes pulseWave {
+  0% { transform: scaleY(0.35); opacity: 0.6; }
+  100% { transform: scaleY(1); opacity: 1; }
+}
+
+.clickable-seek {
+  cursor: pointer;
+  position: relative;
+  transition: opacity 0.15s ease;
+}
+.clickable-seek:hover {
+  opacity: 0.85;
+}
+
+.icon-action-btn:hover {
+  opacity: 0.7;
+}

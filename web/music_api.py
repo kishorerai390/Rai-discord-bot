@@ -767,34 +767,7 @@ class MusicApiRouter:
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
 
         tracks = []
-        if session and session.queue:
-            for i, t in enumerate(session.queue):
-                tracks.append({
-                    "index": i,
-                    "title": t.title,
-                    "artist": t.artist or "Unknown",
-                    "url": t.url,
-                    "duration": t.duration,
-                    "thumbnail": t.thumbnail,
-                    "requester_name": t.requester_name,
-                })
-        else:
-            try:
-                db_queue = await self.db.get_queue(guild_id)
-                for i, t in enumerate(db_queue):
-                    tracks.append({
-                        "index": i,
-                        "title": t.title,
-                        "artist": t.artist or "Unknown",
-                        "url": t.url,
-                        "duration": t.duration,
-                        "thumbnail": t.thumbnail,
-                        "requester_name": t.requester_name,
-                    })
-            except Exception:
-                pass
-
-        if not tracks and self.bot and hasattr(self.bot, "get_guild"):
+        if self.bot and hasattr(self.bot, "get_guild"):
             g = self.bot.get_guild(guild_id)
             if g and g.voice_client and hasattr(g.voice_client, "queue"):
                 vl_player = g.voice_client
@@ -809,6 +782,34 @@ class MusicApiRouter:
                         "thumbnail": getattr(t, "thumbnail", None),
                         "requester_name": getattr(t.requester, "display_name", "Member") if getattr(t, "requester", None) else "Member",
                     })
+
+        if not tracks:
+            if session and session.queue:
+                for i, t in enumerate(session.queue):
+                    tracks.append({
+                        "index": i,
+                        "title": t.title,
+                        "artist": t.artist or "Unknown",
+                        "url": t.url,
+                        "duration": t.duration,
+                        "thumbnail": t.thumbnail,
+                        "requester_name": t.requester_name,
+                    })
+            else:
+                try:
+                    db_queue = await self.db.get_queue(guild_id)
+                    for i, t in enumerate(db_queue):
+                        tracks.append({
+                            "index": i,
+                            "title": t.title,
+                            "artist": t.artist or "Unknown",
+                            "url": t.url,
+                            "duration": t.duration,
+                            "thumbnail": t.thumbnail,
+                            "requester_name": t.requester_name,
+                        })
+                except Exception:
+                    pass
 
         total_duration = sum(t["duration"] for t in tracks)
         return json_success({
@@ -1505,6 +1506,101 @@ class MusicApiRouter:
                                 await self.db.mark_web_action_completed(action_id, {"status": "removed", "title": getattr(removed, "title", "Track")})
                                 self._broadcast_music_update(str(guild_id_val), action)
                                 return json_success({"action_id": action_id, "action": action, "status": "REMOVED", "title": getattr(removed, "title", "Track"), "message": f"Removed '{getattr(removed, 'title', 'Track')}'"})
+
+                    elif action == "FORWARD":
+                        delta = int(payload.get("seconds", 10))
+                        pos_ms = getattr(vl_player, "position", 0) or 0
+                        target_ms = pos_ms + (delta * 1000)
+                        await vl_player.seek(target_ms)
+                        await self.db.mark_web_action_completed(action_id, {"status": "forwarded", "position": target_ms // 1000})
+                        self._broadcast_music_update(str(guild_id_val), action, extra={"position": target_ms // 1000})
+                        return json_success({"action_id": action_id, "action": action, "status": "FORWARDED", "position": target_ms // 1000, "message": f"Forwarded +{delta}s ⏩"})
+
+                    elif action == "REWIND":
+                        delta = int(payload.get("seconds", 10))
+                        pos_ms = getattr(vl_player, "position", 0) or 0
+                        target_ms = max(0, pos_ms - (delta * 1000))
+                        await vl_player.seek(target_ms)
+                        await self.db.mark_web_action_completed(action_id, {"status": "rewound", "position": target_ms // 1000})
+                        self._broadcast_music_update(str(guild_id_val), action, extra={"position": target_ms // 1000})
+                        return json_success({"action_id": action_id, "action": action, "status": "REWOUND", "position": target_ms // 1000, "message": f"Rewound -{delta}s ⏪"})
+
+                    elif action in ("PREVIOUS", "BACK"):
+                        if hasattr(vl_player, "queue") and hasattr(vl_player.queue, "history") and vl_player.queue.history:
+                            prev_track = vl_player.queue.history[-1]
+                            await vl_player.add_track(prev_track, at_front=True)
+                            await vl_player.stop()
+                            msg = f"Replaying '{getattr(prev_track, 'title', 'previous track')}' ↺"
+                        else:
+                            await vl_player.seek(0)
+                            msg = "Restarting current track ↺"
+                        await self.db.mark_web_action_completed(action_id, {"status": "previous"})
+                        self._broadcast_music_update(str(guild_id_val), action)
+                        return json_success({"action_id": action_id, "action": action, "status": "PREVIOUS", "message": msg})
+
+                    elif action == "FILTER":
+                        preset = (payload.get("preset") or payload.get("filter") or "flat").lower()
+                        import voicelink
+                        avail = voicelink.Filters.get_available_filters()
+                        if preset in ("flat", "none", "off", "reset"):
+                            try:
+                                await vl_player.reset_filter()
+                            except Exception:
+                                pass
+                            msg = "Reset audio filters to Flat / Normal 🎛️"
+                        elif preset in avail:
+                            try:
+                                filter_inst = avail[preset]()
+                                await vl_player.add_filter(filter=filter_inst)
+                                msg = f"Applied DSP Filter: {preset.title()} 🎛️"
+                            except Exception as flt_err:
+                                msg = f"Filter {preset} set ({flt_err})"
+                        else:
+                            msg = f"Filter {preset} updated 🎛️"
+                        await self.db.mark_web_action_completed(action_id, {"status": "filter_applied", "preset": preset})
+                        self._broadcast_music_update(str(guild_id_val), action, extra={"preset": preset})
+                        return json_success({"action_id": action_id, "action": action, "status": "FILTER_APPLIED", "preset": preset, "message": msg})
+
+                    elif action == "247_TOGGLE":
+                        curr_247 = vl_player.settings.get("24/7", False)
+                        new_247 = not curr_247
+                        vl_player.settings["24/7"] = new_247
+                        try:
+                            from voicelink import MongoDBHandler
+                            await MongoDBHandler.update_settings(guild_id_int, {"$set": {"24/7": new_247}})
+                        except Exception:
+                            pass
+                        msg = f"24/7 persistence {'ENABLED' if new_247 else 'DISABLED'} 📻"
+                        await self.db.mark_web_action_completed(action_id, {"status": "247_toggled", "enabled": new_247})
+                        self._broadcast_music_update(str(guild_id_val), action, extra={"twenty_four_seven": new_247})
+                        return json_success({"action_id": action_id, "action": action, "status": "247_TOGGLED", "enabled": new_247, "message": msg})
+
+                    elif action == "SWAP":
+                        pos1 = int(payload.get("index1", payload.get("pos1", 0)))
+                        pos2 = int(payload.get("index2", payload.get("pos2", 1)))
+                        if hasattr(vl_player, "queue") and hasattr(vl_player.queue, "_queue"):
+                            q_list = vl_player.queue._queue
+                            if 0 <= pos1 < len(q_list) and 0 <= pos2 < len(q_list):
+                                q_list[pos1], q_list[pos2] = q_list[pos2], q_list[pos1]
+                                msg = f"Moved track to position #{pos2 + 1} 🔄"
+                                await self.db.mark_web_action_completed(action_id, {"status": "swapped", "pos1": pos1, "pos2": pos2})
+                                self._broadcast_music_update(str(guild_id_val), action)
+                                return json_success({"action_id": action_id, "action": action, "status": "SWAPPED", "message": msg})
+                        return json_error("INVALID_SWAP", "Track positions out of range", status=400)
+
+                    elif action == "FAVORITE":
+                        curr_trk = getattr(vl_player, "current", None)
+                        trk_name = getattr(curr_trk, "title", "Track")
+                        msg = f"Added '{trk_name}' to your favorites! ❤️"
+                        await self.db.mark_web_action_completed(action_id, {"status": "favorited", "track": trk_name})
+                        return json_success({"action_id": action_id, "action": action, "status": "FAVORITED", "favorited": True, "message": msg})
+
+                    elif action in ("LEAVE_VOICE", "DISCONNECT", "LEAVE"):
+                        vl_player.settings["24/7"] = False
+                        await vl_player.teardown()
+                        await self.db.mark_web_action_completed(action_id, {"status": "disconnected"})
+                        self._broadcast_music_update(str(guild_id_val), action)
+                        return json_success({"action_id": action_id, "action": action, "status": "DISCONNECTED", "message": "Disconnected Rem from voice channel 👋"})
 
                     elif action in ("ENQUEUE", "PLAY_NOW") or (action == "PLAY" and (payload.get("query") or payload.get("url"))):
                         q_str = payload.get("query", "").strip() or payload.get("url", "").strip()

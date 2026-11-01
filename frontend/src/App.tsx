@@ -3,6 +3,7 @@ import { api } from './api';
 import {
   Activity,
   AlertCircle,
+  ArrowUp,
   AudioLines,
   BarChart3,
   Bell,
@@ -11,6 +12,7 @@ import {
   ChevronDown,
   ChevronRight,
   Disc3,
+  FileText,
   Flame,
   Globe,
   Headphones,
@@ -22,15 +24,21 @@ import {
   Moon,
   Music2,
   Pause,
+  PhoneOff,
   Play,
   Radio,
   RefreshCw,
+  Repeat,
+  RotateCcw,
+  RotateCw,
   Search,
   Settings,
   ShieldCheck,
+  Shuffle,
   SkipBack,
   SkipForward,
   Sparkles,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -113,6 +121,9 @@ export default function App() {
 
   // Inputs & states
   const [trackQuery, setTrackQuery] = useState('');
+  const [showLyrics, setShowLyrics] = useState(false);
+  const [lyricsText, setLyricsText] = useState('');
+  const [lyricsLoading, setLyricsLoading] = useState(false);
   const [selectedVcId, setSelectedVcId] = useState('');
   const [volume, setVolume] = useState<number>(85);
   const [soundCategory, setSoundCategory] = useState('All');
@@ -121,6 +132,52 @@ export default function App() {
   const [commandSearch, setCommandSearch] = useState('');
   const [globalSearch, setGlobalSearch] = useState('');
   const [discordAccount, setDiscordAccount] = useState<any | null>(null);
+
+  // Toggle & Fetch Lyrics
+  const toggleLyrics = async () => {
+    if (showLyrics) {
+      setShowLyrics(false);
+      return;
+    }
+    setShowLyrics(true);
+    if (!currentTrack?.title) return;
+    setLyricsLoading(true);
+    try {
+      const res = await api.get('/api/music/lyrics?title=' + encodeURIComponent(currentTrack.title) + '&artist=' + encodeURIComponent(currentTrack.author || currentTrack.artist || ''));
+      setLyricsText(res.data?.data?.lyrics || res.data?.lyrics || 'No lyrics available.');
+    } catch {
+      setLyricsText('Could not load lyrics for this track.');
+    } finally {
+      setLyricsLoading(false);
+    }
+  };
+
+  // Global Keyboard Shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        runLiveControl(isPlaying ? 'PAUSE' : 'RESUME');
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        runLiveControl('REWIND', { seconds: 10 });
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        runLiveControl('FORWARD', { seconds: 10 });
+      } else if (e.code === 'KeyM') {
+        e.preventDefault();
+        handleVolume(volume === 0 ? 85 : 0);
+      } else if (e.code === 'KeyN') {
+        e.preventDefault();
+        runLiveControl('SKIP');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPlaying, volume]);
 
   // Toast notifier
   const notify = (message: string, type: 'info' | 'success' | 'warning' | 'music' | 'danger' = 'info') => {
@@ -616,8 +673,18 @@ export default function App() {
                   </div>
 
                   <div className="player-track-display">
-                    <div className="album-art large violet">
-                      <AudioLines size={48} />
+                    <div className={`album-art large violet ${isPlaying ? 'playing' : ''}`}>
+                      {isPlaying ? (
+                        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 32, marginBottom: 6 }}>
+                          <span className="wave-bar bar-1" />
+                          <span className="wave-bar bar-2" />
+                          <span className="wave-bar bar-3" />
+                          <span className="wave-bar bar-4" />
+                          <span className="wave-bar bar-5" />
+                        </div>
+                      ) : (
+                        <AudioLines size={48} />
+                      )}
                       <span>REM AUDIO</span>
                     </div>
                     <div className="player-details">
@@ -629,12 +696,23 @@ export default function App() {
                           <span>{formatTime(positionSec)}</span>
                           <span>{formatTime(durationSec)}</span>
                         </div>
-                        <div className="progress-line">
+                        <div
+                          className="progress-line clickable-seek"
+                          title="Click anywhere to seek"
+                          onClick={(e) => {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                            const target = Math.round(pct * durationSec);
+                            runLiveControl('SEEK', { seconds: target });
+                          }}
+                        >
                           <i style={{ width: `${progressPct}%` }} />
                         </div>
                       </div>
 
                       <div className="player-controls">
+                        <button onClick={() => runLiveControl('FAVORITE')} title="Add to Favorites" aria-label="Favorite"><Heart size={17} /></button>
+                        <button onClick={() => runLiveControl('REWIND', { seconds: 10 })} title="Rewind 10s" aria-label="Rewind"><RotateCcw size={17} /></button>
                         <button onClick={() => runLiveControl('PREVIOUS')} title="Previous Track" aria-label="Previous"><SkipBack size={19} /></button>
                         <button
                           className="main-play"
@@ -645,6 +723,8 @@ export default function App() {
                           {isPlaying ? <Pause size={21} fill="currentColor" /> : <Play size={21} fill="currentColor" />}
                         </button>
                         <button onClick={() => runLiveControl('SKIP')} title="Skip Track" aria-label="Skip"><SkipForward size={19} /></button>
+                        <button onClick={() => runLiveControl('FORWARD', { seconds: 10 })} title="Forward 10s" aria-label="Forward"><RotateCw size={17} /></button>
+                        <button onClick={() => runLiveControl('LOOP')} title="Toggle Repeat Mode" aria-label="Loop"><Repeat size={17} /></button>
                       </div>
 
                       <div className="volume-control" style={{ maxWidth: 280, margin: '10px auto 0 auto' }}>
@@ -733,9 +813,14 @@ export default function App() {
                     <div className="eyebrow">UP NEXT IN QUEUE</div>
                     <h3>Live Server Queue ({liveQueue.length})</h3>
                   </div>
-                  <button className="outline-button" onClick={() => runLiveControl('SHUFFLE')}>
-                    <Sparkles size={14} /> Shuffle
-                  </button>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button className="outline-button" onClick={() => runLiveControl('SHUFFLE')}>
+                      <Shuffle size={14} /> Shuffle
+                    </button>
+                    <button className="outline-button" onClick={() => runLiveControl('CLEAR')} style={{ color: '#ff6b6b' }}>
+                      <Trash2 size={14} /> Clear
+                    </button>
+                  </div>
                 </div>
                 {liveQueue.length > 0 ? (
                   <div className="queue-list">
@@ -746,7 +831,23 @@ export default function App() {
                           <strong>{t.title || 'Track'}</strong>
                           <span>{t.author || t.artist || 'Artist'}</span>
                         </div>
-                        <span className="queue-time">{t.formatted_length || formatTime(t.duration || 0)}</span>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <span className="queue-time">{t.formatted_length || formatTime(t.duration || 0)}</span>
+                          <button
+                            title="Bump to top (Play Next)"
+                            onClick={() => runLiveControl('SWAP', { index1: idx, index2: 0 })}
+                            style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 3 }}
+                          >
+                            <ArrowUp size={14} />
+                          </button>
+                          <button
+                            title="Remove from queue"
+                            onClick={() => runLiveControl('REMOVE', { index: idx })}
+                            style={{ background: 'none', border: 0, color: '#ff6b6b', cursor: 'pointer', padding: 3 }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -789,8 +890,18 @@ export default function App() {
 
               {/* Full Playing Art & Controls */}
               <div className="deck-display">
-                <div className="album-art deck-art violet">
-                  <AudioLines size={64} />
+                <div className={`album-art deck-art violet ${isPlaying ? 'playing' : ''}`}>
+                  {isPlaying ? (
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 42, marginBottom: 8 }}>
+                      <span className="wave-bar bar-1" />
+                      <span className="wave-bar bar-2" />
+                      <span className="wave-bar bar-3" />
+                      <span className="wave-bar bar-4" />
+                      <span className="wave-bar bar-5" />
+                    </div>
+                  ) : (
+                    <AudioLines size={64} />
+                  )}
                   <span>REM 320KBPS</span>
                 </div>
                 <div className="deck-info">
@@ -802,12 +913,23 @@ export default function App() {
                       <span>{formatTime(positionSec)}</span>
                       <span>{formatTime(durationSec)}</span>
                     </div>
-                    <div className="progress-line">
+                    <div
+                      className="progress-line clickable-seek"
+                      title="Click anywhere to seek"
+                      onClick={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                        const target = Math.round(pct * durationSec);
+                        runLiveControl('SEEK', { seconds: target });
+                      }}
+                    >
                       <i style={{ width: `${progressPct}%` }} />
                     </div>
                   </div>
 
                   <div className="player-controls">
+                    <button onClick={() => runLiveControl('FAVORITE')} title="Add to Favorites" aria-label="Favorite"><Heart size={18} /></button>
+                    <button onClick={() => runLiveControl('REWIND', { seconds: 10 })} title="Rewind 10s" aria-label="Rewind"><RotateCcw size={18} /></button>
                     <button onClick={() => runLiveControl('PREVIOUS')} title="Previous Track" aria-label="Previous"><SkipBack size={21} /></button>
                     <button
                       className="main-play"
@@ -818,6 +940,8 @@ export default function App() {
                       {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
                     </button>
                     <button onClick={() => runLiveControl('SKIP')} title="Skip Track" aria-label="Skip"><SkipForward size={21} /></button>
+                    <button onClick={() => runLiveControl('FORWARD', { seconds: 10 })} title="Forward 10s" aria-label="Forward"><RotateCw size={18} /></button>
+                    <button onClick={() => runLiveControl('LOOP')} title="Toggle Repeat Mode" aria-label="Loop"><Repeat size={18} /></button>
                   </div>
 
                   <div className="volume-control" style={{ maxWidth: 280, margin: '10px auto 0 auto' }}>
@@ -839,7 +963,76 @@ export default function App() {
                     <span>{volume}%</span>
                   </div>
 
-                  <div className="deck-quick-input" style={{ marginTop: 20 }}>
+                  {/* DSP Audio Filters */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '14px 0 8px 0', alignItems: 'center' }}>
+                    <span style={{ fontSize: 11, opacity: 0.7, marginRight: 2 }}>🎛️ DSP:</span>
+                    {[
+                      { id: 'flat', name: 'Flat / Normal' },
+                      { id: '8d', name: '8D Audio' },
+                      { id: 'nightcore', name: 'Nightcore' },
+                      { id: 'vaporwave', name: 'Vaporwave' },
+                      { id: 'karaoke', name: 'Karaoke' },
+                      { id: 'lowpass', name: 'Lowpass' },
+                      { id: 'distortion', name: 'Distortion' },
+                    ].map(flt => (
+                      <button
+                        key={flt.id}
+                        className="outline-button"
+                        style={{ padding: '3px 9px', fontSize: 11, borderRadius: 16 }}
+                        onClick={() => runLiveControl('FILTER', { preset: flt.id })}
+                      >
+                        {flt.name}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Smart Modes & Lyrics Toggle */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0 14px 0', alignItems: 'center' }}>
+                    <button
+                      className="outline-button"
+                      style={{ padding: '4px 10px', fontSize: 11, borderRadius: 16 }}
+                      onClick={() => runLiveControl('AUTODJ_TOGGLE')}
+                    >
+                      <Sparkles size={12} style={{ marginRight: 4 }} /> Smart Auto-DJ
+                    </button>
+                    <button
+                      className="outline-button"
+                      style={{ padding: '4px 10px', fontSize: 11, borderRadius: 16 }}
+                      onClick={() => runLiveControl('247_TOGGLE')}
+                    >
+                      <Radio size={12} style={{ marginRight: 4 }} /> 24/7 Radio Mode
+                    </button>
+                    <button
+                      className="outline-button"
+                      style={{ padding: '4px 10px', fontSize: 11, borderRadius: 16 }}
+                      onClick={toggleLyrics}
+                    >
+                      <FileText size={12} style={{ marginRight: 4 }} /> {showLyrics ? 'Hide Lyrics' : 'Live Lyrics'}
+                    </button>
+                    <button
+                      className="outline-button"
+                      style={{ padding: '4px 10px', fontSize: 11, borderRadius: 16, color: '#ff6b6b', borderColor: 'rgba(255, 107, 107, 0.3)' }}
+                      onClick={() => runLiveControl('LEAVE_VOICE')}
+                      title="Disconnect Rem from Voice"
+                    >
+                      <PhoneOff size={12} style={{ marginRight: 4 }} /> Leave Voice
+                    </button>
+                  </div>
+
+                  {/* Real-time Lyrics Panel */}
+                  {showLyrics && (
+                    <div style={{ background: 'rgba(0,0,0,0.3)', padding: 14, borderRadius: 10, margin: '10px 0', maxHeight: 200, overflowY: 'auto' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <strong style={{ fontSize: 12 }}>📜 Lyrics: {currentTrack?.title || 'Current Song'}</strong>
+                        <button onClick={() => setShowLyrics(false)} style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer' }}><X size={14} /></button>
+                      </div>
+                      <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.5, color: '#d0cce3', margin: 0 }}>
+                        {lyricsLoading ? 'Searching lyrics...' : lyricsText || 'No synchronized lyrics found for this track.'}
+                      </pre>
+                    </div>
+                  )}
+
+                  <div className="deck-quick-input" style={{ marginTop: 14 }}>
                     <input
                       type="text"
                       placeholder="Add track to queue..."
