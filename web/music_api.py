@@ -881,7 +881,21 @@ class MusicApiRouter:
             g = self.bot.get_guild(guild_id)
             if g and g.voice_client and hasattr(g.voice_client, "queue"):
                 vl_player = g.voice_client
-                queue_tracks = getattr(vl_player.queue, "tracks", [])
+                queue_obj = getattr(vl_player, "queue", None)
+                queue_tracks = []
+                if queue_obj:
+                    if callable(getattr(queue_obj, "tracks", None)):
+                        try:
+                            queue_tracks = queue_obj.tracks()
+                        except Exception as q_err:
+                            logger.warning(f"Error calling queue.tracks(): {q_err}")
+                            queue_tracks = []
+                    elif isinstance(getattr(queue_obj, "tracks", None), list):
+                        queue_tracks = queue_obj.tracks
+                    elif hasattr(queue_obj, "_queue") and isinstance(queue_obj._queue, list):
+                        pos = getattr(queue_obj, "_position", 0)
+                        queue_tracks = queue_obj._queue[pos:]
+
                 for i, t in enumerate(queue_tracks):
                     tracks.append({
                         "index": i,
@@ -1615,14 +1629,28 @@ class MusicApiRouter:
 
                     elif action == "REMOVE":
                         idx = int(payload.get("index", payload.get("position", 0)))
-                        if hasattr(vl_player, "queue") and hasattr(vl_player.queue, "tracks"):
-                            tracks_list = vl_player.queue.tracks
-                            if 0 <= idx < len(tracks_list):
-                                removed = tracks_list[idx]
-                                vl_player.queue._queue.remove(removed)
-                                await self.db.mark_web_action_completed(action_id, {"status": "removed", "title": getattr(removed, "title", "Track")})
-                                self._broadcast_music_update(str(guild_id_val), action)
-                                return json_success({"action_id": action_id, "action": action, "status": "REMOVED", "title": getattr(removed, "title", "Track"), "message": f"Removed '{getattr(removed, 'title', 'Track')}'"})
+                        if hasattr(vl_player, "queue"):
+                            if hasattr(vl_player.queue, "remove"):
+                                try:
+                                    res = vl_player.queue.remove(idx + 1)
+                                    removed_title = "Track"
+                                    if res and isinstance(res, dict):
+                                        rem_t = next(iter(res.values()), None)
+                                        if rem_t:
+                                            removed_title = getattr(rem_t, "title", "Track")
+                                    await self.db.mark_web_action_completed(action_id, {"status": "removed", "title": removed_title})
+                                    self._broadcast_music_update(str(guild_id_val), action)
+                                    return json_success({"action_id": action_id, "action": action, "status": "REMOVED", "title": removed_title, "message": f"Removed '{removed_title}' from queue 🗑️"})
+                                except Exception as rm_err:
+                                    logger.warning(f"queue.remove call error: {rm_err}")
+                            if hasattr(vl_player.queue, "_queue"):
+                                pos = getattr(vl_player.queue, "_position", 0)
+                                if 0 <= pos + idx < len(vl_player.queue._queue):
+                                    removed = vl_player.queue._queue.pop(pos + idx)
+                                    removed_title = getattr(removed, "title", "Track")
+                                    await self.db.mark_web_action_completed(action_id, {"status": "removed", "title": removed_title})
+                                    self._broadcast_music_update(str(guild_id_val), action)
+                                    return json_success({"action_id": action_id, "action": action, "status": "REMOVED", "title": removed_title, "message": f"Removed '{removed_title}' from queue 🗑️"})
 
                     elif action == "FORWARD":
                         delta = int(payload.get("seconds", 10))
@@ -1695,15 +1723,55 @@ class MusicApiRouter:
                     elif action == "SWAP":
                         pos1 = int(payload.get("index1", payload.get("pos1", 0)))
                         pos2 = int(payload.get("index2", payload.get("pos2", 1)))
-                        if hasattr(vl_player, "queue") and hasattr(vl_player.queue, "_queue"):
-                            q_list = vl_player.queue._queue
-                            if 0 <= pos1 < len(q_list) and 0 <= pos2 < len(q_list):
-                                q_list[pos1], q_list[pos2] = q_list[pos2], q_list[pos1]
-                                msg = f"Moved track to position #{pos2 + 1} 🔄"
-                                await self.db.mark_web_action_completed(action_id, {"status": "swapped", "pos1": pos1, "pos2": pos2})
-                                self._broadcast_music_update(str(guild_id_val), action)
-                                return json_success({"action_id": action_id, "action": action, "status": "SWAPPED", "message": msg})
+                        if hasattr(vl_player, "queue"):
+                            if hasattr(vl_player.queue, "swap"):
+                                try:
+                                    vl_player.queue.swap(pos1 + 1, pos2 + 1)
+                                    msg = f"Moved track to position #{pos2 + 1} 🔄"
+                                    await self.db.mark_web_action_completed(action_id, {"status": "swapped", "pos1": pos1, "pos2": pos2})
+                                    self._broadcast_music_update(str(guild_id_val), action)
+                                    return json_success({"action_id": action_id, "action": action, "status": "SWAPPED", "message": msg})
+                                except Exception as sw_err:
+                                    logger.warning(f"queue.swap call error: {sw_err}")
+                            if hasattr(vl_player.queue, "_queue"):
+                                pos = getattr(vl_player.queue, "_position", 0)
+                                act1 = pos + pos1
+                                act2 = pos + pos2
+                                q_list = vl_player.queue._queue
+                                if 0 <= act1 < len(q_list) and 0 <= act2 < len(q_list):
+                                    q_list[act1], q_list[act2] = q_list[act2], q_list[act1]
+                                    msg = f"Moved track to position #{pos2 + 1} 🔄"
+                                    await self.db.mark_web_action_completed(action_id, {"status": "swapped", "pos1": pos1, "pos2": pos2})
+                                    self._broadcast_music_update(str(guild_id_val), action)
+                                    return json_success({"action_id": action_id, "action": action, "status": "SWAPPED", "message": msg})
                         return json_error("INVALID_SWAP", "Track positions out of range", status=400)
+
+                    elif action in ("MOVE", "PLAY_NEXT", "BUMP"):
+                        idx = int(payload.get("index", payload.get("position", payload.get("index1", 0))))
+                        to_idx = int(payload.get("to", payload.get("index2", 0)))
+                        if hasattr(vl_player, "queue"):
+                            if hasattr(vl_player.queue, "move"):
+                                try:
+                                    vl_player.queue.move(idx + 1, to_idx + 1)
+                                    msg = f"Track moved to #{to_idx + 1} 🚀"
+                                    await self.db.mark_web_action_completed(action_id, {"status": "moved", "from": idx, "to": to_idx})
+                                    self._broadcast_music_update(str(guild_id_val), action)
+                                    return json_success({"action_id": action_id, "action": action, "status": "MOVED", "message": msg})
+                                except Exception as mv_err:
+                                    logger.warning(f"queue.move call error: {mv_err}")
+                            if hasattr(vl_player.queue, "_queue"):
+                                pos = getattr(vl_player.queue, "_position", 0)
+                                act_from = pos + idx
+                                act_to = pos + to_idx
+                                q_list = vl_player.queue._queue
+                                if 0 <= act_from < len(q_list) and 0 <= act_to < len(q_list):
+                                    item = q_list.pop(act_from)
+                                    q_list.insert(act_to, item)
+                                    msg = f"Track moved to #{to_idx + 1} 🚀"
+                                    await self.db.mark_web_action_completed(action_id, {"status": "moved", "from": idx, "to": to_idx})
+                                    self._broadcast_music_update(str(guild_id_val), action)
+                                    return json_success({"action_id": action_id, "action": action, "status": "MOVED", "message": msg})
+                        return json_error("INVALID_MOVE", "Invalid move parameters", status=400)
 
                     elif action == "FAVORITE":
                         curr_trk = getattr(vl_player, "current", None)
@@ -2135,6 +2203,20 @@ class MusicApiRouter:
             if session.current_track:
                 tracks_to_save.append(session.current_track)
             tracks_to_save.extend(list(session.queue))
+        elif self.bot and hasattr(self.bot, "get_guild"):
+            g = self.bot.get_guild(guild_id)
+            if g and g.voice_client:
+                vl_player = g.voice_client
+                curr = getattr(vl_player, "current", None)
+                if curr:
+                    tracks_to_save.append(curr)
+                q_obj = getattr(vl_player, "queue", None)
+                if q_obj:
+                    if callable(getattr(q_obj, "tracks", None)):
+                        tracks_to_save.extend(q_obj.tracks())
+                    elif hasattr(q_obj, "_queue"):
+                        pos = getattr(q_obj, "_position", 0)
+                        tracks_to_save.extend(q_obj._queue[pos:])
 
         if not tracks_to_save:
             return json_error("EMPTY_QUEUE", "Current queue is empty; nothing to save to playlist")
@@ -2175,6 +2257,23 @@ class MusicApiRouter:
             if not session.is_playing and not session.is_paused and session.queue and self.bot:
                 from music_bot.services.player_service import MusicPlayerService
                 await MusicPlayerService.start_playback(self.bot, session, session.queue.popleft())
+        elif self.bot and hasattr(self.bot, "get_guild"):
+            g = self.bot.get_guild(guild_id)
+            if g and g.voice_client:
+                vl_player = g.voice_client
+                for t in playlist.tracks:
+                    uri_or_query = getattr(t, "url", getattr(t, "uri", getattr(t, "title", "")))
+                    if uri_or_query:
+                        try:
+                            resolved = await vl_player.get_tracks(uri_or_query)
+                            if resolved:
+                                trk = resolved[0] if isinstance(resolved, list) else resolved
+                                await vl_player.add_track(trk, at_front=False, duplicate=True)
+                        except Exception:
+                            pass
+                if not vl_player.is_playing and getattr(vl_player, "current", None) is None:
+                    if hasattr(vl_player, "do_next"):
+                        await vl_player.do_next()
 
         return json_success({"name": playlist.name, "tracks_loaded": len(playlist.tracks)})
 

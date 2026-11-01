@@ -18,7 +18,10 @@ import {
   CheckCircle2,
   Crown,
   ShieldAlert,
+  BookmarkPlus,
   ChevronDown,
+  ChevronUp,
+  FolderOpen,
   ChevronRight,
   Copy,
   Disc3,
@@ -169,6 +172,15 @@ export default function App() {
   const [vcLoading, setVcLoading] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+
+  // Feature 5: Cloud Playlist Management States
+  const [showSavePlaylistModal, setShowSavePlaylistModal] = useState(false);
+  const [showLoadPlaylistModal, setShowLoadPlaylistModal] = useState(false);
+  const [playlistNameInput, setPlaylistNameInput] = useState('');
+  const [playlistIsServer, setPlaylistIsServer] = useState(false);
+  const [savedPlaylists, setSavedPlaylists] = useState<any[]>([]);
+  const [playlistsLoading, setPlaylistsLoading] = useState(false);
+  const [playlistSaving, setPlaylistSaving] = useState(false);
 
   // Active Guild Object
   const currentGuild = useMemo(() => {
@@ -527,6 +539,89 @@ export default function App() {
   };
 
   // Clear Queue with confirmation
+  const fetchPlaylists = async () => {
+    if (!liveGuildId) return;
+    setPlaylistsLoading(true);
+    try {
+      const res = await api.get(`/api/music/playlists?guild_id=${encodeURIComponent(liveGuildId)}`);
+      if (res.data?.playlists) {
+        setSavedPlaylists(res.data.playlists);
+      }
+    } catch (err) {
+      console.error('Failed to fetch playlists:', err);
+    } finally {
+      setPlaylistsLoading(false);
+    }
+  };
+
+  const handleSavePlaylist = async () => {
+    if (!playlistNameInput.trim()) {
+      notify('Please enter a playlist name', 'warning');
+      return;
+    }
+    if (!liveGuildId) {
+      notify('Please select a Discord server first', 'warning');
+      return;
+    }
+    setPlaylistSaving(true);
+    try {
+      const res = await api.post('/api/music/playlists/save', {
+        guild_id: liveGuildId,
+        name: playlistNameInput.trim(),
+        is_server: playlistIsServer,
+      });
+      if (res.data?.success) {
+        notify(`Saved playlist "${playlistNameInput.trim()}" (${res.data.track_count || liveQueue.length} tracks)! 💾`, 'success');
+        setShowSavePlaylistModal(false);
+        setPlaylistNameInput('');
+      } else {
+        notify(res.data?.error || 'Failed to save playlist', 'danger');
+      }
+    } catch (err: any) {
+      notify(err?.response?.data?.error || err?.message || 'Error saving playlist', 'danger');
+    } finally {
+      setPlaylistSaving(false);
+    }
+  };
+
+  const handleLoadPlaylist = async (playlist: any) => {
+    if (!liveGuildId) return;
+    try {
+      notify(`Loading playlist "${playlist.name}"... ⏳`, 'info');
+      const res = await api.post('/api/music/playlists/load', {
+        guild_id: liveGuildId,
+        name: playlist.name,
+      });
+      if (res.data?.success) {
+        notify(`Loaded ${res.data.tracks_loaded || playlist.track_count} tracks from "${playlist.name}"! 🎶`, 'success');
+        setShowLoadPlaylistModal(false);
+      } else {
+        notify(res.data?.error || 'Failed to load playlist', 'danger');
+      }
+    } catch (err: any) {
+      notify(err?.response?.data?.error || err?.message || 'Error loading playlist', 'danger');
+    }
+  };
+
+  const handleDeletePlaylist = async (playlist: any) => {
+    if (!liveGuildId) return;
+    try {
+      const res = await api.post('/api/music/playlists/delete', {
+        guild_id: liveGuildId,
+        name: playlist.name,
+        playlist_id: playlist.id,
+      });
+      if (res.data?.success) {
+        notify(`Deleted playlist "${playlist.name}"`, 'info');
+        setSavedPlaylists(prev => prev.filter(p => p.id !== playlist.id && p.name !== playlist.name));
+      } else {
+        notify(res.data?.error || 'Failed to delete playlist', 'danger');
+      }
+    } catch (err: any) {
+      notify(err?.response?.data?.error || err?.message || 'Error deleting playlist', 'danger');
+    }
+  };
+
   const handleClearQueue = async () => {
     if (!confirmClear) {
       setConfirmClear(true);
@@ -1295,6 +1390,23 @@ export default function App() {
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                         <button
                           className="outline-button"
+                          onClick={() => { setShowLoadPlaylistModal(true); fetchPlaylists(); }}
+                          title="Cloud Playlists Library"
+                          style={{ padding: '4px 8px', fontSize: 11 }}
+                        >
+                          <FolderOpen size={12} /> Playlists
+                        </button>
+                        <button
+                          className="outline-button"
+                          onClick={() => setShowSavePlaylistModal(true)}
+                          disabled={liveQueue.length === 0 && !currentTrack}
+                          title="Save Queue as Playlist"
+                          style={{ padding: '4px 8px', fontSize: 11 }}
+                        >
+                          <BookmarkPlus size={12} /> Save
+                        </button>
+                        <button
+                          className="outline-button"
                           onClick={() => runLiveControl('SHUFFLE')}
                           disabled={liveQueue.length < 2}
                           title="Shuffle Queue"
@@ -1340,13 +1452,33 @@ export default function App() {
                             </div>
                             <div className="queue-item-actions">
                               <span className="queue-time">{t.formatted_length || formatTime(t.duration || 0)}</span>
-                              <button
-                                title="Bump to Top (Play Next)"
-                                onClick={() => runLiveControl('SWAP', { index1: idx, index2: 0 })}
-                                className="queue-action-icon"
-                              >
-                                <ArrowUp size={13} />
-                              </button>
+                              {idx > 0 && (
+                                <button
+                                  title="Move Up"
+                                  onClick={() => runLiveControl('SWAP', { index1: idx, index2: idx - 1 })}
+                                  className="queue-action-icon"
+                                >
+                                  <ChevronUp size={13} />
+                                </button>
+                              )}
+                              {idx < liveQueue.length - 1 && (
+                                <button
+                                  title="Move Down"
+                                  onClick={() => runLiveControl('SWAP', { index1: idx, index2: idx + 1 })}
+                                  className="queue-action-icon"
+                                >
+                                  <ChevronDown size={13} />
+                                </button>
+                              )}
+                              {idx > 0 && (
+                                <button
+                                  title="Bump to Top (Play Next)"
+                                  onClick={() => runLiveControl('MOVE', { index: idx, to: 0 })}
+                                  className="queue-action-icon"
+                                >
+                                  <ArrowUp size={13} />
+                                </button>
+                              )}
                               <button
                                 title="Remove from Queue"
                                 onClick={() => runLiveControl('REMOVE', { index: idx })}
@@ -1869,6 +2001,137 @@ export default function App() {
           </button>
         </div>
       </footer>
+
+      {/* Save Playlist Modal */}
+      {showSavePlaylistModal && (
+        <div className="modal-backdrop" onClick={() => setShowSavePlaylistModal(false)}>
+          <div className="diagnostics-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <BookmarkPlus size={18} style={{ color: '#a855f7' }} />
+                <h3>Save Queue as Cloud Playlist</h3>
+              </div>
+              <button className="modal-close-btn" onClick={() => setShowSavePlaylistModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <p className="modal-subtitle">
+              Save current playing song & queued tracks to your cloud library for instant re-listening.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, margin: '14px 0' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, color: '#c4b5fd', marginBottom: 6, fontWeight: 600 }}>Playlist Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Anime Favorites"
+                  value={playlistNameInput}
+                  onChange={e => setPlaylistNameInput(e.target.value)}
+                  style={{ width: '100%', padding: '10px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(168,85,247,0.3)', color: '#fff', outline: 'none' }}
+                  onKeyDown={e => { if (e.key === 'Enter') handleSavePlaylist(); }}
+                  autoFocus
+                />
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12.5, color: '#e2e8f0' }}>
+                <input
+                  type="checkbox"
+                  checked={playlistIsServer}
+                  onChange={e => setPlaylistIsServer(e.target.checked)}
+                  style={{ accentColor: '#a855f7' }}
+                />
+                <span>Share with server (Public Server Playlist)</span>
+              </label>
+
+              <div style={{ fontSize: 11, color: '#8c82a2' }}>
+                Will save {liveQueue.length + (currentTrack ? 1 : 0)} track(s) from current session.
+              </div>
+            </div>
+
+            <div className="modal-actions" style={{ marginTop: 12 }}>
+              <button className="outline-button" onClick={() => setShowSavePlaylistModal(false)}>Cancel</button>
+              <button
+                className="primary-button"
+                onClick={handleSavePlaylist}
+                disabled={playlistSaving || !playlistNameInput.trim()}
+                style={{ padding: '8px 16px', fontSize: 13 }}
+              >
+                {playlistSaving ? 'Saving...' : 'Save Playlist'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cloud Playlists Library Modal */}
+      {showLoadPlaylistModal && (
+        <div className="modal-backdrop" onClick={() => setShowLoadPlaylistModal(false)}>
+          <div className="diagnostics-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520, maxHeight: '80vh' }}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <FolderOpen size={18} style={{ color: '#a855f7' }} />
+                <h3>Cloud Playlists Library</h3>
+              </div>
+              <button className="modal-close-btn" onClick={() => setShowLoadPlaylistModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <p className="modal-subtitle">
+              Browse and load your saved playlists directly into Rem's voice queue.
+            </p>
+
+            <div style={{ overflowY: 'auto', maxHeight: 360, margin: '10px 0', display: 'flex', flexDirection: 'column', gap: 8, paddingRight: 4 }}>
+              {playlistsLoading ? (
+                <div style={{ textAlign: 'center', padding: 24, color: '#8c82a2', fontSize: 13 }}>Loading saved playlists...</div>
+              ) : savedPlaylists.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: 28, color: '#8c82a2', fontSize: 13 }}>
+                  <Disc3 size={32} style={{ margin: '0 auto 8px auto', opacity: 0.4 }} />
+                  <div>No saved playlists yet.</div>
+                  <div style={{ fontSize: 11, marginTop: 4 }}>Queue up songs and click "Save" in the queue card to create one!</div>
+                </div>
+              ) : (
+                savedPlaylists.map((pl: any) => (
+                  <div key={pl.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(168,85,247,0.15)', borderRadius: 10 }}>
+                    <div>
+                      <div style={{ fontWeight: 600, color: '#fff', fontSize: 13 }}>{pl.name}</div>
+                      <div style={{ fontSize: 11, color: '#8c82a2', display: 'flex', gap: 8, marginTop: 2 }}>
+                        <span>{pl.track_count || 0} tracks</span>
+                        <span>•</span>
+                        <span style={{ color: pl.is_server ? '#38bdf8' : '#a855f7' }}>{pl.is_server ? 'Server Playlist' : 'Personal'}</span>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        className="primary-button"
+                        onClick={() => handleLoadPlaylist(pl)}
+                        style={{ padding: '4px 10px', fontSize: 11 }}
+                        title="Load into Queue"
+                      >
+                        <Play size={11} /> Load
+                      </button>
+                      <button
+                        className="outline-button"
+                        onClick={() => handleDeletePlaylist(pl)}
+                        style={{ padding: '4px 8px', fontSize: 11, color: '#f87171' }}
+                        title="Delete Playlist"
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="modal-actions" style={{ marginTop: 10 }}>
+              <button className="outline-button" onClick={() => fetchPlaylists()} disabled={playlistsLoading} style={{ marginRight: 'auto' }}>
+                <RefreshCw size={12} className={playlistsLoading ? 'spin-icon' : ''} /> Refresh
+              </button>
+              <button className="outline-button" onClick={() => setShowLoadPlaylistModal(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Sanitized Diagnostics Modal */}
       {showDiagnostics && (

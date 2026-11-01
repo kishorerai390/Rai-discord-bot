@@ -71,11 +71,15 @@ class RaiCommunityOSServer:
         self._is_running = False
 
     async def handle_ui(self, request: web.Request) -> web.Response:
-        """Serve the official Rai Music platform directly from Render with zero credit limits."""
+        """Serve the official Rai Music platform directly from Render with zero credit limits & Discord Activity support."""
         import aiohttp.web
+        headers = {
+            "Content-Security-Policy": "frame-ancestors 'self' https://discord.com https://*.discord.com https://*.discordsays.com;",
+            "Access-Control-Allow-Origin": "*",
+        }
         if request.query.get("legacy") == "1":
-            return aiohttp.web.Response(text=UI_HTML, content_type="text/html")
-        return aiohttp.web.Response(text=RAI_MUSIC_HTML, content_type="text/html")
+            return aiohttp.web.Response(text=UI_HTML, content_type="text/html", headers=headers)
+        return aiohttp.web.Response(text=RAI_MUSIC_HTML, content_type="text/html", headers=headers)
 
     async def handle_legacy_leaderboard(self, request: web.Request) -> web.Response:
         """Backward-compatible economy leaderboard API."""
