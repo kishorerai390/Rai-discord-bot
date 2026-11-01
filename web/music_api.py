@@ -2409,6 +2409,21 @@ class MusicApiRouter:
                     )
                 saved_count = len(tracks_loaded[:100])
 
+        # If user wanted to queue or both, but voice client is not connected, save to cloud playlist
+        if enqueued_count == 0 and saved_count == 0 and tracks_loaded:
+            pl_id = await self.db.create_playlist(guild_id, user_id, collection_title, is_server=is_server)
+            if pl_id:
+                for t in tracks_loaded[:100]:
+                    await self.db.add_playlist_track(
+                        playlist_id=pl_id,
+                        title=getattr(t, "title", "Unknown Track"),
+                        url=getattr(t, "url", getattr(t, "uri", "")),
+                        duration=getattr(t, "duration_seconds", getattr(t, "duration", 0)),
+                        artist=getattr(t, "artist", getattr(t, "author", "Unknown Artist")),
+                        thumbnail=getattr(t, "thumbnail_url", getattr(t, "thumbnail", None)),
+                    )
+                saved_count = len(tracks_loaded[:100])
+
         if enqueued_count == 0 and saved_count == 0 and not tracks_loaded:
             return json_error("LOAD_FAILED", f"Could not load tracks from Spotify link '{spotify_url}'. Please verify the URL or ensure the playlist is public.", 404)
 

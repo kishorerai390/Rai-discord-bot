@@ -326,11 +326,70 @@ class SpotifyService:
         )
 
     @classmethod
+    async def resolve_collection_via_embed(cls, item_type: SpotifyItemType, item_id: str) -> Optional[SpotifyCollection]:
+        """Scrape public Spotify embed metadata without requiring developer API credentials."""
+        url = f"https://open.spotify.com/embed/{item_type.value}/{item_id}"
+        loop = asyncio.get_running_loop()
+
+        def _fetch():
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=10.0) as resp:
+                    html = resp.read().decode("utf-8")
+                    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.DOTALL)
+                    if not m:
+                        return None
+                    data = json.loads(m.group(1))
+                    props = data.get("props", {}).get("pageProps", {})
+                    state = props.get("state", {}).get("data", {})
+                    entity = state.get("entity", {})
+                    title = entity.get("title") or entity.get("name") or f"Spotify {item_type.value.title()}"
+                    subtitle = entity.get("subtitle") or "Spotify"
+                    images = entity.get("visualIdentity", {}).get("image", [])
+                    thumb = images[0].get("url") if images else None
+                    track_list = entity.get("trackList", [])
+                    tracks: List[SpotifyTrack] = []
+                    for t in track_list:
+                        raw_artists = t.get("subtitle", "").replace("\xa0", " ")
+                        t_title = t.get("title", "Unknown Track")
+                        t_dur = (t.get("duration", 0) or 0) // 1000
+                        t_uri = t.get("uri", "")
+                        t_id = t_uri.split(":")[-1] if ":" in t_uri else t.get("uid", "")
+                        tracks.append(SpotifyTrack(
+                            id=t_id,
+                            title=t_title,
+                            artist=raw_artists or subtitle,
+                            album=title,
+                            duration_seconds=t_dur,
+                            url=f"https://open.spotify.com/track/{t_id}" if t_id else "",
+                            thumbnail_url=thumb,
+                            is_playable=bool(t.get("isPlayable", True)),
+                        ))
+                    return SpotifyCollection(
+                        type=item_type,
+                        id=item_id,
+                        title=title,
+                        author_or_artist=subtitle,
+                        thumbnail_url=thumb,
+                        url=f"https://open.spotify.com/{item_type.value}/{item_id}",
+                        total_tracks=len(tracks),
+                        tracks=tracks,
+                    )
+            except Exception as e:
+                logger.warning(f"[SpotifyService] Embed collection fetch error for {item_id}: {e}")
+                return None
+
+        return await loop.run_in_executor(None, _fetch)
+
+    @classmethod
     async def get_album(cls, album_id: str, limit: int = 100) -> Optional[SpotifyCollection]:
         """Fetch album metadata and its tracks via official Spotify Web API."""
         data = await cls._api_get(f"albums/{album_id}")
         if not data:
-            return None
+            return await cls.resolve_collection_via_embed(SpotifyItemType.ALBUM, album_id)
 
         title = data.get("name", "Unknown Album")
         artists = ", ".join(a.get("name", "") for a in data.get("artists", [])) or "Various Artists"
@@ -375,7 +434,7 @@ class SpotifyService:
         """Fetch playlist metadata and its tracks via official Spotify Web API."""
         data = await cls._api_get(f"playlists/{playlist_id}?fields=name,owner,images,external_urls,tracks.total,tracks.items(track(id,name,artists,album(name,images),duration_ms,external_urls,preview_url,is_playable,explicit))")
         if not data:
-            return None
+            return await cls.resolve_collection_via_embed(SpotifyItemType.PLAYLIST, playlist_id)
 
         title = data.get("name", "Unknown Playlist")
         owner = data.get("owner", {}).get("display_name", "Spotify User")
