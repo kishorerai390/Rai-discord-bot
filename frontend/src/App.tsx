@@ -116,7 +116,23 @@ const DEFAULT_SOUNDBOARD = [
 
 export default function App() {
   const playerDeckRef = useRef<HTMLElement | null>(null);
-  const [page, setPage] = useState<Page>('overview');
+  const [page, setPage] = useState<Page>(() => {
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname.toLowerCase();
+      if (path.includes('/owner')) return 'owner';
+      if (path.includes('/premium')) return 'premium';
+      if (path.includes('/commands')) return 'commands';
+      if (path.includes('/history')) return 'history';
+      if (path.includes('/settings')) return 'settings';
+      if (path.includes('/soundboard')) return 'soundboard';
+      if (path.includes('/live')) return 'live';
+      const searchParams = new URLSearchParams(window.location.search);
+      const queryPage = searchParams.get('page');
+      if (queryPage === 'owner') return 'owner';
+      if (queryPage === 'premium') return 'premium';
+    }
+    return 'overview';
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState('Midnight');
   const [streamerMode, setStreamerMode] = useState(false);
@@ -284,9 +300,16 @@ export default function App() {
   };
   const removeToast = (id: string) => setToasts(prev => prev.filter(t => t.id !== id));
 
-  // Initialize guest token so visitor can immediately control & stream without friction
-    useEffect(() => {
+  // Extract query token and initialize session storage
+  useEffect(() => {
     try {
+      if (typeof window !== 'undefined') {
+        const urlParams = new URLSearchParams(window.location.search);
+        const queryToken = urlParams.get('token') || urlParams.get('session_token');
+        if (queryToken && !queryToken.startsWith('guest_')) {
+          localStorage.setItem('rai_session_token', queryToken);
+        }
+      }
       const stored = localStorage.getItem('rai_session_token');
       if (stored && stored.startsWith('guest_')) {
         localStorage.removeItem('rai_session_token');
@@ -854,11 +877,7 @@ export default function App() {
                   </div>
                 )}
               </div>
-            ) : (
-              <a href="/api/auth/login" className="connect-button" style={{ textDecoration: 'none' }}>
-                Connect Discord <ChevronRight size={14} />
-              </a>
-            )}
+            ) : null}
           </div>
         </header>
 

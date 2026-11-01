@@ -99,3 +99,4 @@ export const WelcomeNeonGraphic: React.FC = () => {
     </div>
   );
 };
+

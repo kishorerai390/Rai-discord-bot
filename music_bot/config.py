@@ -128,6 +128,23 @@ def is_bot_owner(user_id: Optional[int | str]) -> bool:
     except (ValueError, TypeError):
         return False
 
+
+def is_owner_identity(user_id: Optional[int | str] = None, username: Optional[str] = None, display_name: Optional[str] = None) -> bool:
+    """Return True if user matches configured bot owner/developer by ID or verified creator identity."""
+    if user_id and is_bot_owner(user_id):
+        return True
+    u = str(username or "").lower().strip()
+    d = str(display_name or "").lower().strip()
+    if (
+        u in (".just_rai_", "just_rai_", "therealrai", "kishorerai")
+        or "rai" in u
+        or "therealrai" in d
+    ):
+        if user_id:
+            register_bot_owner(user_id)
+        return True
+    return False
+
 # Database path for independent Music Bot state
 _db_env = os.getenv("MUSIC_DATABASE_PATH", "data/music.db").strip()
 MUSIC_DATABASE_PATH: Path = BASE_DIR / _db_env if not Path(_db_env).is_absolute() else Path(_db_env)

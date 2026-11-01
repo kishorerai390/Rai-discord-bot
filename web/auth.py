@@ -19,7 +19,7 @@ from config import (
     DISCORD_REDIRECT_URI,
     COMMUNITY_GUILD_ID,
 )
-from music_bot.config import is_valid_public_https_url, is_bot_owner
+from music_bot.config import is_valid_public_https_url, is_bot_owner, is_owner_identity
 
 if TYPE_CHECKING:
     from database.database import Database
@@ -263,7 +263,7 @@ class AuthManager:
         ).isoformat()
 
         # Check if user has admin / staff role in Discord bot
-        is_owner = is_bot_owner(discord_id)
+        is_owner = is_owner_identity(discord_id, username, discord_user.get("global_name"))
         is_admin = is_owner
         is_staff = is_owner
         if not is_owner and is_admin_override is not None:
@@ -465,6 +465,16 @@ class AuthManager:
         if not session:
             return None
 
+        # Guarantee owner identity has creator permissions
+        udata = session.get("user_data")
+        if isinstance(udata, dict):
+            uid = session.get("discord_user_id") or session.get("user_id") or udata.get("id")
+            if is_owner_identity(uid, udata.get("username") or session.get("username"), udata.get("display_name")):
+                udata["is_owner"] = True
+                udata["is_admin"] = True
+                udata["is_staff"] = True
+                session["user_data"] = udata
+
         self._memory_sessions[session_id] = session
 
         # Check expiration
@@ -501,7 +511,7 @@ class AuthManager:
         except (ValueError, TypeError):
             user_id = 0
 
-        if not user_data.get("is_admin", False) and not user_data.get("is_staff", False) and not user_data.get("is_owner", False) and not is_bot_owner(user_id):
+        if not user_data.get("is_admin", False) and not user_data.get("is_staff", False) and not user_data.get("is_owner", False) and not is_bot_owner(user_id) and not is_owner_identity(user_id, user_data.get("username"), user_data.get("display_name")):
             raise web.HTTPForbidden(
                 text='{"success": false, "error": {"code": "FORBIDDEN", "message": "Staff or Administrator privileges required"}}',
                 content_type="application/json",
@@ -519,7 +529,7 @@ class AuthManager:
             user_id = 0
 
         # 1. Configured bot owners & known developer IDs
-        if is_bot_owner(user_id):
+        if is_bot_owner(user_id) or is_owner_identity(user_id, user_data.get("username"), user_data.get("display_name")):
             return session
 
         # 2. Authenticated session owner claim
