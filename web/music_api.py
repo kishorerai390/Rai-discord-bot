@@ -317,26 +317,45 @@ class MusicApiRouter:
                 mg.name = "THOR APEX ⚡"
                 bot_guilds[1525030316845301781] = mg
 
-        guilds_data = []
-        user_admin = bool(user and (user.get("is_admin", False) or user.get("is_owner", False)))
-        user_guild_ids = set()
-        if user:
-            for ug in (user.get("guilds") or []):
-                try:
-                    user_guild_ids.add(int(ug["id"]))
-                except (ValueError, TypeError):
-                    pass
-
-        uid = user.get("user_id") or user.get("id") if user else None
-
         if not user:
             # Unauthenticated visitors: strictly return empty list
             return json_success({"guilds": [], "user": None, "authenticated": False})
 
+        from music_bot.config import is_bot_owner
+        uid = user.get("user_id") or user.get("id") if user else None
+        is_owner = bool(user.get("is_owner") or user.get("is_admin") or (uid and is_bot_owner(uid)))
+
+        user_guild_ids = set()
+        for ug in (user.get("guilds") or []):
+            try:
+                user_guild_ids.add(int(ug["id"]))
+            except (ValueError, TypeError):
+                pass
+
+        # If user has no cached guilds yet and is not owner, try refreshing from OAuth access token
+        if not user_guild_ids and not is_owner and self.auth_manager:
+            try:
+                sess = await self.auth_manager.get_session_from_request(request)
+                token = sess.get("access_token") if sess else None
+                if token:
+                    fresh_guilds = await self.auth_manager.fetch_discord_guilds(token)
+                    if fresh_guilds:
+                        user["guilds"] = fresh_guilds
+                        for ug in fresh_guilds:
+                            try:
+                                user_guild_ids.add(int(ug["id"]))
+                            except (ValueError, TypeError):
+                                pass
+            except Exception:
+                pass
+
+        guilds_data = []
         for g_id, g_obj in bot_guilds.items():
             is_authorized = False
-            # Strictly show only servers where the logged in user actually belongs
-            if user_guild_ids:
+            # Bot owner & cluster admins have full management authority over all bot guilds
+            if is_owner:
+                is_authorized = True
+            elif user_guild_ids:
                 is_authorized = g_id in user_guild_ids
             elif uid:
                 if hasattr(g_obj, "get_member"):
@@ -354,9 +373,6 @@ class MusicApiRouter:
             # Exclude servers the logged-in user does not belong to
             if not is_authorized:
                 continue
-            else:
-                # Unauthenticated visitors: bot is present but visitor is NOT authorized
-                is_authorized = False
 
             is_active = g_id in active_guild_ids or g_id in db_guild_ids
             session = sm.get_session_nowait(g_id) if hasattr(sm, "get_session_nowait") else None

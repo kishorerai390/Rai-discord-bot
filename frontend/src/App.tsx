@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { OwnerConsole } from './pages/OwnerConsole';
 import { PremiumPage } from './pages/PremiumPage';
+import { PlayerVisualEffects } from './components/PlayerVisualEffects';
+import { ServerDropdown } from './components/ServerDropdown';
 import {
   Activity,
   AlertCircle,
@@ -111,6 +113,7 @@ const DEFAULT_SOUNDBOARD = [
 ];
 
 export default function App() {
+  const playerDeckRef = useRef<HTMLElement | null>(null);
   const [page, setPage] = useState<Page>('overview');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState('Midnight');
@@ -776,24 +779,17 @@ export default function App() {
               <span>{streamerMode ? 'Private' : 'Privacy'}</span>
             </button>
 
-            {/* Server Quick-Switcher */}
-            <select
-              className="user-server-select"
-              style={{ maxWidth: 180, height: 36 }}
-              value={liveGuildId}
-              onChange={e => {
-                setLiveGuildId(e.target.value);
-                notify(`Switched active server!`, 'info');
+            {/* Server Quick-Switcher (Custom Rem Glass Dropdown) */}
+            <ServerDropdown
+              guilds={liveGuilds}
+              selectedGuildId={liveGuildId}
+              signedIn={Boolean(discordAccount)}
+              onSelect={gid => {
+                setLiveGuildId(gid);
+                const target = liveGuilds.find((g: any) => String(g.id) === String(gid));
+                notify(`Switched active server to ${target?.name || gid}! ✨`, 'info');
               }}
-            >
-              {liveGuilds.length === 0 ? (
-                <option value="">{discordAccount ? 'No mutual servers found' : 'Sign in to select server'}</option>
-              ) : (
-                liveGuilds.map((g: any) => (
-                  <option key={g.id} value={String(g.id)}>{g.name}</option>
-                ))
-              )}
-            </select>
+            />
 
             {/* Active Voice Channel Status & Instant Summon */}
             {liveSession?.voice_channel_name ? (
@@ -915,7 +911,12 @@ export default function App() {
               {/* Core Music Center: 2-Column Side-by-Side (Player Deck + Voice Hub & Upcoming Queue) */}
               <div className="music-center-grid">
                 {/* Left Column: Primary Music Player Deck */}
-                <section className={`panel player-deck-card ${isPlaying ? 'is-streaming' : ''}`}>
+                <section ref={playerDeckRef} className={`panel player-deck-card ${isPlaying ? 'is-streaming' : ''}`}>
+                  <PlayerVisualEffects
+                    isPlaying={isPlaying}
+                    isPaused={isPaused}
+                    parentElementRef={playerDeckRef}
+                  />
                   {/* Status & Channel Bar */}
                   <div className="player-deck-header">
                     <div className="player-deck-badges">
@@ -959,25 +960,36 @@ export default function App() {
 
                   {/* Track Display with Real Artwork & Requester */}
                   <div className="player-track-display">
-                    <div className={`album-art large violet ${isPlaying ? 'playing' : ''}`}>
+                    <div className={`album-art large violet vinyl-mode ${isPlaying ? 'playing' : isPaused ? 'paused' : 'idle'}`}>
                       {currentTrack?.thumbnail ? (
-                        <img
-                          src={currentTrack.thumbnail}
-                          alt=""
-                          className="album-cover-img"
-                          onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
-                        />
-                      ) : null}
-                      {isPlaying ? (
-                        <div className="equalizer-bars">
-                          <span className="wave-bar bar-1" />
-                          <span className="wave-bar bar-2" />
-                          <span className="wave-bar bar-3" />
-                          <span className="wave-bar bar-4" />
-                          <span className="wave-bar bar-5" />
+                        <div className="vinyl-disc-wrap">
+                          <div className={`vinyl-disc ${isPlaying ? 'spin' : 'paused'}`}>
+                            <img
+                              src={currentTrack.thumbnail}
+                              alt=""
+                              className="album-cover-img vinyl-art"
+                              onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
+                            />
+                            <div className="vinyl-groove-overlay" />
+                            <div className="vinyl-sheen-overlay" />
+                            <div className="vinyl-spindle-center">
+                              <div className="spindle-core" />
+                            </div>
+                          </div>
                         </div>
-                      ) : (
-                        <AudioLines size={46} />
+                      ) : null}
+                      {!currentTrack?.thumbnail && (
+                        isPlaying ? (
+                          <div className="equalizer-bars">
+                            <span className="wave-bar bar-1" />
+                            <span className="wave-bar bar-2" />
+                            <span className="wave-bar bar-3" />
+                            <span className="wave-bar bar-4" />
+                            <span className="wave-bar bar-5" />
+                          </div>
+                        ) : (
+                          <AudioLines size={46} />
+                        )
                       )}
                       <span className="album-badge">REM Hi-Fi</span>
                     </div>
@@ -1654,9 +1666,9 @@ export default function App() {
       <footer className="persistent-player-bar">
         {/* Left Track Info */}
         <div className="bar-track-col">
-          <div className={`bar-thumb ${isPlaying ? 'playing' : ''}`}>
+          <div className={`bar-thumb ${isPlaying ? 'playing' : isPaused ? 'paused' : ''}`}>
             {currentTrack?.thumbnail ? (
-              <img src={currentTrack.thumbnail} alt="" className="bar-thumb-img" onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }} />
+              <img src={currentTrack.thumbnail} alt="" className={`bar-thumb-img ${isPlaying ? 'vinyl-spin-subtle' : ''}`} onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }} />
             ) : null}
             {isPlaying ? (
               <div className="mini-equalizer">

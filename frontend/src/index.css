@@ -5712,3 +5712,538 @@ select:focus-visible {
     flex-wrap: wrap;
   }
 }
+
+/* ==========================================================================
+   Music-Driven Visual Effects: Audio-Reactive Glow, Cursor Trail & Vinyl Disc
+   ========================================================================== */
+
+/* Make player deck ready for ambient layers */
+.player-deck-card {
+  position: relative;
+  overflow: hidden;
+}
+
+/* Ensure all interactive controls, text, headers, and badges sit safely above ambient glow */
+.player-deck-header,
+.player-track-display,
+.player-controls-zone,
+.player-progress-area,
+.player-volume-zone,
+.player-error-banner,
+.track-progress {
+  position: relative;
+  z-index: 2;
+}
+
+/* 1. Audio-Reactive Background Glow */
+.audio-reactive-glow {
+  position: absolute;
+  inset: -16px;
+  border-radius: 28px;
+  pointer-events: none !important;
+  z-index: 0;
+  background: radial-gradient(circle 380px at 50% 50%, rgba(168, 85, 247, 0.2), rgba(126, 34, 206, 0.07) 48%, transparent 72%);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease, filter 0.35s ease;
+  will-change: transform, opacity;
+}
+
+/* Playing State: Restrained, rhythmic ambient pulse */
+.audio-reactive-glow.state-playing {
+  opacity: 0.65;
+  animation: audioReactivePulse 3.4s ease-in-out infinite alternate;
+}
+
+/* Hovered: Soft nudge boost */
+.audio-reactive-glow.state-playing.hovered {
+  opacity: 0.85;
+}
+
+/* Paused State: Nearly still, dimmed glow */
+.audio-reactive-glow.state-paused {
+  opacity: 0.22;
+  filter: saturate(0.65) blur(18px);
+  animation: none;
+}
+
+/* Idle State: Faint, nearly static */
+.audio-reactive-glow.state-idle {
+  opacity: 0.12;
+  filter: saturate(0.5) blur(20px);
+  animation: none;
+}
+
+@keyframes audioReactivePulse {
+  0% {
+    opacity: 0.52;
+    filter: blur(18px) drop-shadow(0 0 16px rgba(168, 85, 247, 0.25));
+    transform: scale(0.985);
+  }
+  50% {
+    opacity: 0.74;
+    filter: blur(24px) drop-shadow(0 0 34px rgba(168, 85, 247, 0.45));
+    transform: scale(1.018);
+  }
+  100% {
+    opacity: 0.58;
+    filter: blur(20px) drop-shadow(0 0 20px rgba(168, 85, 247, 0.3));
+    transform: scale(0.995);
+  }
+}
+
+/* 2. Cursor Soundwave Trail Canvas */
+.soundwave-trail-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none !important;
+  z-index: 1;
+  border-radius: 18px;
+}
+
+/* 3. Player Artwork: Vinyl-Disc Inspired Motion */
+.album-art.vinyl-mode {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(168, 85, 247, 0.25);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.album-art.vinyl-mode.playing {
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.65), 0 0 20px rgba(168, 85, 247, 0.35);
+}
+
+.vinyl-disc-wrap {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  box-sizing: border-box;
+}
+
+.vinyl-disc {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  position: relative;
+  background: #0d0a17;
+  border: 1.5px solid rgba(168, 85, 247, 0.35);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.8), 0 4px 16px rgba(0, 0, 0, 0.6);
+  will-change: transform;
+}
+
+.vinyl-disc.spin {
+  animation: vinylRotation 22s linear infinite;
+  animation-play-state: running;
+}
+
+.vinyl-disc.paused {
+  animation: vinylRotation 22s linear infinite;
+  animation-play-state: paused;
+}
+
+.album-cover-img.vinyl-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+
+/* Concentric micro-grooves overlay */
+.vinyl-groove-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none !important;
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 30%,
+    rgba(0, 0, 0, 0.28) 32%,
+    transparent 34%,
+    rgba(0, 0, 0, 0.24) 42%,
+    transparent 44%,
+    rgba(0, 0, 0, 0.28) 54%,
+    transparent 56%,
+    rgba(0, 0, 0, 0.22) 66%,
+    transparent 68%,
+    rgba(0, 0, 0, 0.3) 78%,
+    transparent 80%,
+    rgba(0, 0, 0, 0.35) 90%,
+    transparent 92%
+  );
+}
+
+/* Realistic specular reflective sheen */
+.vinyl-sheen-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none !important;
+  background: conic-gradient(
+    from 35deg at 50% 50%,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.1) 32deg,
+    transparent 68deg,
+    transparent 180deg,
+    rgba(255, 255, 255, 0.1) 212deg,
+    transparent 248deg
+  );
+  mix-blend-mode: screen;
+}
+
+/* Center spindle hole with purple accent rim */
+.vinyl-spindle-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #090810;
+  border: 1.5px solid rgba(192, 132, 252, 0.85);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.5), inset 0 0 4px #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+
+.spindle-core {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #c084fc;
+}
+
+/* Persistent Player Bar Subtle Vinyl Spin */
+.bar-thumb-img.vinyl-spin-subtle {
+  border-radius: 50% !important;
+  animation: vinylRotation 22s linear infinite;
+  animation-play-state: running;
+  box-shadow: 0 0 8px rgba(168, 85, 247, 0.4);
+}
+.bar-thumb.paused .bar-thumb-img.vinyl-spin-subtle {
+  animation-play-state: paused;
+}
+
+@keyframes vinylRotation {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+   Accessibility & Responsive Safeguards
+   ========================================================================== */
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .audio-reactive-glow {
+    animation: none !important;
+    transform: none !important;
+  }
+  .vinyl-disc,
+  .bar-thumb-img.vinyl-spin-subtle {
+    animation: none !important;
+  }
+  .soundwave-trail-canvas {
+    display: none !important;
+  }
+}
+
+/* Touch devices: disable cursor trail & lock glow to static center */
+@media (hover: none), (pointer: coarse) {
+  .soundwave-trail-canvas {
+    display: none !important;
+  }
+  .audio-reactive-glow {
+    transform: none !important;
+  }
+}
+
+
+/* ==========================================================================
+   Rem Custom Glass Dropdown (Replaces native OS dropdown with black & purple theme)
+   ========================================================================== */
+.rem-custom-dropdown-container {
+  position: relative;
+  display: inline-block;
+  user-select: none;
+}
+
+.rem-custom-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  min-width: 140px;
+  max-width: 200px;
+  padding: 0 12px;
+  background: rgba(18, 14, 28, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  border-radius: 10px;
+  color: #f1f0f7;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.rem-custom-dropdown-trigger:hover:not(:disabled) {
+  border-color: rgba(168, 85, 247, 0.55);
+  background: rgba(26, 19, 42, 0.95);
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.2);
+}
+
+.rem-custom-dropdown-trigger.is-open {
+  border-color: #a855f7;
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.3);
+  background: rgba(28, 20, 46, 0.98);
+}
+
+.rem-custom-dropdown-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.rem-dropdown-trigger-content {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-trigger-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  letter-spacing: -0.2px;
+}
+
+.server-trigger-name.placeholder {
+  color: #8c82a2;
+}
+
+.server-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.server-status-dot.streaming {
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.8);
+  animation: pulseDot 2s infinite ease-in-out;
+}
+
+.server-status-dot.idle {
+  background: #a855f7;
+  box-shadow: 0 0 6px rgba(168, 85, 247, 0.5);
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.85); }
+}
+
+.rem-dropdown-chevron {
+  color: #a49cb8;
+  flex-shrink: 0;
+  transition: transform 0.22s ease, color 0.2s ease;
+}
+
+.rem-dropdown-chevron.rotated {
+  transform: rotate(180deg);
+  color: #c084fc;
+}
+
+/* Floating Popover */
+.rem-custom-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 230px;
+  max-width: 290px;
+  background: rgba(14, 11, 23, 0.96);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 24px rgba(168, 85, 247, 0.16);
+  z-index: 1000;
+  animation: popoverFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  max-height: 340px;
+  display: flex;
+  flex-direction: column;
+}
+
+@keyframes popoverFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.rem-dropdown-search-wrap {
+  position: relative;
+  padding: 4px 6px 8px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  margin-bottom: 4px;
+}
+
+.rem-dropdown-search-wrap .search-icon {
+  position: absolute;
+  left: 14px;
+  top: 13px;
+  color: #8c82a2;
+}
+
+.rem-dropdown-search-input {
+  width: 100%;
+  padding: 6px 10px 6px 30px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(168, 85, 247, 0.2);
+  border-radius: 8px;
+  color: #f1f0f7;
+  font-size: 11px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.rem-dropdown-search-input:focus {
+  border-color: #a855f7;
+  background: rgba(168, 85, 247, 0.08);
+}
+
+.rem-dropdown-list-items {
+  overflow-y: auto;
+  max-height: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rem-dropdown-list-items::-webkit-scrollbar {
+  width: 4px;
+}
+.rem-dropdown-list-items::-webkit-scrollbar-thumb {
+  background: rgba(168, 85, 247, 0.3);
+  border-radius: 4px;
+}
+
+.rem-dropdown-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: transparent;
+  border: none;
+  color: #d1c8e6;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.rem-dropdown-item:hover {
+  background: rgba(168, 85, 247, 0.14);
+  color: #ffffff;
+}
+
+.rem-dropdown-item.selected {
+  background: rgba(168, 85, 247, 0.22);
+  color: #f3e8ff;
+  font-weight: 600;
+}
+
+.rem-dropdown-item-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  overflow: hidden;
+}
+
+.server-avatar-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.4), rgba(99, 102, 241, 0.3));
+  border: 1px solid rgba(168, 85, 247, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.server-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.server-initial {
+  font-size: 10px;
+  font-weight: 700;
+  color: #c084fc;
+}
+
+.server-info-col {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.server-item-name {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-item-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 9px;
+  color: #34d399;
+  font-weight: 600;
+}
+
+.rem-item-check {
+  color: #c084fc;
+  flex-shrink: 0;
+  margin-left: 6px;
+}
+
+.rem-dropdown-empty {
+  padding: 16px;
+  text-align: center;
+  color: #8c82a2;
+  font-size: 11px;
+}
