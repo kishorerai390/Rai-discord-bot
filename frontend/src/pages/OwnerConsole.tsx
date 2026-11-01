@@ -26,12 +26,14 @@ import {
 
 interface OwnerConsoleProps {
   discordAccount: any;
+  authLoading?: boolean;
   onNavigateHome: () => void;
   notify: (msg: string, type?: 'info' | 'success' | 'warning' | 'music' | 'danger') => void;
 }
 
 export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
   discordAccount,
+  authLoading = false,
   onNavigateHome,
   notify,
 }) => {
@@ -289,6 +291,23 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
     );
   }, [guilds, guildSearch]);
 
+  // While checking auth, show loading state
+  if (authLoading) {
+    return (
+      <div className="owner-access-denied-container">
+        <div className="owner-denied-card" style={{ textAlign: 'center' }}>
+          <div className="denied-icon-wrap" style={{ animation: 'spin 2s linear infinite' }}>
+            <RefreshCw size={42} color="#c084fc" />
+          </div>
+          <h2>Verifying Operator Credentials...</h2>
+          <p>
+            Establishing secure connection to Rem Cluster telemetry...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   // If unauthorized, show Access Denied
   if (!isOwner) {
     return (
@@ -303,8 +322,11 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
             Your current Discord identity (ID: {discordAccount?.id || 'Unauthenticated'})
             is not registered as an authorized bot developer.
           </p>
-          <div className="denied-actions">
-            <button className="primary-button" onClick={onNavigateHome}>
+          <div className="denied-actions" style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button className="primary-button" onClick={() => { window.location.href = '/api/auth/login?next=/owner'; }}>
+              Sign In as Operator
+            </button>
+            <button className="secondary-button" style={{ background: 'rgba(255,255,255,0.08)', color: '#fff', border: '1px solid rgba(255,255,255,0.15)', borderRadius: '12px', padding: '0 18px', cursor: 'pointer' }} onClick={onNavigateHome}>
               Return to Music Dashboard
             </button>
           </div>

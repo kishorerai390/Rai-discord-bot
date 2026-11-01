@@ -544,26 +544,38 @@ class MusicApiRouter:
                     vc_name = getattr(ch, "name", "Voice")
                     vc_id = getattr(ch, "id", None)
 
-        if not vc_name and self.bot and hasattr(self.bot, "get_guild"):
+        if self.bot and hasattr(self.bot, "get_guild"):
             g = self.bot.get_guild(guild_id)
-            if g and g.voice_client:
-                is_conn = g.voice_client.is_connected() if callable(g.voice_client.is_connected) else bool(g.voice_client.is_connected)
-                ch = getattr(g.voice_client, "channel", None)
-                if (is_conn or ch) and ch:
-                    vc_name = getattr(ch, "name", "Voice")
-                    vc_id = getattr(ch, "id", None)
-                    voice_status = "Connected"
-                    if session and not session.voice_client:
-                        session.voice_client = g.voice_client
-                elif getattr(g.voice_client, "is_connecting", lambda: False)():
-                    voice_status = "Connecting"
-            # Fallback to Discord member voice state (g.me.voice.channel)
-            if not vc_name and g and hasattr(g, "me") and g.me and getattr(g.me, "voice", None):
-                bot_voice = g.me.voice
-                if bot_voice and getattr(bot_voice, "channel", None):
-                    vc_name = getattr(bot_voice.channel, "name", "Voice")
-                    vc_id = getattr(bot_voice.channel, "id", None)
-                    voice_status = "Connected"
+            if g:
+                bot_in_voice = False
+                if g.voice_client:
+                    is_conn = g.voice_client.is_connected() if callable(g.voice_client.is_connected) else bool(g.voice_client.is_connected)
+                    ch = getattr(g.voice_client, "channel", None)
+                    if (is_conn or ch) and ch:
+                        vc_name = getattr(ch, "name", "Voice")
+                        vc_id = getattr(ch, "id", None)
+                        voice_status = "Connected"
+                        bot_in_voice = True
+                        if session and not session.voice_client:
+                            session.voice_client = g.voice_client
+                    elif getattr(g.voice_client, "is_connecting", lambda: False)():
+                        voice_status = "Connecting"
+                        bot_in_voice = True
+                
+                if not bot_in_voice and hasattr(g, "me") and g.me and getattr(g.me, "voice", None):
+                    bot_voice = g.me.voice
+                    if bot_voice and getattr(bot_voice, "channel", None):
+                        vc_name = getattr(bot_voice.channel, "name", "Voice")
+                        vc_id = getattr(bot_voice.channel, "id", None)
+                        voice_status = "Connected"
+                        bot_in_voice = True
+                
+                if not bot_in_voice:
+                    if session:
+                        session.voice_client = None
+                    voice_status = "Disconnected"
+                    vc_name = None
+                    vc_id = None
 
         # Check persistent 24/7 setting from database if not set in memory
         is_247_enabled = getattr(session, "twenty_four_seven", False)

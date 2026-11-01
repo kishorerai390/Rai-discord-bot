@@ -1,13 +1,43 @@
+function getSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    let token = localStorage.getItem('rai_session_token');
+    // Prefer or fallback to fresh token in current URL query params
+    if (window.location && window.location.search) {
+      const params = new URLSearchParams(window.location.search);
+      const urlToken = params.get('token') || params.get('session_token');
+      if (urlToken && !urlToken.startsWith('guest_')) {
+        token = urlToken;
+        try {
+          localStorage.setItem('rai_session_token', urlToken);
+        } catch {}
+      }
+    }
+    return token && !token.startsWith('guest_') ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildApiUrl(url: string, token: string | null): string {
+  if (!token || !url.startsWith('/api/') || url.includes('token=')) {
+    return url;
+  }
+  const delim = url.includes('?') ? '&' : '?';
+  return `${url}${delim}token=${encodeURIComponent(token)}`;
+}
+
 export const api = {
   get: async (url: string) => {
     try {
-      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('rai_session_token') : null;
+      const token = getSessionToken();
       const headers: Record<string, string> = { Accept: 'application/json' };
-      if (token && !token.startsWith('guest_')) {
+      if (token) {
         headers['X-Session-Token'] = token;
         headers['Authorization'] = `Bearer ${token}`;
       }
-      const res = await fetch(url, { headers, credentials: 'include' });
+      const fetchUrl = buildApiUrl(url, token);
+      const res = await fetch(fetchUrl, { headers, credentials: 'include' });
       const raw = await res.json().catch(() => ({}));
       const data =
         raw && typeof raw === 'object' && raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data)
@@ -20,16 +50,17 @@ export const api = {
   },
   post: async (url: string, body?: any) => {
     try {
-      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('rai_session_token') : null;
+      const token = getSessionToken();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         Accept: 'application/json',
       };
-      if (token && !token.startsWith('guest_')) {
+      if (token) {
         headers['X-Session-Token'] = token;
         headers['Authorization'] = `Bearer ${token}`;
       }
-      const res = await fetch(url, {
+      const fetchUrl = buildApiUrl(url, token);
+      const res = await fetch(fetchUrl, {
         method: 'POST',
         headers,
         credentials: 'include',

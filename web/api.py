@@ -232,8 +232,8 @@ class ApiRouter:
             # Validate CSRF state parameter strictly against cookie
             state = body.get("state") if is_post else request.query.get("state")
             cookie_state = request.cookies.get("oauth_state")
-            if cookie_state and cookie_state != state:
-                logger.warning("OAuth2 state parameter mismatch (possible CSRF attack).")
+            if not cookie_state or not state or cookie_state != state:
+                logger.warning("OAuth2 state parameter mismatch or missing state cookie (possible CSRF attack).")
                 if is_post:
                     return web.json_response({"connected": False, "error": "csrf_validation_failed"}, status=400)
                 raise web.HTTPFound("/login?error=csrf_validation_failed")

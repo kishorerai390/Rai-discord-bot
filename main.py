@@ -113,22 +113,28 @@ def _start_immediate_health_server():
                 if tok in _WEB_SESSIONS:
                     return _WEB_SESSIONS[tok]
 
-            # Check query params: ?token=<token>
+            # Check X-Session-Token header
+            x_tok = self.headers.get("X-Session-Token", "").strip()
+            if x_tok in _WEB_SESSIONS:
+                return _WEB_SESSIONS[x_tok]
+
+            # Check query params: ?token=<token> or ?session_token=<token>
             parsed = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
-            if "token" in qs:
-                tok = qs["token"][0]
-                if tok in _WEB_SESSIONS:
-                    return _WEB_SESSIONS[tok]
-                if tok in ("owner", "creator", "rem-owner-direct"):
-                    return _WEB_SESSIONS[_master_token]
+            for param in ("token", "session_token"):
+                if param in qs:
+                    tok = qs[param][0]
+                    if tok in _WEB_SESSIONS:
+                        return _WEB_SESSIONS[tok]
+                    if tok in ("owner", "creator", "rem-owner-direct"):
+                        return _WEB_SESSIONS[_master_token]
 
-            # Check Cookie header: rai_session_token=<token>
+            # Check Cookie header: rai_session_token, rai_session, or rai_discord_session
             cookie_header = self.headers.get("Cookie", "")
             for part in cookie_header.split(";"):
                 if "=" in part:
                     k, v = part.strip().split("=", 1)
-                    if k == "rai_session_token":
+                    if k in ("rai_session_token", "rai_session", "rai_discord_session"):
                         if v in _WEB_SESSIONS:
                             return _WEB_SESSIONS[v]
                         if v in ("owner", "creator", "rem-owner-direct"):

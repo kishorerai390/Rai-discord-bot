@@ -462,6 +462,25 @@ class AuthManager:
         if not session and session_id in self._memory_sessions:
             session = self._memory_sessions[session_id]
 
+        # Check main._WEB_SESSIONS as fallback
+        if not session:
+            try:
+                import sys
+                main_mod = sys.modules.get("main")
+                if main_mod and hasattr(main_mod, "_WEB_SESSIONS"):
+                    web_sess = main_mod._WEB_SESSIONS.get(session_id)
+                    if web_sess:
+                        session = {
+                            "session_id": session_id,
+                            "user_id": web_sess.get("id"),
+                            "discord_user_id": web_sess.get("id"),
+                            "username": web_sess.get("username"),
+                            "user_data": dict(web_sess),
+                            "expires_at": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat()
+                        }
+            except Exception:
+                pass
+
         if not session:
             return None
 

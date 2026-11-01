@@ -166,6 +166,7 @@ export default function App() {
   const [commandSearch, setCommandSearch] = useState('');
   const [globalSearch, setGlobalSearch] = useState('');
   const [discordAccount, setDiscordAccount] = useState<any | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
 
   // Voice channel real-time state & control flags
   const [voiceChannels, setVoiceChannels] = useState<any[]>([]);
@@ -343,10 +344,17 @@ export default function App() {
     (async () => {
       try {
         const res = await api.get('/api/auth/me');
-        if (active && res.data?.signedIn && res.data?.user) {
-          setDiscordAccount(res.data.user);
+        if (active) {
+          const user = res.data?.user || (res.data?.signedIn ? res.data?.data?.user : null);
+          if (user) {
+            setDiscordAccount(user);
+          }
         }
-      } catch {}
+      } catch {} finally {
+        if (active) {
+          setAuthLoading(false);
+        }
+      }
     })();
     return () => { active = false; };
   }, []);
@@ -1941,6 +1949,7 @@ export default function App() {
           {page === 'owner' && (
             <OwnerConsole
               discordAccount={discordAccount}
+              authLoading={authLoading}
               onNavigateHome={() => setPage('overview')}
               notify={notify}
             />
