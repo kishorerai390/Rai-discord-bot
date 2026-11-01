@@ -1,9 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 :root {
-  font-family: 'DM Sans', sans-serif;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   color: #f4f0ff;
   background: #090810;
   font-synthesis: none;
@@ -3708,4 +3708,107 @@ select:focus-visible {
 
 .icon-action-btn:hover {
   opacity: 0.7;
+}
+
+/* --- Modern Anime & Studio Branding & Animations --- */
+.brand {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 22px;
+}
+.brand-crest {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.brand-core {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--purple, #a855f7) 0%, #6366f1 50%, #ec4899 100%);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  z-index: 2;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+.brand:hover .brand-core {
+  transform: scale(1.08) rotate(3deg);
+  box-shadow: 0 0 28px rgba(168, 85, 247, 0.7);
+}
+.brand-ring.ring-pulse {
+  position: absolute;
+  inset: -3px;
+  border-radius: 15px;
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  animation: logoPulse 2.8s ease-in-out infinite;
+  z-index: 1;
+}
+@keyframes logoPulse {
+  0% { transform: scale(0.96); opacity: 0.3; }
+  50% { transform: scale(1.08); opacity: 0.8; box-shadow: 0 0 15px rgba(168, 85, 247, 0.4); }
+  100% { transform: scale(0.96); opacity: 0.3; }
+}
+.brand-glow-text {
+  background: linear-gradient(135deg, #c084fc, #f472b6);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 10px rgba(192, 132, 252, 0.4));
+}
+.brand-kicker {
+  font-size: 8.5px;
+  letter-spacing: 1.4px;
+  color: var(--purple, #a855f7);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+/* Theme Accents */
+.shell.theme-emerald {
+  --purple: #34d399;
+  --line: rgba(52, 211, 153, 0.15);
+}
+.shell.theme-emerald .brand-core,
+.shell.theme-emerald .main-play,
+.shell.theme-emerald .primary-button {
+  background: linear-gradient(145deg, #34d399, #059669);
+}
+.shell.theme-rose {
+  --purple: #f43f5e;
+  --line: rgba(244, 63, 94, 0.15);
+}
+.shell.theme-rose .brand-core,
+.shell.theme-rose .main-play,
+.shell.theme-rose .primary-button {
+  background: linear-gradient(145deg, #fb7185, #e11d48);
+}
+.shell.theme-cyan {
+  --purple: #38bdf8;
+  --line: rgba(56, 189, 248, 0.15);
+}
+.shell.theme-cyan .brand-core,
+.shell.theme-cyan .main-play,
+.shell.theme-cyan .primary-button {
+  background: linear-gradient(145deg, #38bdf8, #0284c7);
+}
+
+/* Card Glow when streaming */
+.now-panel.is-streaming {
+  border-color: rgba(168, 85, 247, 0.38) !important;
+  box-shadow: 0 0 30px rgba(147, 51, 234, 0.15), 0 12px 40px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Streamer privacy mode blur */
+.streamer-blur {
+  filter: blur(5px);
+  user-select: none;
+  transition: filter 0.2s;
+}
+.streamer-blur:hover {
+  filter: blur(0);
 }

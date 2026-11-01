@@ -12,6 +12,8 @@ import {
   ChevronDown,
   ChevronRight,
   Disc3,
+  Eye,
+  EyeOff,
   FileText,
   Flame,
   Globe,
@@ -105,6 +107,7 @@ export default function App() {
   const [page, setPage] = useState<Page>('overview');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState('Midnight');
+  const [streamerMode, setStreamerMode] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
@@ -420,13 +423,16 @@ export default function App() {
       {/* Sidebar Navigation */}
       <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
         <div className="brand" onClick={() => setPage('overview')}>
-          <div className="brand-mark">
-            <AudioLines size={20} />
+          <div className="brand-crest">
+            <div className="brand-ring ring-pulse" />
+            <div className="brand-core">
+              <AudioLines size={20} />
+            </div>
           </div>
           <div className="brand-copy">
-            <span className="brand-kicker">REM SOUND ENGINE</span>
+            <span className="brand-kicker">✦ REM SOUND STUDIO</span>
             <div className="brand-name">
-              RAI <span>MUSIC</span>
+              RAI <span className="brand-glow-text">MUSIC</span>
             </div>
           </div>
         </div>
@@ -506,6 +512,39 @@ export default function App() {
           </div>
 
           <div className="top-actions">
+            {/* Theme Selector */}
+            <select
+              className="user-server-select"
+              style={{ maxWidth: 110, height: 36, fontSize: 11 }}
+              value={theme}
+              onChange={e => {
+                setTheme(e.target.value);
+                notify(`${e.target.value} palette activated ✨`, 'info');
+              }}
+              title="Color Theme Palette"
+            >
+              <option value="Midnight">🔮 Midnight</option>
+              <option value="Cyan">💎 Cyan</option>
+              <option value="Emerald">🌿 Emerald</option>
+              <option value="Rose">🌸 Rose</option>
+              <option value="Aurora">✨ Aurora</option>
+              <option value="Mono">⚡ Mono</option>
+            </select>
+
+            {/* Streamer Privacy Mode */}
+            <button
+              className={`outline-button ${streamerMode ? 'active' : ''}`}
+              onClick={() => {
+                setStreamerMode(prev => !prev);
+                notify(!streamerMode ? 'Streamer Privacy Mode ON 🕶️' : 'Streamer Privacy Mode OFF', 'info');
+              }}
+              title="Toggle Streamer Privacy Mode (Masks IDs & usernames)"
+              style={{ padding: '6px 11px', height: 36, fontSize: 11, borderRadius: 10, display: 'inline-flex', alignItems: 'center' }}
+            >
+              {streamerMode ? <EyeOff size={14} style={{ color: '#c084fc', marginRight: 4 }} /> : <Eye size={14} style={{ marginRight: 4 }} />}
+              <span>{streamerMode ? 'Private' : 'Privacy'}</span>
+            </button>
+
             {/* Server Quick-Switcher */}
             <select
               className="user-server-select"
@@ -553,7 +592,7 @@ export default function App() {
               <div className="user-menu-wrapper">
                 <button className="user-chip-btn" onClick={() => setUserMenuOpen(prev => !prev)}>
                   <img src={discordAccount.avatarUrl || 'https://cdn.discordapp.com/embed/avatars/0.png'} alt="" className="user-chip-avatar" />
-                  <span>{discordAccount.globalName || discordAccount.username}</span>
+                  <span className={streamerMode ? "streamer-blur" : ""}>{streamerMode ? "Streamer_User" : (discordAccount.globalName || discordAccount.username)}</span>
                   <ChevronDown size={13} />
                 </button>
                 {userMenuOpen && (
@@ -677,7 +716,7 @@ export default function App() {
               {/* Real-Time Now Playing Player & Voice Channels Grid */}
               <div className="content-grid overview-grid">
                 {/* Real-Time Live Player */}
-                <section className="panel now-panel">
+                <section className={`panel now-panel ${isPlaying ? "is-streaming" : ""}`}>
                   <div className="section-top">
                     <div>
                       <div className="eyebrow">NOW STREAMING IN DISCORD</div>

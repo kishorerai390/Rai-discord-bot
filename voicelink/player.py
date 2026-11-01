@@ -1163,6 +1163,18 @@ class Player(VoiceProtocol):
             if self.channel.type == ChannelType.voice:
                 await self.channel.edit(status=status)
 
+            # Sync Discord Rich Presence Activity (Feature 24 & 21)
+            if self._bot and hasattr(self._bot, "change_presence"):
+                try:
+                    if status and self.current:
+                        act = discord.Activity(type=discord.ActivityType.listening, name=f"{self.current.title} 🎶")
+                        self._bot.loop.create_task(self._bot.change_presence(activity=act))
+                    else:
+                        act = discord.Activity(type=discord.ActivityType.listening, name="Rai Music ✦ /play")
+                        self._bot.loop.create_task(self._bot.change_presence(activity=act))
+                except Exception:
+                    pass
+
         except Exception as e:
             self._logger.error(
                 f"Failed to update voice status in channel '{self.channel.name}' "
