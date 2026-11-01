@@ -136,6 +136,16 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [discordAccount, setDiscordAccount] = useState<any | null>(null);
 
+  // Active Guild Object
+  const currentGuild = useMemo(() => {
+    return liveGuilds.find(g => String(g.id) === String(liveGuildId)) || liveGuilds[0] || { name: 'Active Discord Server', id: '1457382179981099090' };
+  }, [liveGuilds, liveGuildId]);
+
+  // Real-time track formatting
+  const currentTrack = liveSession?.current_track;
+  const isPaused = Boolean(liveSession?.is_paused) || liveSession?.state === 'PAUSED';
+  const isPlaying = (Boolean(liveSession?.is_playing) || liveSession?.state === 'PLAYING') && !isPaused;
+
   // Toggle & Fetch Lyrics
   const toggleLyrics = async () => {
     if (showLyrics) {
@@ -154,33 +164,6 @@ export default function App() {
       setLyricsLoading(false);
     }
   };
-
-  // Global Keyboard Shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-
-      if (e.code === 'Space') {
-        e.preventDefault();
-        runLiveControl(isPlaying ? 'PAUSE' : 'RESUME');
-      } else if (e.code === 'ArrowLeft') {
-        e.preventDefault();
-        runLiveControl('REWIND', { seconds: 10 });
-      } else if (e.code === 'ArrowRight') {
-        e.preventDefault();
-        runLiveControl('FORWARD', { seconds: 10 });
-      } else if (e.code === 'KeyM') {
-        e.preventDefault();
-        handleVolume(volume === 0 ? 85 : 0);
-      } else if (e.code === 'KeyN') {
-        e.preventDefault();
-        runLiveControl('SKIP');
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPlaying, volume]);
 
   // Toast notifier
   const notify = (message: string, type: 'info' | 'success' | 'warning' | 'music' | 'danger' = 'info') => {
@@ -357,16 +340,6 @@ export default function App() {
     });
   };
 
-  // Active Guild Object
-  const currentGuild = useMemo(() => {
-    return liveGuilds.find(g => String(g.id) === String(liveGuildId)) || liveGuilds[0] || { name: 'Active Discord Server', id: '1457382179981099090' };
-  }, [liveGuilds, liveGuildId]);
-
-  // Real-time track formatting
-  const currentTrack = liveSession?.current_track;
-  const isPaused = Boolean(liveSession?.is_paused) || liveSession?.state === 'PAUSED';
-  const isPlaying = (Boolean(liveSession?.is_playing) || liveSession?.state === 'PLAYING') && !isPaused;
-
   const volumeDebounceRef = useRef<number | null>(null);
   const userAdjustingVolumeRef = useRef<number>(0);
 
@@ -386,6 +359,33 @@ export default function App() {
       }, 90);
     }
   };
+
+  // Global Keyboard Shortcuts (Registered after runLiveControl, isPlaying, and handleVolume are initialized)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        runLiveControl(isPlaying ? 'PAUSE' : 'RESUME');
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        runLiveControl('REWIND', { seconds: 10 });
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        runLiveControl('FORWARD', { seconds: 10 });
+      } else if (e.code === 'KeyM') {
+        e.preventDefault();
+        handleVolume(volume === 0 ? 85 : 0);
+      } else if (e.code === 'KeyN') {
+        e.preventDefault();
+        runLiveControl('SKIP');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPlaying, volume]);
   const positionSec = Number(liveSession?.position_seconds || 0);
   const durationSec = Number(liveSession?.duration_seconds || currentTrack?.duration || 0);
   const formatTime = (sec: number) => {
