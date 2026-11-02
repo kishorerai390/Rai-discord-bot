@@ -46,16 +46,17 @@ class Listeners(commands.Cog):
     async def self_healing_watchdog(self) -> None:
         """Periodic background self-healing monitor for audio nodes and stalled queues."""
         await self.bot.wait_until_ready()
-        await asyncio.sleep(25)
+        await asyncio.sleep(10)
         while not self.bot.is_closed():
             try:
                 # 1. Self-healing stalled queue unfreezer
                 for guild in self.bot.guilds:
                     player: voicelink.Player = getattr(guild, "voice_client", None)
                     if player and hasattr(player, "queue") and hasattr(player, "do_next"):
-                        if not player.is_playing and getattr(player, "current", None) is None and not player.queue.is_empty and not getattr(player, "is_paused", False):
-                            func.logger.info(f"[Watchdog] Detected stalled queue in guild {guild.id}. Resuming playback automatically...")
+                        if not player.is_playing and getattr(player, "current", None) is None and not player.queue.is_empty:
+                            func.logger.info(f"[Watchdog] Detected stalled queue ({player.queue.count} tracks) in guild {guild.id}. Resuming playback automatically...")
                             player._track_is_stuck = False
+                            player._paused = False
                             await player.do_next()
 
                 # 2. Reconnection watchdog for disconnected nodes
@@ -66,7 +67,7 @@ class Listeners(commands.Cog):
             except Exception as e:
                 func.logger.debug(f"[Watchdog] Monitor check error: {e}")
 
-            await asyncio.sleep(60)
+            await asyncio.sleep(15)
         
     async def _connect_node(self, n: dict) -> None:
         ident = n.get("identifier", "LAVALINK")
@@ -245,7 +246,9 @@ class Listeners(commands.Cog):
 
     @commands.Cog.listener()
     async def on_voicelink_track_stuck(self, player: voicelink.Player, track, _):
-        await asyncio.sleep(10)
+        player._track_is_stuck = False
+        player._current = None
+        await asyncio.sleep(2)
         await player.do_next()
 
     @commands.Cog.listener()

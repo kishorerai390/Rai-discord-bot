@@ -23,6 +23,7 @@ SOFTWARE.
 
 import re
 import asyncio
+from typing import Optional, Union, List, Dict, Any
 import discord
 import voicelink
 
@@ -42,6 +43,10 @@ from voicelink.utils import format_ms, format_to_ms, truncate_string, dispatch_m
 
 async def nowplay(ctx: commands.Context, player: voicelink.Player):
     track = player.current
+    if not track:
+        if hasattr(player, "queue") and not player.queue.is_empty:
+            await player.do_next()
+            track = player.current
     if not track:
         return await send_localized_message(ctx, 'player.errors.noTrackPlaying', ephemeral=True)
 
@@ -517,7 +522,7 @@ class Basic(commands.Cog):
         if not player:
             return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
 
-        if not player.is_paused:
+        if not player.is_paused and (player.current is not None or player.queue.is_empty):
             return await send_localized_message(ctx, "player.controls.resume.error")
 
         if not player.is_privileged(ctx.author):
@@ -529,6 +534,8 @@ class Basic(commands.Cog):
                 return await send_localized_message(ctx, "player.controls.resume.vote", ctx.author, len(player.resume_votes), required)
 
         await player.set_pause(False, ctx.author)
+        if player.current is None and not player.queue.is_empty:
+            await player.do_next()
         await send_localized_message(ctx, "player.controls.resume.success", ctx.author)
 
     @commands.hybrid_command(name="skip", aliases=get_aliases("skip"))
@@ -1269,10 +1276,53 @@ class Basic(commands.Cog):
 
         await dispatch_message(ctx, f"📻 **Rem Radio**: Now tuning into **{info[0]}** in {player.channel.mention}! 🌸")
 
-    @commands.hybrid_command(name="sleep", aliases=["timer", "bedtime"])
-    @app_commands.describe(minutes="Minutes until Rem automatically stops playback (e.g. 15, 30, 60).")
+    @commands.hybrid_command(name="247", aliases=["stay", "mode247"])
+    @app_commands.describe(
+        mode="Enable or disable 24/7 mode.",
+        preset="Ambient radio station to stream when queue is empty."
+    )
+    @app_commands.choices(preset=[
+        app_commands.Choice(name="Lofi Girl Chill Beats ☕", value="lofi"),
+        app_commands.Choice(name="Tokyo Night Citypop 🌃", value="citypop"),
+        app_commands.Choice(name="Top Anime Openings & J-Rock 🌸", value="anime"),
+        app_commands.Choice(name="Synthwave & Retrowave 🏎️", value="synthwave"),
+        app_commands.Choice(name="Piano & Ghibli Peace 🎹", value="piano"),
+    ])
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
-    async def sleep(self, ctx: commands.Context, minutes: commands.Range[int, 1, 300] = 30) -> None:
+    async def mode_247(self, ctx: commands.Context, mode: Optional[bool] = None, preset: str = "lofi") -> None:
+        "Toggles 24/7 voice channel mode with ambient idle radio."
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
+
+        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        current = settings.get("24/7", False)
+        new_val = (not current) if mode is None else mode
+
+        updates = {"24/7": new_val, "is_247": new_val, "idle_radio_preset": preset}
+        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": updates})
+
+        player: voicelink.Player = ctx.guild.voice_client
+        if player:
+            player.settings.update(updates)
+            if new_val and not player.is_playing and player.queue.is_empty:
+                self.bot.loop.create_task(player._play_idle_radio())
+
+        status_text = "Enabled ✅" if new_val else "Disabled ❌"
+        msg = f"🌸 **24/7 Mode {status_text}**"
+        if new_val:
+            msg += f"\nRem will remain connected in voice 24/7. When the queue is empty, she will play **{preset.title()}** ambient radio."
+        else:
+            msg += "\nRem will disconnect after standard inactivity timeouts."
+
+        await dispatch_message(ctx, msg)
+
+    @commands.hybrid_command(name="sleep", aliases=["timer", "bedtime"])
+    @app_commands.describe(minutes="Minutes until Rem automatically stops playback (0 to cancel, or leave blank to check).")
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def sleep(self, ctx: commands.Context, minutes: Optional[int] = None) -> None:
         "Sets a sleep timer to stop playback and disconnect with a gentle fade-out."
         if ctx.interaction and not ctx.interaction.response.is_done():
             try:
@@ -1284,18 +1334,22 @@ class Basic(commands.Cog):
         if not player:
             return await dispatch_message(ctx, "⚠️ Rem is not currently playing in any voice channel!")
 
-        async def _sleep_worker(pl: voicelink.Player, duration: int):
-            await asyncio.sleep(max(1, (duration * 60) - 30))
-            for _ in range(3):
-                if not pl or not pl.is_connected:
-                    return
-                current_vol = getattr(pl, "volume", 100)
-                await pl.set_volume(max(10, current_vol - 25))
-                await asyncio.sleep(10)
-            if pl and pl.is_connected:
-                await pl.teardown()
+        if minutes is None:
+            remaining = getattr(player, "sleep_timer_remaining", None)
+            if remaining:
+                mins, secs = divmod(remaining, 60)
+                return await dispatch_message(ctx, f"⏰ **Active Sleep Timer:** Rem will stop in **{mins}m {secs}s**. Use `/sleep 0` to cancel.")
+            else:
+                return await dispatch_message(ctx, "⏰ No sleep timer active. Use `/sleep 30` to set a 30-minute bedtime timer.")
 
-        asyncio.create_task(_sleep_worker(player, minutes))
+        if minutes <= 0:
+            cancelled = player.cancel_sleep_timer()
+            if cancelled:
+                return await dispatch_message(ctx, "⏰ **Sleep Timer Cancelled.** Rem will keep playing normally! 🌸")
+            else:
+                return await dispatch_message(ctx, "⏰ No active sleep timer was found to cancel.")
+
+        player.set_sleep_timer(minutes)
         await dispatch_message(ctx, f"🌙 **Bedtime Sleep Timer Active**: Rem will gently fade out and stop in **{minutes} minutes**. Sweet dreams! 🌸")
 
     @commands.hybrid_command(name="vibe", aliases=["mood"])

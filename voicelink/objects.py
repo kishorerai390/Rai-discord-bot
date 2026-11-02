@@ -57,7 +57,9 @@ class Track:
         "is_stream",
         "is_seekable",
         "position",
-        "end_time"
+        "end_time",
+        "_is_idle_radio",
+        "_recovered"
     )
 
     def __init__(
@@ -91,6 +93,8 @@ class Track:
         self.position: int = info.get("position", 0)
 
         self.end_time: Optional[int] = None
+        self._is_idle_radio: bool = False
+        self._recovered: bool = False
 
     def __eq__(self, other) -> bool:
         """Checks equality between two tracks."""

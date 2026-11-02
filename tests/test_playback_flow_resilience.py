@@ -11,6 +11,7 @@ Tests for playback flow resilience:
 """
 
 import asyncio
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
@@ -80,6 +81,14 @@ def create_mock_player(bot=None):
     player._ph = PlayerPlaceholder(bot, player)
     player.context = MagicMock()
     player.context.send = AsyncMock()
+    player._last_update = time.time() * 1000
+    player._last_position = 0
+    player._ipc_client = None
+    player._ipc_connection = False
+    player._sleep_timer_end = None
+    player._sleep_timer_task = None
+    player.channel.members = []
+    player._cancel_inactive_cleanup_timer = MagicMock()
     player.do_next = AsyncMock()
 
     return player, node
@@ -365,3 +374,154 @@ async def test_watchdog_unfreezes_stalled_queue():
 
     assert player._track_is_stuck is False
     player.do_next.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_add_track_auto_triggers_do_next_when_idle():
+    """Verify add_track automatically schedules do_next() when player is idle with no active track."""
+    bot = MagicMock()
+    bot.loop.create_task = MagicMock()
+    player, _ = create_mock_player(bot=bot)
+    player._is_connected = True
+    player._current = None
+
+    dummy_track = voicelink.Track(track_id="t_idle_1", info={
+        "identifier": "idle1", "title": "Vinmeen", "author": "Nivas",
+        "length": 296000, "isStream": False, "uri": "https://example.com/vinmeen",
+        "artworkUrl": None, "sourceName": "spotify", "isSeekable": True, "position": 0
+    })
+
+    await player.add_track(dummy_track)
+
+    assert not player.queue.is_empty
+    bot.loop.create_task.assert_called()
+
+
+@pytest.mark.asyncio
+async def test_nowplay_auto_resumes_stalled_queue():
+    """Verify nowplay command auto-resumes do_next() if player.current is None and queue has tracks."""
+    from cogs.basic import nowplay
+
+    ctx = MagicMock()
+    ctx.guild.id = 12345
+    async def mock_send(*args, **kwargs):
+        pass
+    ctx.response = MagicMock()
+    ctx.response.send_message = mock_send
+    ctx.send = mock_send
+    player, _ = create_mock_player()
+    player._current = None
+    player.do_next = AsyncMock()
+
+    dummy_track = voicelink.Track(track_id="t_nowplay_1", info={
+        "identifier": "np1", "title": "Tamilselvi", "author": "Anirudh",
+        "length": 230000, "isStream": False, "uri": "https://example.com/tamilselvi",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    })
+    dummy_track.requester = MagicMock(display_name="User", display_avatar=MagicMock(url="https://avatar.url"))
+    player.queue.put(dummy_track)
+
+    async def mock_do_next():
+        player._current = dummy_track
+
+    player.do_next.side_effect = mock_do_next
+
+    with patch("cogs.basic.LangHandler.get_lang", new=AsyncMock(return_value=["Now Playing: {}", "Up Next", "Link"])), \
+         patch("voicelink.MongoDBHandler.get_settings", new=AsyncMock(return_value={})):
+        await nowplay(ctx, player)
+
+    player.do_next.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_watchdog_unfreezes_paused_stalled_queue():
+    """Verify watchdog auto-resumes queue even if _paused was True."""
+    from cogs.listeners import Listeners
+
+    bot = MagicMock()
+    bot.is_closed = MagicMock(side_effect=[False, True])
+    bot.wait_until_ready = AsyncMock()
+
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    player._is_connected = True
+    player._current = None
+    player._paused = True
+    player._track_is_stuck = True
+
+    dummy_track = voicelink.Track(track_id="t_paused_1", info={
+        "identifier": "p1", "title": "Nenjinile", "author": "Janaki",
+        "length": 302000, "isStream": False, "uri": "https://example.com/nenjinile",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    })
+    player.queue.put(dummy_track)
+
+    guild = MagicMock()
+    guild.id = 12345
+    guild.voice_client = player
+    bot.guilds = [guild]
+
+    with patch("asyncio.sleep", new=AsyncMock()):
+        await listeners.self_healing_watchdog()
+
+    assert player._paused is False
+    assert player._track_is_stuck is False
+    player.do_next.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_247_idle_radio_starts_when_queue_empty():
+    """Verify 24/7 mode triggers idle radio stream when queue is empty."""
+    player, _ = create_mock_player()
+    player.settings["24/7"] = True
+    assert player.is_247 is True
+
+    player._play_idle_radio = AsyncMock(return_value=True)
+    player.queue.clear()
+    assert player.queue.is_empty
+
+    with patch.object(player, "get_recommendations", new=AsyncMock(return_value=False)):
+        await voicelink.Player.do_next(player)
+
+    player._play_idle_radio.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_user_track_supersedes_idle_radio():
+    """Verify enqueuing a track while idle radio is active smoothly supersedes it."""
+    bot = MagicMock()
+    bot.loop.create_task = MagicMock()
+    player, _ = create_mock_player(bot=bot)
+    player.settings["24/7"] = True
+
+    idle_track = voicelink.Track(track_id="idle_lofi", info={
+        "identifier": "lofi1", "title": "Lo-Fi Beats", "author": "Radio",
+        "length": 0, "isStream": True, "uri": "https://youtube.com/lofi",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": False, "position": 0
+    })
+    idle_track._is_idle_radio = True
+    player._current = idle_track
+
+    user_track = voicelink.Track(track_id="user_t1", info={
+        "identifier": "u1", "title": "Oxygen", "author": "Hiphop Tamizha",
+        "length": 274000, "isStream": False, "uri": "https://example.com/oxygen",
+        "artworkUrl": None, "sourceName": "spotify", "isSeekable": True, "position": 0
+    })
+
+    await player.add_track(user_track)
+    bot.loop.create_task.assert_called()
+
+
+@pytest.mark.asyncio
+async def test_player_sleep_timer_lifecycle():
+    """Verify sleep timer can be set, remaining seconds checked, and cancelled."""
+    player, _ = create_mock_player()
+    assert player.sleep_timer_remaining is None
+
+    end_ts = player.set_sleep_timer(10)
+    assert end_ts > time.time()
+    assert 590 <= player.sleep_timer_remaining <= 600
+
+    player.cancel_sleep_timer()
+    assert player.sleep_timer_remaining is None
+

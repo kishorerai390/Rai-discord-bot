@@ -310,7 +310,7 @@ class Player(VoiceProtocol):
     @property
     def is_ipc_connected(self) -> bool:
         """Indicates whether the Inter-Process Communication (IPC) connection is active."""
-        return self._ipc_client._is_connected and self._ipc_connection
+        return bool(self._ipc_client and getattr(self._ipc_client, "_is_connected", False) and self._ipc_connection)
         
     def get_msg(self, *keys) -> Union[list[str], str]:
         """Retrieves a localized message or list of messages based on the given keys
@@ -528,77 +528,91 @@ class Player(VoiceProtocol):
 
     async def do_next(self):
         """Processes the next track in the queue."""
-        if self._current or self.is_playing or not self.channel:
+        if getattr(self, "_processing_next", False) or self._current or self.is_playing or not self.channel:
             return
         
-        if self._paused:
-            self._paused = False
-
-        if self._track_is_stuck:
-            await asyncio.sleep(10)
-            self._track_is_stuck = False
-
-        if not self.guild.me.voice:
-            await self.connect(timeout=0.0, reconnect=True)
-        
-        self.pause_votes.clear()
-        self.resume_votes.clear()
-        self.skip_votes.clear()
-        self.previous_votes.clear()
-        self.shuffle_votes.clear()
-        self.stop_votes.clear()
-
-        track = self.queue.get()
-
-        if not track:
-            if self.autoplay and await self.get_recommendations():
-                return await self.do_next()
-            if self.queue.is_empty:
-                self._schedule_inactive_cleanup_timer()
-        else:
-            try:
-                # Volume Safety: if volume was muted or set to 0, auto-restore to 80% so playback is audible
-                if self.volume <= 0:
-                    await self.set_volume(80)
-                await self.play(track, start=track.position)
-            except Exception as e:
-                self._logger.error(f"Something went wrong while playing music in {self.guild.name}({self.guild.id})", exc_info=e)
-                if getattr(self, "context", None):
-                    try:
-                        await self.context.send(f"❌ **Playback Failed:** Failed to start `{getattr(track, 'title', 'Track')}`: {e}", delete_after=10)
-                    except Exception:
-                        pass
-                await asyncio.sleep(2)
-                return await self.do_next()
-
-            if not getattr(getattr(track, "requester", None), "bot", False):
-                self._bot.loop.create_task(MongoDBHandler.update_user(track.requester.id, {
-                    "$push": {"history": {"$each": [track.track_id], "$slice": -25}}
-                }))
-
-        await self.invoke_controller()
-        await self.update_voice_status()
-
-        # Realtime Gateway telemetry broadcast to connected Web Dashboard & Frontends
+        self._processing_next = True
         try:
-            from web.realtime import RealtimeGateway
-            rt = RealtimeGateway.get_instance()
-            if rt:
-                self._bot.loop.create_task(rt.broadcast("MUSIC_UPDATED", {
-                    "guild_id": str(self.guild.id),
-                    "track": getattr(track, "title", None) if track else None,
-                    "action": "TRACK_START" if track else "IDLE",
-                }))
-        except Exception:
-            pass
+            track = None
+            while True:
+                if self._current or self.is_playing or not self.channel:
+                    return
+                
+                if self._paused:
+                    self._paused = False
 
-        if self.is_ipc_connected:
-            await self.send_ws({
-                "op": "trackUpdate", 
-                "currentQueuePosition": self.queue._position if track else self.queue._position + 1,
-                "trackId": track.track_id if track else None,
-                "isPaused": self._paused
-            })
+                if self._track_is_stuck:
+                    await asyncio.sleep(2)
+                    self._track_is_stuck = False
+
+                if not self.guild.me.voice:
+                    await self.connect(timeout=0.0, reconnect=True)
+                
+                self.pause_votes.clear()
+                self.resume_votes.clear()
+                self.skip_votes.clear()
+                self.previous_votes.clear()
+                self.shuffle_votes.clear()
+                self.stop_votes.clear()
+
+                track = self.queue.get()
+
+                if not track:
+                    if self.autoplay and await self.get_recommendations():
+                        continue
+                    if self.queue.is_empty:
+                        if self.is_247:
+                            await self._play_idle_radio()
+                        else:
+                            self._schedule_inactive_cleanup_timer()
+                    return
+                else:
+                    try:
+                        # Volume Safety: if volume was muted or set to 0, auto-restore to 80% so playback is audible
+                        if self.volume <= 0:
+                            await self.set_volume(80)
+                        await self.play(track, start=track.position)
+                    except Exception as e:
+                        self._logger.error(f"Something went wrong while playing music in {self.guild.name}({self.guild.id})", exc_info=e)
+                        if getattr(self, "context", None):
+                            try:
+                                await self.context.send(f"❌ **Playback Failed:** Failed to start `{getattr(track, 'title', 'Track')}`: {e}", delete_after=10)
+                            except Exception:
+                                pass
+                        await asyncio.sleep(2)
+                        continue
+
+                    if not getattr(getattr(track, "requester", None), "bot", False):
+                        self._bot.loop.create_task(MongoDBHandler.update_user(track.requester.id, {
+                            "$push": {"history": {"$each": [track.track_id], "$slice": -25}}
+                        }))
+                    break
+
+            await self.invoke_controller()
+            await self.update_voice_status()
+
+            # Realtime Gateway telemetry broadcast to connected Web Dashboard & Frontends
+            try:
+                from web.realtime import RealtimeGateway
+                rt = RealtimeGateway.get_instance()
+                if rt:
+                    self._bot.loop.create_task(rt.broadcast("MUSIC_UPDATED", {
+                        "guild_id": str(self.guild.id),
+                        "track": getattr(track, "title", None) if track else None,
+                        "action": "TRACK_START" if track else "IDLE",
+                    }))
+            except Exception:
+                pass
+
+            if self.is_ipc_connected:
+                await self.send_ws({
+                    "op": "trackUpdate", 
+                    "currentQueuePosition": self.queue._position if track else self.queue._position + 1,
+                    "trackId": track.track_id if track else None,
+                    "isPaused": self._paused
+                })
+        finally:
+            self._processing_next = False
 
     async def invoke_controller(self, current_track=None, *, repost: bool = False):
         """Sends or updates the music controller message in the designated channel."""
@@ -1102,6 +1116,14 @@ class Player(VoiceProtocol):
             tracks.append(raw_tracks)
 
         if tracks:
+            # If idle radio was playing in the background, smoothly transition to user's requested song
+            if self._current and getattr(self._current, "_is_idle_radio", False):
+                self._logger.info(f"User track enqueued while idle radio was playing in {self.guild.id}; superseding idle radio.")
+                self.bot.loop.create_task(self._transition_from_idle_radio())
+            elif not self.is_playing and self._current is None:
+                self._logger.info(f"Player in {self.guild.name}({self.guild.id}) was idle; auto-triggering do_next() for newly added tracks.")
+                self.bot.loop.create_task(self.do_next())
+
             if self.channel.members and any(not member.bot for member in self.channel.members):
                 self._cancel_inactive_cleanup_timer()
             if self.is_ipc_connected:
@@ -1449,3 +1471,98 @@ class Player(VoiceProtocol):
                     f"Inactive cleanup timer failed for guild {guild_id}",
                     exc_info=e
                 )
+
+    @property
+    def is_247(self) -> bool:
+        """Returns True if 24/7 mode is enabled in player settings."""
+        return bool(self.settings.get("24/7", False) or self.settings.get("is_247", False))
+
+    async def _play_idle_radio(self) -> bool:
+        """Plays continuous ambient 24/7 Lo-Fi / Anime radio stream when queue is idle."""
+        preset = self.settings.get("idle_radio_preset", "lofi")
+        radio_queries = {
+            "lofi": "https://www.youtube.com/watch?v=jfKfPfyJRdk",
+            "citypop": "japanese city pop 80s radio live stream",
+            "anime": "anime openings radio live 24/7",
+            "synthwave": "synthwave radio live 24/7",
+            "piano": "ghibli piano relaxing music live 24/7"
+        }
+        target_query = radio_queries.get(str(preset).lower(), radio_queries["lofi"])
+        try:
+            self._logger.info(f"[24/7 Idle Radio] Queue is empty; starting '{preset}' ambient radio in guild {self.guild.id}")
+            requester = getattr(self.bot, "user", None)
+            tracks = await self.get_tracks(target_query, requester=requester)
+            if not tracks:
+                tracks = await self.get_tracks("lofi hip hop radio live", requester=requester)
+            if tracks:
+                radio_track = tracks[0] if isinstance(tracks, list) else tracks
+                radio_track._is_idle_radio = True
+                await self.play(radio_track)
+                return True
+        except Exception as e:
+            self._logger.warning(f"[24/7 Idle Radio] Failed to start idle radio in guild {self.guild.id}: {e}")
+            self._schedule_inactive_cleanup_timer()
+        return False
+
+    async def _transition_from_idle_radio(self) -> None:
+        """Stops the ambient idle radio to seamlessly start user's requested song."""
+        try:
+            self._current = None
+            await self.stop()
+            await self.do_next()
+        except Exception as e:
+            self._logger.warning(f"Transition from idle radio error in guild {self.guild.id}: {e}")
+
+    def set_sleep_timer(self, minutes: int) -> float:
+        """Sets a bedtime sleep timer with smooth volume fadeout over the last 30-60 seconds."""
+        self.cancel_sleep_timer()
+        if minutes <= 0:
+            return 0.0
+
+        total_seconds = minutes * 60
+        self._sleep_timer_end = time.time() + total_seconds
+
+        async def _worker():
+            try:
+                fade_start = max(1, total_seconds - 30)
+                await asyncio.sleep(fade_start)
+                if not self.is_connected:
+                    return
+
+                initial_vol = getattr(self, "volume", 100) or 100
+                for step in range(3):
+                    if not self.is_connected:
+                        return
+                    new_vol = max(10, initial_vol - ((step + 1) * int(initial_vol / 3)))
+                    await self.set_volume(new_vol)
+                    await asyncio.sleep(10)
+
+                if self.is_connected:
+                    await self.teardown()
+            except asyncio.CancelledError:
+                pass
+            finally:
+                self._sleep_timer_task = None
+                self._sleep_timer_end = 0.0
+
+        self._sleep_timer_task = self.bot.loop.create_task(_worker())
+        return self._sleep_timer_end
+
+    def cancel_sleep_timer(self) -> bool:
+        """Cancels an active sleep timer."""
+        task = getattr(self, "_sleep_timer_task", None)
+        cancelled = False
+        if task and not task.done():
+            task.cancel()
+            cancelled = True
+        self._sleep_timer_task = None
+        self._sleep_timer_end = 0.0
+        return cancelled
+
+    @property
+    def sleep_timer_remaining(self) -> Optional[int]:
+        """Returns remaining seconds on sleep timer, or None if inactive."""
+        end = getattr(self, "_sleep_timer_end", 0.0)
+        if end and end > time.time():
+            return int(end - time.time())
+        return None

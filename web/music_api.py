@@ -1566,6 +1566,9 @@ class MusicApiRouter:
 
                     elif action == "RESUME" or (action == "PLAY" and not (payload.get("query") or payload.get("url"))):
                         await vl_player.set_pause(False)
+                        if getattr(vl_player, "current", None) is None and hasattr(vl_player, "queue") and not vl_player.queue.is_empty:
+                            if hasattr(vl_player, "do_next"):
+                                await vl_player.do_next()
                         await self.db.mark_web_action_completed(action_id, {"status": "resumed", "message": "Playback resumed"})
                         self._broadcast_music_update(str(guild_id_val), action, extra={"is_paused": False, "is_playing": True, "state": "PLAYING"})
                         if hasattr(vl_player, "invoke_controller"):
@@ -2795,6 +2798,61 @@ class MusicApiRouter:
         channels_data.sort(key=lambda c: (not c["is_current"], -c["listeners"], c["name"]))
         return json_success({"channels": channels_data, "current_channel_id": str(bot_voice_channel_id) if bot_voice_channel_id else None})
 
+    async def get_sleep_timer(self, request: web.Request) -> web.Response:
+        """Get remaining seconds on the guild sleep timer."""
+        guild_id_raw = str(request.query.get("guild_id", "")).strip()
+        if not guild_id_raw.isdigit():
+            return json_error("INVALID_GUILD_ID", "guild_id must be numeric", 400)
+        guild_id = int(guild_id_raw)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
+
+        remaining = None
+        if self.bot:
+            guild = self.bot.get_guild(guild_id)
+            if guild and guild.voice_client and hasattr(guild.voice_client, "sleep_timer_remaining"):
+                remaining = guild.voice_client.sleep_timer_remaining
+
+        return json_success({
+            "active": remaining is not None and remaining > 0,
+            "remaining_seconds": remaining
+        })
+
+    async def toggle_247_mode(self, request: web.Request) -> web.Response:
+        """Toggle 24/7 mode and configure idle radio preset for the guild."""
+        try:
+            body = await request.json()
+        except Exception:
+            return json_error("INVALID_JSON", "Request body must be valid JSON", 400)
+
+        guild_id_raw = str(body.get("guild_id", "")).strip()
+        if not guild_id_raw.isdigit():
+            return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
+
+        guild_id = int(guild_id_raw)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
+
+        enabled = bool(body.get("enabled", True))
+        preset = body.get("preset", "lofi")
+
+        from voicelink.mongodb import MongoDBHandler
+        await MongoDBHandler.update_settings(guild_id, {"$set": {"24/7": enabled, "is_247": enabled, "idle_radio_preset": preset}})
+
+        if self.bot:
+            guild = self.bot.get_guild(guild_id)
+            if guild and guild.voice_client:
+                guild.voice_client.settings["24/7"] = enabled
+                guild.voice_client.settings["idle_radio_preset"] = preset
+                if enabled and not guild.voice_client.is_playing and guild.voice_client.queue.is_empty:
+                    self.bot.loop.create_task(guild.voice_client._play_idle_radio())
+
+        return json_success({
+            "is_247_enabled": enabled,
+            "idle_radio_preset": preset,
+            "message": f"24/7 mode {'enabled' if enabled else 'disabled'} successfully! 🌸"
+        })
+
     async def set_sleep_timer(self, request: web.Request) -> web.Response:
         """Set, update, or cancel playback sleep timer from the web dashboard."""
         try:
@@ -2811,6 +2869,23 @@ class MusicApiRouter:
         await self._verify_guild_access(user, guild_id)
 
         minutes = int(body.get("minutes", 0))
+
+        # Check native voicelink.Player first
+        if self.bot:
+            guild = self.bot.get_guild(guild_id)
+            if guild and guild.voice_client and hasattr(guild.voice_client, "set_sleep_timer"):
+                player = guild.voice_client
+                if minutes <= 0:
+                    player.cancel_sleep_timer()
+                    return json_success({"status": "CANCELLED", "message": "Sleep timer cancelled ⏰", "remaining_seconds": None})
+                else:
+                    player.set_sleep_timer(minutes)
+                    return json_success({
+                        "status": "ACTIVE",
+                        "minutes": minutes,
+                        "remaining_seconds": minutes * 60,
+                        "message": f"Sleep timer set for {minutes} minutes 🌙"
+                    })
 
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
