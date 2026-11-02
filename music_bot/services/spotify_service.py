@@ -588,7 +588,13 @@ class SpotifyService:
             except Exception as e:
                 logger.error(f"[SpotifyService] Official API failed for {item_type.value}/{item_id}: {e}")
 
-        # Strategy 2: Graceful oEmbed fallback for single tracks
+        # Strategy 2: Graceful scraping / embed fallback for collections without API keys
+        if item_type in (SpotifyItemType.ALBUM, SpotifyItemType.PLAYLIST):
+            embed_res = await cls.resolve_collection_via_embed(item_type, item_id)
+            if embed_res:
+                return embed_res
+
+        # Strategy 3: Graceful oEmbed fallback for single tracks
         if item_type == SpotifyItemType.TRACK or "open.spotify.com" in query_or_url:
             canonical = cls.get_canonical_url(item_type, item_id)
             fallback = await cls.resolve_via_oembed(canonical)

@@ -74,15 +74,15 @@ async def nowplay(ctx: commands.Context, player: voicelink.Player):
     return await dispatch_message(ctx, embed, view=LinkView(texts[2].format(track.source.title()), track.emoji, track.uri))
 
 async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
-    """Announce queued tracks now; for immediate playback, confirm start so interaction acknowledges cleanly."""
+    """Announce queued tracks or starting status; actual Playing state is confirmed on Lavalink TrackStartEvent."""
     if not queued:
         return await dispatch_message(
             ctx,
-            f"🎶 **Playing:** [{track.title}]({track.uri}) — **{track.author}** (`{track.formatted_length}`)"
+            f"⏳ **Starting:** [{track.title}]({track.uri}) — **{track.author}** (`{track.formatted_length}`)"
         )
     return await dispatch_message(
         ctx,
-        f"🎵 **Up Next:** [{track.title}]({track.uri}) — **{track.author}** "
+        f"⏳ **Queued:** [{track.title}]({track.uri}) — **{track.author}** "
         f"(`{track.formatted_length}`)"
     )
 
@@ -245,7 +245,15 @@ class Basic(commands.Cog):
         if not player.is_user_join(ctx.author):
             return await send_localized_message(ctx, "voice.connection.notInChannel", ctx.author.mention, player.channel.mention, ephemeral=True)
 
-        tracks = await player.get_tracks(query, requester=ctx.author)
+        try:
+            tracks = await player.get_tracks(query, requester=ctx.author)
+        except voicelink.TrackLoadError as tle:
+            logger.warning(f"[PlayCommand] Track load error for '{query}': {tle}")
+            return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
+        except Exception as e:
+            logger.error(f"[PlayCommand] Failed to resolve query '{query}': {e}", exc_info=True)
+            return await dispatch_message(ctx, f"❌ **Error:** Failed to load track: {e}")
+
         if not tracks:
             return await send_localized_message(ctx, "player.errors.noTrackFound")
 
@@ -395,7 +403,15 @@ class Basic(commands.Cog):
         if not player.is_user_join(ctx.author):
             return await send_localized_message(ctx, "voice.connection.notInChannel", ctx.author.mention, player.channel.mention, ephemeral=True)
 
-        tracks = await player.get_tracks(query, requester=ctx.author)
+        try:
+            tracks = await player.get_tracks(query, requester=ctx.author)
+        except voicelink.TrackLoadError as tle:
+            logger.warning(f"[PlayCommand] Track load error for '{query}': {tle}")
+            return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
+        except Exception as e:
+            logger.error(f"[PlayCommand] Failed to resolve query '{query}': {e}", exc_info=True)
+            return await dispatch_message(ctx, f"❌ **Error:** Failed to load track: {e}")
+
         if not tracks:
             return await send_localized_message(ctx, "player.errors.noTrackFound")
         
@@ -428,8 +444,15 @@ class Basic(commands.Cog):
         if not player.is_privileged(ctx.author):
             return await send_localized_message(ctx, "permissions.missingFunction", ephemeral=True)
         
-            
-        tracks = await player.get_tracks(query, requester=ctx.author)
+        try:
+            tracks = await player.get_tracks(query, requester=ctx.author)
+        except voicelink.TrackLoadError as tle:
+            logger.warning(f"[PlayTopCommand] Track load error for '{query}': {tle}")
+            return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
+        except Exception as e:
+            logger.error(f"[PlayTopCommand] Failed to resolve query '{query}': {e}", exc_info=True)
+            return await dispatch_message(ctx, f"❌ **Error:** Failed to load track: {e}")
+
         if not tracks:
             return await send_localized_message(ctx, "player.errors.noTrackFound")
         

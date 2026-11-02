@@ -30,7 +30,7 @@ import aiohttp
 import logging
 import time
 
-from discord import Client, Member
+from discord import Client, Member, User
 from discord.ext.commands import Bot
 from typing import Dict, Optional, Union, List, Any, TYPE_CHECKING
 from urllib.parse import quote
@@ -372,7 +372,7 @@ class Node:
         self,
         query: str,
         *,
-        requester: Member,
+        requester: Optional[Union[Member, User]] = None,
         search_type: SearchType = None
     ) -> Union[List[Track], Playlist]:
         """
@@ -381,9 +381,15 @@ class Node:
         You can also pass in a discord.py Context object to get a
         Context object on any track you search.
         """
+        if requester is None:
+            requester = getattr(getattr(self, "bot", None), "user", None)
+
         if not search_type:
             search_type = Config().search_platform
-            
+
+        from music_bot.services.spotify_service import SPOTIFY_URL_REGEX
+        is_spotify = bool(SPOTIFY_URL_REGEX.search(query)) if query else False
+
         if not URL_REGEX.match(query) and ':' not in query:
             query = f"{search_type}:{query}"
 
@@ -392,9 +398,13 @@ class Node:
         load_type = response.get("loadType")
 
         if not load_type:
+            if is_spotify:
+                return await self._resolve_spotify_tracks(query, requester=requester)
             raise TrackLoadError("There was an error while trying to load this track.")
         
         elif load_type == "empty":
+            if is_spotify:
+                return await self._resolve_spotify_tracks(query, requester=requester)
             # Multi-provider fallback: If primary provider returned empty results,
             # try alternative providers (YouTube Music ytmsearch, SoundCloud scsearch, Spotify spsearch)
             if not URL_REGEX.match(query):
@@ -418,6 +428,9 @@ class Node:
             return None
 
         elif load_type == "error":
+            if is_spotify:
+                return await self._resolve_spotify_tracks(query, requester=requester)
+
             # Multi-provider fallback: If YouTube/primary provider encounters a fault or rate-limit,
             # try alternative providers (SoundCloud scsearch, YouTube Music ytmsearch, Spotify spsearch)
             if not URL_REGEX.match(query):
@@ -452,6 +465,98 @@ class Node:
         elif load_type == "track":
             return [Track(track_id=data["encoded"], info=data["info"], requester=requester)]
     
+    async def _resolve_spotify_tracks(
+        self,
+        query: str,
+        *,
+        requester: Optional[Union[Member, User]] = None
+    ) -> Union[List[Track], Playlist]:
+        """Resolves Spotify track, album, or playlist metadata to playable Lavalink audio streams."""
+        from music_bot.services.spotify_service import SpotifyService, SpotifyTrack, SpotifyCollection
+        meta = await SpotifyService.resolve_url(query)
+        if not meta:
+            raise TrackLoadError("Could not resolve Spotify URL. The track, album, or playlist may be invalid, deleted, or private.")
+
+        if isinstance(meta, SpotifyTrack):
+            for prefix in ("ytsearch:", "scsearch:"):
+                try:
+                    q = f"{prefix}{meta.search_query}"
+                    response = await self.send(RequestMethod.GET, f"loadtracks?identifier={quote(q)}")
+                    ltype = response.get("loadType")
+                    ldata = response.get("data")
+                    cand = None
+                    if ltype == "search" and ldata:
+                        cand = Track(track_id=ldata[0]["encoded"], info=ldata[0]["info"], requester=requester)
+                    elif ltype == "track" and ldata:
+                        cand = Track(track_id=ldata["encoded"], info=ldata["info"], requester=requester)
+                    
+                    if cand:
+                        cand.title = meta.title
+                        cand.author = meta.artist
+                        cand.uri = meta.url or cand.uri
+                        if meta.thumbnail_url:
+                            cand.thumbnail = meta.thumbnail_url
+                        if requester:
+                            cand.requester = requester
+                        return [cand]
+                except Exception as e:
+                    self._logger.debug(f"[SpotifyNodeResolver] {prefix} failed for '{meta.title}': {e}")
+                    continue
+
+            raise TrackLoadError(f"Could not find a playable audio stream for Spotify track '{meta.title}' by '{meta.artist}'.")
+
+        elif isinstance(meta, SpotifyCollection):
+            sem = asyncio.Semaphore(5)
+
+            async def _resolve_one(sp_t: SpotifyTrack) -> Optional[Track]:
+                async with sem:
+                    for prefix in ("ytsearch:", "scsearch:"):
+                        try:
+                            q = f"{prefix}{sp_t.search_query}"
+                            response = await self.send(RequestMethod.GET, f"loadtracks?identifier={quote(q)}")
+                            ltype = response.get("loadType")
+                            ldata = response.get("data")
+                            cand = None
+                            if ltype == "search" and ldata:
+                                cand = Track(track_id=ldata[0]["encoded"], info=ldata[0]["info"], requester=requester)
+                            elif ltype == "track" and ldata:
+                                cand = Track(track_id=ldata["encoded"], info=ldata["info"], requester=requester)
+                            
+                            if cand:
+                                cand.title = sp_t.title
+                                cand.author = sp_t.artist
+                                cand.uri = sp_t.url or cand.uri
+                                if sp_t.thumbnail_url:
+                                    cand.thumbnail = sp_t.thumbnail_url
+                                if requester:
+                                    cand.requester = requester
+                                return cand
+                        except Exception as err:
+                            self._logger.debug(f"[SpotifyCollection] Error resolving '{sp_t.title}': {err}")
+                            continue
+
+                    self._logger.warning(
+                        f"[SpotifyCollection] Skipping unresolvable playlist track '{sp_t.title}' by '{sp_t.artist}' (ID: {sp_t.id}): no playable audio stream found."
+                    )
+                    return None
+
+            tasks = [_resolve_one(t) for t in meta.tracks]
+            results = await asyncio.gather(*tasks)
+            resolved_tracks = [t for t in results if t is not None]
+
+            if not resolved_tracks:
+                raise TrackLoadError(f"Could not resolve any playable audio tracks for Spotify collection '{meta.title}'.")
+
+            return Playlist.from_tracks(
+                name=meta.title,
+                tracks=resolved_tracks,
+                uri=meta.url,
+                thumbnail=meta.thumbnail_url,
+                playlist_info={"name": meta.title, "selectedTrack": -1}
+            )
+
+        raise TrackLoadError(f"Unsupported Spotify item type for query: {query}")
+
     async def update_refresh_yt_access_token(self, token: YTToken) -> dict:
         if not self._available:
             raise NodeNotAvailable(f"The node '{self._identifier}' is unavailable.")

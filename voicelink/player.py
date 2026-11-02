@@ -35,6 +35,7 @@ from discord import (
     VoiceChannel,
     VoiceProtocol,
     Member,
+    User,
     Message,
     PartialMessage,
     Interaction,
@@ -520,10 +521,15 @@ class Player(VoiceProtocol):
                 await self.play(track, start=track.position)
             except Exception as e:
                 self._logger.error(f"Something went wrong while playing music in {self.guild.name}({self.guild.id})", exc_info=e)
-                await asyncio.sleep(5)
+                if getattr(self, "context", None):
+                    try:
+                        await self.context.send(f"❌ **Playback Failed:** Failed to start `{getattr(track, 'title', 'Track')}`: {e}", delete_after=10)
+                    except Exception:
+                        pass
+                await asyncio.sleep(2)
                 return await self.do_next()
 
-            if not track.requester.bot:
+            if not getattr(getattr(track, "requester", None), "bot", False):
                 self._bot.loop.create_task(MongoDBHandler.update_user(track.requester.id, {
                     "$push": {"history": {"$each": [track.track_id], "$slice": -25}}
                 }))
@@ -719,15 +725,20 @@ class Player(VoiceProtocol):
         self,
         query: str,
         *,
-        requester: Member,
+        requester: Optional[Union[Member, User]] = None,
         search_type: SearchType = None
     ) -> Union[List[Track], Playlist]:
-        """Fetches tracks from Lavalink with automatic multi-node failover."""
+        """Fetches tracks from Lavalink with automatic multi-node failover and Spotify metadata resolution."""
+        if requester is None:
+            requester = getattr(getattr(self, "guild", None), "me", getattr(getattr(self, "_bot", None), "user", None))
+
         if not search_type:
             search_type = Config().search_platform
 
         from .pool import NodePool
         from .exceptions import NodeException, NodeNotAvailable, TrackLoadError, NoNodesAvailable
+        from music_bot.services.spotify_service import SPOTIFY_URL_REGEX
+        is_spotify = bool(SPOTIFY_URL_REGEX.search(query)) if query else False
 
         candidates = []
         if getattr(self, "_node", None) and getattr(self._node, "is_connected", False):
@@ -763,9 +774,108 @@ class Player(VoiceProtocol):
                 self._logger.warning(f"Node [{node._identifier}] unexpected error: {e}. Trying fallback node...")
                 continue
 
+        if is_spotify:
+            try:
+                self._logger.info(f"[SpotifyFallback] Attempting player metadata resolution for '{query}'...")
+                return await self._resolve_spotify_fallback(query, requester=requester, candidates=candidates)
+            except Exception as sp_err:
+                self._logger.warning(f"[SpotifyFallback] Player resolution failed: {sp_err}")
+                last_err = sp_err
+
         if last_err:
             raise last_err
         return None
+
+    async def _resolve_spotify_fallback(
+        self,
+        query: str,
+        *,
+        requester: Optional[Union[Member, User]] = None,
+        candidates: Optional[list] = None
+    ) -> Union[List[Track], Playlist]:
+        """Resolves Spotify metadata to playable audio streams with order preservation and error resilience."""
+        from music_bot.services.spotify_service import SpotifyService, SpotifyTrack, SpotifyCollection
+        from .exceptions import TrackLoadError
+        from .objects import Playlist
+
+        meta = await SpotifyService.resolve_url(query)
+        if not meta:
+            raise TrackLoadError("Could not resolve Spotify URL. The track, album, or playlist may be invalid, deleted, or private.")
+
+        if not candidates:
+            from .pool import NodePool
+            candidates = [self._node] if (getattr(self, "_node", None) and getattr(self._node, "is_connected", False)) else [n for n in NodePool._nodes.values() if getattr(n, "is_connected", False)]
+            if not candidates:
+                candidates = [n for n in NodePool._nodes.values() if getattr(n, "_available", False)]
+
+        async def _search_candidates(raw_query: str) -> Optional[List[Track]]:
+            for n in candidates:
+                try:
+                    res = await n.get_tracks(raw_query, requester=requester)
+                    if res:
+                        return res if isinstance(res, list) else (res.tracks if hasattr(res, "tracks") else [res])
+                except Exception:
+                    continue
+            return None
+
+        if isinstance(meta, SpotifyTrack):
+            found_tracks = None
+            for prefix in ("ytsearch:", "scsearch:"):
+                found_tracks = await _search_candidates(f"{prefix}{meta.search_query}")
+                if found_tracks:
+                    break
+
+            if not found_tracks:
+                raise TrackLoadError(f"Could not find a playable audio stream for Spotify track '{meta.title}' by '{meta.artist}'.")
+
+            best_track = found_tracks[0]
+            best_track.title = meta.title
+            best_track.author = meta.artist
+            best_track.uri = meta.url or best_track.uri
+            if meta.thumbnail_url:
+                best_track.thumbnail = meta.thumbnail_url
+            if requester:
+                best_track.requester = requester
+            return [best_track]
+
+        elif isinstance(meta, SpotifyCollection):
+            sem = asyncio.Semaphore(5)
+
+            async def _resolve_single_track(sp_t: SpotifyTrack) -> Optional[Track]:
+                async with sem:
+                    for prefix in ("ytsearch:", "scsearch:"):
+                        cands = await _search_candidates(f"{prefix}{sp_t.search_query}")
+                        if cands:
+                            trk = cands[0]
+                            trk.title = sp_t.title
+                            trk.author = sp_t.artist
+                            trk.uri = sp_t.url or trk.uri
+                            if sp_t.thumbnail_url:
+                                trk.thumbnail = sp_t.thumbnail_url
+                            if requester:
+                                trk.requester = requester
+                            return trk
+                    self._logger.warning(
+                        f"[SpotifyCollection] Skipping unresolvable playlist track '{sp_t.title}' by '{sp_t.artist}' (ID: {sp_t.id}): no playable audio stream found."
+                    )
+                    return None
+
+            tasks = [_resolve_single_track(t) for t in meta.tracks]
+            results = await asyncio.gather(*tasks)
+            resolved_tracks = [t for t in results if t is not None]
+
+            if not resolved_tracks:
+                raise TrackLoadError(f"Could not resolve any playable audio tracks for Spotify collection '{meta.title}'.")
+
+            return Playlist.from_tracks(
+                name=meta.title,
+                tracks=resolved_tracks,
+                uri=meta.url,
+                thumbnail=meta.thumbnail_url,
+                playlist_info={"name": meta.title, "selectedTrack": -1}
+            )
+
+        raise TrackLoadError(f"Unsupported Spotify item type for query: {query}")
 
     async def connect(self, *, timeout: float, reconnect: bool, self_deaf: bool = False, self_mute: bool = False):
         """Connects the player to a voice channel."""

@@ -23,9 +23,9 @@ SOFTWARE.
 
 from __future__ import annotations
 
-from typing import Optional, List, TYPE_CHECKING
+from typing import Optional, List, Union, TYPE_CHECKING
 from tldextract import extract
-from discord import Member
+from discord import Member, User
 
 from .enums import SearchType, TrackRecType
 from .config import Config
@@ -65,7 +65,7 @@ class Track:
         *,
         track_id: str = None,
         info: dict,
-        requester: Member,
+        requester: Optional[Union[Member, User]] = None,
         search_type: SearchType = None,
     ):
         if not search_type:
@@ -85,7 +85,7 @@ class Track:
         self.emoji: str = Config().get_source_config(self.source, "emoji")
         self.length: float = info.get("length")
         
-        self.requester: Member = requester
+        self.requester: Optional[Union[Member, User]] = requester
         self.is_stream: bool = info.get("isStream", False)
         self.is_seekable: bool = info.get("isSeekable", True)
         self.position: int = info.get("position", 0)
@@ -170,7 +170,7 @@ class Playlist:
         *,
         playlist_info: dict,
         tracks: list,
-        requester: Member = None,
+        requester: Optional[Union[Member, User]] = None,
     ):
         self.playlist_info: dict = playlist_info
         self.name: str = playlist_info.get("name")
@@ -178,9 +178,27 @@ class Playlist:
         self.uri: str = None
         
         self.tracks = [
-            Track(track_id=track["encoded"], info=track["info"], requester=requester)
+            track if isinstance(track, Track) else Track(track_id=track["encoded"], info=track["info"], requester=requester)
             for track in tracks
         ]
+
+    @classmethod
+    def from_tracks(
+        cls,
+        name: str,
+        tracks: List[Track],
+        *,
+        uri: Optional[str] = None,
+        thumbnail: Optional[str] = None,
+        playlist_info: Optional[dict] = None
+    ) -> Playlist:
+        pl = cls.__new__(cls)
+        pl.playlist_info = playlist_info or {"name": name}
+        pl.name = name
+        pl.thumbnail = thumbnail
+        pl.uri = uri
+        pl.tracks = tracks
+        return pl
 
     def __str__(self) -> str:
         return self.name

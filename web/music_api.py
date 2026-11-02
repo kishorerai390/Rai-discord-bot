@@ -2308,11 +2308,12 @@ class MusicApiRouter:
             g = self.bot.get_guild(guild_id)
             if g and g.voice_client:
                 vl_player = g.voice_client
+                requester = getattr(g, "me", None)
                 for t in playlist.tracks:
                     uri_or_query = getattr(t, "url", getattr(t, "uri", getattr(t, "title", "")))
                     if uri_or_query:
                         try:
-                            resolved = await vl_player.get_tracks(uri_or_query)
+                            resolved = await vl_player.get_tracks(uri_or_query, requester=requester)
                             if resolved:
                                 trk = resolved[0] if isinstance(resolved, list) else resolved
                                 await vl_player.add_track(trk, at_front=False, duplicate=True)
@@ -2408,9 +2409,10 @@ class MusicApiRouter:
             collection_title = collection_title or "Universal Playlist"
             g = self.bot.get_guild(guild_id) if (self.bot and hasattr(self.bot, "get_guild")) else None
             vl_player = g.voice_client if g else None
+            requester = (g.get_member(int(user_id)) if (g and user_id and str(user_id).isdigit()) else getattr(g, "me", None)) if g else None
             if vl_player and hasattr(vl_player, "get_tracks"):
                 try:
-                    res = await vl_player.get_tracks(spotify_url)
+                    res = await vl_player.get_tracks(spotify_url, requester=requester)
                     raw = getattr(res, "tracks", res if isinstance(res, list) else [res])
                     if raw:
                         collection_title = getattr(res, "name", collection_title)
@@ -2434,10 +2436,11 @@ class MusicApiRouter:
         if action in ("queue", "both"):
             g = self.bot.get_guild(guild_id) if (self.bot and hasattr(self.bot, "get_guild")) else None
             vl_player = g.voice_client if g else None
+            requester = (g.get_member(int(user_id)) if (g and user_id and str(user_id).isdigit()) else getattr(g, "me", None)) if g else None
             if vl_player and hasattr(vl_player, "get_tracks"):
                 # Try direct Lavalink load first
                 try:
-                    resolved = await vl_player.get_tracks(spotify_url)
+                    resolved = await vl_player.get_tracks(spotify_url, requester=requester)
                     if resolved:
                         raw_tracks = resolved.tracks if hasattr(resolved, "tracks") else (resolved if isinstance(resolved, list) else [resolved])
                         is_active = (vl_player.is_playing() if callable(vl_player.is_playing) else bool(vl_player.is_playing)) or getattr(vl_player, "current", None) is not None
@@ -2454,7 +2457,7 @@ class MusicApiRouter:
                     for t in tracks_loaded[:50]:
                         try:
                             q_query = t.search_query if hasattr(t, "search_query") else f"{getattr(t, 'title', '')} {getattr(t, 'artist', '')}"
-                            res = await vl_player.get_tracks(q_query)
+                            res = await vl_player.get_tracks(q_query, requester=requester)
                             if res:
                                 trk_obj = res[0] if isinstance(res, list) else (res.tracks[0] if hasattr(res, "tracks") else res)
                                 await vl_player.add_track(trk_obj, at_front=False, duplicate=True)
