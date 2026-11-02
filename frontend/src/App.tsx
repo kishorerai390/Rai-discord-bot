@@ -8,6 +8,8 @@ import { ColorThemePicker } from './components/ColorThemePicker';
 import { WelcomeNeonGraphic } from './components/WelcomeNeonGraphic';
 import { AudioVisualExperience } from './components/AudioVisualExperience';
 import { SoundwaveVisualizer } from './components/SoundwaveVisualizer';
+import { TurntableVUMeter } from './components/TurntableVUMeter';
+import { SocialVoiceDock } from './components/SocialVoiceDock';
 import {
   Activity,
   AlertCircle,
@@ -1259,6 +1261,14 @@ export default function App() {
                               <div className="spindle-core" />
                             </div>
                           </div>
+                          {/* Authentic Metallic Tonearm with Stylus */}
+                          <div className={`tonearm-assembly ${isPlaying ? 'arm-on-record' : 'arm-parked'}`}>
+                            <div className="tonearm-base" />
+                            <div className="tonearm-shaft" />
+                            <div className="tonearm-headshell">
+                              <span className="tonearm-stylus-led" />
+                            </div>
+                          </div>
                         </div>
                       ) : null}
                       {!currentTrack?.thumbnail && (
@@ -1276,6 +1286,9 @@ export default function App() {
                       )}
                       <span className="album-badge">REM Hi-Fi</span>
                     </div>
+
+                    {/* Dual Vintage Analog VU Meters */}
+                    <TurntableVUMeter isPlaying={isPlaying} isPaused={isPaused} />
 
                     <div className="player-details">
                       <h2>{currentTrack?.title || (isPlaying ? 'Streaming Audio' : 'No Active Track')}</h2>
@@ -1433,6 +1446,9 @@ export default function App() {
                         />
                         <span>{volume}%</span>
                       </div>
+
+                      {/* Live Social Emoji Reaction Dock */}
+                      <SocialVoiceDock />
                     </div>
                   </div>
 

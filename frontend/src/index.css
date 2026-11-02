@@ -7008,3 +7008,257 @@ select:focus-visible {
     transform: translate(-53%, -48%) scale(0.96) rotate(360deg);
   }
 }
+
+/* =========================================================================
+   CYBER-ANALOG TURNTABLE, DUAL VU METERS & SOCIAL REACTION DOCK
+   ========================================================================= */
+
+/* 1. Dual Vintage Analog VU Meters */
+.turntable-deck-accessory {
+  margin: 10px 0 6px 0;
+  display: flex;
+  justify-content: center;
+}
+
+.dual-vu-container {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+}
+
+.vu-meter-card {
+  width: 110px;
+  height: 54px;
+  background: #0d0c16;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 6px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.vu-meter-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 120%, rgba(245, 158, 11, 0.18), transparent 75%);
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.vu-meter-card.active::before {
+  background: radial-gradient(ellipse at 50% 120%, rgba(245, 158, 11, 0.35), rgba(168, 85, 247, 0.12) 65%, transparent 85%);
+}
+
+.vu-dial-face {
+  height: 38px;
+  position: relative;
+  overflow: hidden;
+}
+
+.vu-scale-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 7px;
+  font-family: 'Space Grotesk', monospace;
+  color: #716c85;
+  font-weight: 700;
+  padding: 0 4px;
+}
+
+.vu-scale-ticks .zero {
+  color: #10b981;
+}
+
+.vu-scale-ticks .peak {
+  color: #ef4444;
+}
+
+.vu-needle {
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  width: 1.5px;
+  height: 36px;
+  background: #f87171;
+  transform-origin: bottom center;
+  transition: transform 0.08s ease-out;
+  box-shadow: 0 0 4px rgba(239, 68, 68, 0.6);
+  z-index: 2;
+}
+
+.vu-pivot-cap {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #232034;
+  border: 1px solid #4a4560;
+  z-index: 3;
+}
+
+.vu-channel-tag {
+  font-size: 7px;
+  font-family: 'Space Grotesk', sans-serif;
+  letter-spacing: 0.8px;
+  color: #8c82a2;
+  font-weight: 800;
+  text-align: right;
+  line-height: 1;
+}
+
+/* 2. Authentic Metallic Tonearm */
+.tonearm-assembly {
+  position: absolute;
+  top: 10px;
+  right: -8px;
+  width: 50px;
+  height: 120px;
+  pointer-events: none;
+  z-index: 5;
+  transform-origin: 38px 16px;
+  transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tonearm-assembly.arm-parked {
+  transform: rotate(-28deg);
+}
+
+.tonearm-assembly.arm-on-record {
+  transform: rotate(14deg);
+}
+
+.tonearm-base {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #716c85 0%, #2a2638 100%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+
+.tonearm-shaft {
+  position: absolute;
+  top: 16px;
+  right: 13px;
+  width: 3px;
+  height: 80px;
+  background: linear-gradient(90deg, #9ca3af 0%, #e5e7eb 50%, #4b5563 100%);
+  border-radius: 1px;
+}
+
+.tonearm-headshell {
+  position: absolute;
+  top: 92px;
+  right: 8px;
+  width: 14px;
+  height: 18px;
+  background: #1e1b2e;
+  border: 1px solid #a855f7;
+  border-radius: 3px;
+  transform: rotate(-18deg);
+  display: grid;
+  place-items: center;
+}
+
+.tonearm-stylus-led {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #ec4899;
+  box-shadow: 0 0 6px #ec4899;
+}
+
+/* 3. Social Reaction Dock & Floating Emojis */
+.social-voice-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 14px;
+  background: rgba(17, 16, 27, 0.6);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.dock-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: #8c82a2;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.dock-buttons {
+  display: flex;
+  gap: 5px;
+}
+
+.emoji-reaction-pill {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 3px 8px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), background 0.14s ease;
+}
+
+.emoji-reaction-pill:hover {
+  transform: scale(1.22) translateY(-2px);
+  background: rgba(168, 85, 247, 0.2);
+  border-color: #a855f7;
+}
+
+.emoji-reaction-pill:active {
+  transform: scale(0.92);
+}
+
+.floating-emojis-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 99998;
+  overflow: hidden;
+}
+
+.floating-emoji-item {
+  position: absolute;
+  bottom: 80px;
+  font-size: 26px;
+  animation: floatEmojiUpward 2.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  filter: drop-shadow(0 0 8px rgba(168, 85, 247, 0.6));
+}
+
+@keyframes floatEmojiUpward {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6) rotate(0deg);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(-40px) scale(1.15) rotate(8deg);
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-380px) scale(0.9) rotate(-14deg);
+  }
+}

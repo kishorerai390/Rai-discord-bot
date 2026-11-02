@@ -616,3 +616,10 @@ def test_visual_effects_suite_rendered_in_ui():
     assert "soundwave-visualizer-container" in UI_HTML
     assert "album-aurora-backdrop" in UI_HTML
     assert "experience-particle-canvas" in UI_HTML
+    assert "tonearm-assembly" in UI_HTML
+    assert "vu-meter-left" in UI_HTML
+    assert "vu-meter-right" in UI_HTML
+    assert "vu-needle-left" in UI_HTML
+    assert "vu-needle-right" in UI_HTML
+    assert "social-voice-dock" in UI_HTML
+    assert "emoji-reaction-pill" in UI_HTML

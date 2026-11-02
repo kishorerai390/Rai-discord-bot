@@ -205,3 +205,4 @@ export const AudioVisualExperience: React.FC<AudioVisualExperienceProps> = ({
 };
 
 export default AudioVisualExperience;
+

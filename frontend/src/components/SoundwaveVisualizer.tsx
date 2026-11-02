@@ -54,3 +54,4 @@ export const SoundwaveVisualizer: React.FC<SoundwaveVisualizerProps> = ({
 };
 
 export default SoundwaveVisualizer;
+
