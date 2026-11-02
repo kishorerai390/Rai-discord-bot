@@ -117,6 +117,13 @@ const DEFAULT_SOUNDBOARD = [
   { id: "chika_dance", name: "Chika Chika", emoji: "💃", query: "chika dance music snippet", category: "Anime" },
 ];
 
+function isValidCover(url: any): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const s = url.trim().toLowerCase();
+  if (['none', 'null', 'false', '', 'undefined'].includes(s)) return false;
+  return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('/');
+}
+
 export default function App() {
   const playerDeckRef = useRef<HTMLElement | null>(null);
   const [page, setPage] = useState<Page>(() => {
@@ -1226,7 +1233,7 @@ export default function App() {
                   {/* Track Display with Real Artwork & Requester */}
                   <div className="player-track-display">
                     <div className={`album-art large violet vinyl-mode ${isPlaying ? 'playing' : isPaused ? 'paused' : 'idle'}`}>
-                      {currentTrack?.thumbnail ? (
+                      {isValidCover(currentTrack?.thumbnail) ? (
                         <div className="vinyl-disc-wrap">
                           <div className={`vinyl-disc ${isPlaying ? 'spin' : 'paused'}`}>
                             <img
@@ -1592,7 +1599,7 @@ export default function App() {
                         {liveQueue.map((t: any, idx: number) => (
                           <div key={idx} className="queue-item">
                             <span className="queue-num">#{idx + 1}</span>
-                            {t.thumbnail ? (
+                            {isValidCover(t.thumbnail) ? (
                               <img src={t.thumbnail} alt="" className="queue-thumb-img" onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }} />
                             ) : null}
                             <div className="queue-details">
@@ -2067,7 +2074,7 @@ export default function App() {
         {/* Left Track Info */}
         <div className="bar-track-col">
           <div className={`bar-thumb ${isPlaying ? 'playing' : isPaused ? 'paused' : ''}`}>
-            {currentTrack?.thumbnail ? (
+            {isValidCover(currentTrack?.thumbnail) ? (
               <img src={currentTrack.thumbnail} alt="" className={`bar-thumb-img ${isPlaying ? 'vinyl-spin-subtle' : ''}`} onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }} />
             ) : null}
             {isPlaying ? (

@@ -15,6 +15,14 @@ import os
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Union
+def _clean_thumb(url: Any) -> Optional[str]:
+    if not url or not isinstance(url, str):
+        return None
+    u = url.strip()
+    if u.lower() in ("none", "null", "false", "", "undefined"):
+        return None
+    return u
+
 import urllib.parse
 import aiohttp
 from aiohttp import web
@@ -755,7 +763,7 @@ class MusicApiRouter:
                     "title": track.title,
                     "artist": track.artist or "Unknown Artist",
                     "url": track.url,
-                    "thumbnail": track.thumbnail,
+                    "thumbnail": _clean_thumb(getattr(track, "thumbnail", None)),
                     "duration": total,
                     "requester_id": str(track.requester_id) if track.requester_id else None,
                     "requester_name": track.requester_name or "User",
@@ -801,7 +809,7 @@ class MusicApiRouter:
                         "title": t.title,
                         "artist": t.artist or "Unknown Artist",
                         "url": t.url,
-                        "thumbnail": t.thumbnail,
+                        "thumbnail": _clean_thumb(getattr(t, "thumbnail", None)),
                         "duration": t.duration,
                         "requester_id": str(t.requester_id) if t.requester_id else None,
                         "requester_name": t.requester_name,
@@ -915,7 +923,7 @@ class MusicApiRouter:
                         "artist": getattr(t, "author", "Unknown"),
                         "url": getattr(t, "uri", ""),
                         "duration": int(t.length / 1000) if getattr(t, "length", None) else 0,
-                        "thumbnail": getattr(t, "thumbnail", None),
+                        "thumbnail": _clean_thumb(getattr(t, "thumbnail", None)),
                         "requester_name": getattr(t.requester, "display_name", "Member") if getattr(t, "requester", None) else "Member",
                     })
 
@@ -928,7 +936,7 @@ class MusicApiRouter:
                         "artist": t.artist or "Unknown",
                         "url": t.url,
                         "duration": t.duration,
-                        "thumbnail": t.thumbnail,
+                        "thumbnail": _clean_thumb(getattr(t, "thumbnail", None)),
                         "requester_name": t.requester_name,
                     })
             else:
@@ -941,7 +949,7 @@ class MusicApiRouter:
                             "artist": t.artist or "Unknown",
                             "url": t.url,
                             "duration": t.duration,
-                            "thumbnail": t.thumbnail,
+                            "thumbnail": _clean_thumb(getattr(t, "thumbnail", None)),
                             "requester_name": t.requester_name,
                         })
                 except Exception:
@@ -970,7 +978,7 @@ class MusicApiRouter:
                     "artist": t.artist or "Unknown",
                     "url": t.url,
                     "duration": t.duration,
-                    "thumbnail": t.thumbnail,
+                    "thumbnail": _clean_thumb(getattr(t, "thumbnail", None)),
                     "requester_name": t.requester_name,
                 })
         else:

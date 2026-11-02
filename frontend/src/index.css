@@ -17,8 +17,20 @@
 * {
   box-sizing: border-box;
 }
+html,
 body {
   margin: 0;
+  height: 100%;
+  min-height: 100%;
+  box-sizing: border-box;
+}
+#root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 100%;
+}
+body {
   min-width: 320px;
   background:
     radial-gradient(
@@ -47,6 +59,7 @@ select:focus-visible {
   display: flex;
   width: 100%;
   min-height: 100vh;
+  height: 100%;
   background: #090810;
   overflow-x: hidden;
 }
@@ -245,16 +258,17 @@ select:focus-visible {
   font-size: 14px;
 }
 .main {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
   width: calc(100% - 255px);
   margin-left: 0 !important;
-  min-height: 100vh;
+  min-height: 0;
   padding-bottom: 88px;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   overflow-x: hidden;
+  overflow-y: auto;
 }
 .topbar {
   height: 72px;

@@ -525,3 +525,84 @@ async def test_player_sleep_timer_lifecycle():
     player.cancel_sleep_timer()
     assert player.sleep_timer_remaining is None
 
+
+
+@pytest.mark.asyncio
+async def test_dispatch_message_embed_url_sanitization():
+    """Verify dispatch_message strips invalid 'none' or malformed URLs from embeds."""
+    import discord
+    from voicelink.utils import dispatch_message
+    ctx = MagicMock()
+    ctx.guild = MagicMock(id=123)
+    ctx.channel = MagicMock(id=456)
+    sent_embed = None
+
+    async def mock_send(**kwargs):
+        nonlocal sent_embed
+        sent_embed = kwargs.get("embed")
+        return MagicMock()
+
+    ctx.send = mock_send
+    ctx.response.send_message = mock_send
+    bad_embed = discord.Embed(title="Test Embed")
+    bad_embed.url = "none"
+
+    with patch("voicelink.mongodb.MongoDBHandler.get_settings", new=AsyncMock(return_value={})):
+        await dispatch_message(ctx, bad_embed)
+
+    assert sent_embed is not None
+    assert sent_embed.url is None
+
+
+@pytest.mark.asyncio
+async def test_play_youtube_login_required_triggers_soundcloud_fallback():
+    """Verify player.play catches AllClientsFailedException / login required and seamlessly plays SoundCloud fallback."""
+    player, node = create_mock_player()
+    track = voicelink.Track(track_id="yt_blocked_1", info={
+        "identifier": "vid123", "title": "Blocked Song", "author": "Singer",
+        "length": 180000, "isStream": False, "uri": "https://www.youtube.com/watch?v=vid123",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    }, requester=MagicMock(id=111))
+
+    sc_fallback = voicelink.Track(track_id="sc_fallback_1", info={
+        "identifier": "sc123", "title": "Blocked Song", "author": "Singer",
+        "length": 180000, "isStream": False, "uri": "https://soundcloud.com/sc123",
+        "artworkUrl": None, "sourceName": "soundcloud", "isSeekable": True, "position": 0
+    }, requester=MagicMock(id=111))
+
+    # First send raises AllClientsFailedException, second send succeeds for fallback
+    call_count = 0
+    async def mock_send(method, query=None, data=None):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            raise voicelink.NodeException("AllClientsFailedException: This video requires login. Sign in to confirm you're not a bot.")
+        return {"state": {"connected": True, "position": 0, "ping": 10}}
+
+    player.send = AsyncMock(side_effect=mock_send)
+    player.get_tracks = AsyncMock(return_value=[sc_fallback])
+
+    res = await player.play(track)
+    assert res == sc_fallback
+    assert player.current == sc_fallback
+    player.get_tracks.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_on_voicelink_track_end_ignores_recovered_track():
+    """Verify on_voicelink_track_end safely ignores tracks marked with _recovered=True."""
+    from cogs.listeners import Listeners
+    bot = MagicMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player()
+    player.do_next = AsyncMock()
+
+    track = voicelink.Track(track_id="t1", info={
+        "identifier": "1", "title": "Song", "author": "Artist",
+        "length": 100, "isStream": False, "uri": "", "artworkUrl": None,
+        "sourceName": "youtube", "isSeekable": True, "position": 0
+    })
+    track._recovered = True
+
+    await listeners.on_voicelink_track_end(player, track, reason="loadFailed")
+    player.do_next.assert_not_called()

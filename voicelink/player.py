@@ -1033,6 +1033,20 @@ class Player(VoiceProtocol):
                             return self._current
                 except Exception as res_err:
                     self._logger.warning(f"Re-resolution failed for '{track.title}': {res_err}")
+            elif "allclientsfailedexception" in err_str or "requires login" in err_str or "sign in to confirm" in err_str or "confirm you're not a bot" in err_str:
+                self._logger.warning(f"YouTube plugin login required error for '{track.title}': {e}. Attempting SoundCloud fallback...")
+                import re
+                clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
+                author = getattr(track, "author", "")
+                recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
+                try:
+                    alt_tracks = await self.get_tracks(recovery_query, requester=getattr(track, "requester", None))
+                    if alt_tracks:
+                        alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                        self._logger.info(f"Seamlessly playing SoundCloud fallback for YouTube-blocked track: {alt.title}")
+                        return await self.play(alt, start=start, end=end)
+                except Exception as fb_err:
+                    self._logger.warning(f"SoundCloud fallback search failed: {fb_err}")
             raise
         if self._node.yt_ratelimit:
             await self._node.yt_ratelimit.handle_request()

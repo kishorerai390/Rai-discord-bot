@@ -225,6 +225,9 @@ class Listeners(commands.Cog):
         if reason == "replaced":
             return
 
+        if getattr(track, "_recovered", False):
+            return
+
         if reason == "loadFailed":
             func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting SoundCloud stream recovery.")
             track_key = id(track) if track else None

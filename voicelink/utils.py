@@ -327,6 +327,9 @@ async def dispatch_message(
 
     # Determine the text to send
     embed = content if isinstance(content, discord.Embed) else None
+    if embed and getattr(embed, "url", None):
+        if not (isinstance(embed.url, str) and embed.url.strip().lower().startswith(('http://', 'https://'))):
+            embed.url = None
     text = None if embed else str(content).format(*params) if params else str(content)
         
     # Acknowledge component interactions before any database/settings lookup.
@@ -360,12 +363,13 @@ async def dispatch_message(
     if view:
         send_kwargs["view"] = view
         
-    if "delete_after" in send_func.__code__.co_varnames:
+    func_code = getattr(send_func, "__code__", None)
+    if func_code and "delete_after" in func_code.co_varnames:
         if delete_after is discord.utils.MISSING and settings and ctx.channel.id == settings.get("music_request_channel", {}).get("text_channel_id"):
             delete_after = 10
         send_kwargs["delete_after"] = delete_after if delete_after is not discord.utils.MISSING else None
     
-    if "ephemeral" in send_func.__code__.co_varnames:
+    if func_code and "ephemeral" in func_code.co_varnames:
         send_kwargs["ephemeral"] = ephemeral
 
     # Send the message or embed
