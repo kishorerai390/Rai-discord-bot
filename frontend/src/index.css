@@ -6766,3 +6766,245 @@ select:focus-visible {
     transform: none !important;
   }
 }
+
+/* =========================================================================
+   NEXT-GEN VISUAL EFFECTS SUITE
+   - Raycast / Linear Dynamic Spotlight Card Illumination
+   - Laser Border Beam for Streaming Deck
+   - Animated Soundwave Audio Frequency Spectrum
+   - Global Click Particle Canvas
+   - Dynamic Album Aurora Backdrop Orbs
+   ========================================================================= */
+
+/* 1. Global Click Particle Canvas */
+.experience-particle-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none !important;
+  z-index: 99999;
+}
+
+/* 2. Raycast / Linear Card Spotlight */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease;
+}
+
+.spotlight-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--mouse-x, -999px) var(--mouse-y, -999px),
+    rgba(168, 85, 247, 0.12),
+    transparent 65%
+  );
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  z-index: 1;
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+.spotlight-card::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    320px circle at var(--mouse-x, -999px) var(--mouse-y, -999px),
+    rgba(192, 132, 252, 0.5),
+    transparent 60%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  z-index: 2;
+}
+
+.spotlight-card:hover::after {
+  opacity: 1;
+}
+
+/* 3. Running Neon Laser Border Beam for Active Deck */
+.player-deck-card.is-streaming {
+  position: relative;
+  box-shadow: 0 10px 40px rgba(168, 85, 247, 0.16), 0 0 1px 1px rgba(168, 85, 247, 0.3);
+}
+
+.player-deck-card.is-streaming .laser-border-beam {
+  position: absolute;
+  inset: -1px;
+  border-radius: 19px;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--beam-angle, 0deg),
+    transparent 0deg,
+    rgba(168, 85, 247, 0.9) 60deg,
+    rgba(236, 72, 153, 0.9) 110deg,
+    transparent 140deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: rotateLaserBeam 5.5s linear infinite;
+  z-index: 3;
+}
+
+@property --beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes rotateLaserBeam {
+  to {
+    --beam-angle: 360deg;
+  }
+}
+
+/* 4. Soundwave Frequency Spectrum Bars */
+.soundwave-visualizer-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 42px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: rgba(17, 16, 27, 0.65);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(12px);
+  overflow: hidden;
+  position: relative;
+}
+
+.soundwave-visualizer-container.compact {
+  height: 24px;
+  padding: 0 4px;
+  gap: 2px;
+  background: transparent;
+  border: none;
+}
+
+.soundwave-bars-wrapper {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 100%;
+  padding-bottom: 3px;
+}
+
+.soundwave-visualizer-container.compact .soundwave-bars-wrapper {
+  gap: 2px;
+  padding-bottom: 1px;
+}
+
+.soundwave-bar {
+  width: 3px;
+  min-height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #c084fc 0%, #a855f7 60%, #7e22ce 100%);
+  transform-origin: bottom;
+  transition: height 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+}
+
+.soundwave-visualizer-container.compact .soundwave-bar {
+  width: 2px;
+  border-radius: 1px;
+}
+
+/* Dynamic Animation in Playing State */
+.soundwave-visualizer-container.is-playing .soundwave-bar {
+  animation: soundwaveBounce 1s ease-in-out infinite alternate;
+}
+
+.soundwave-visualizer-container.is-paused .soundwave-bar {
+  animation: soundwaveIdle 3s ease-in-out infinite alternate;
+  opacity: 0.45;
+}
+
+.soundwave-visualizer-container.is-idle .soundwave-bar {
+  animation: none;
+  height: 3px !important;
+  opacity: 0.25;
+}
+
+@keyframes soundwaveBounce {
+  0% {
+    transform: scaleY(0.35);
+    filter: brightness(0.9);
+  }
+  50% {
+    transform: scaleY(1.1);
+    filter: brightness(1.25) drop-shadow(0 0 6px rgba(168, 85, 247, 0.6));
+  }
+  100% {
+    transform: scaleY(0.55);
+    filter: brightness(1.0);
+  }
+}
+
+@keyframes soundwaveIdle {
+  0% {
+    transform: scaleY(0.6);
+  }
+  100% {
+    transform: scaleY(0.85);
+  }
+}
+
+/* 5. Dynamic Album Art Aurora Ambilight Orbs */
+.album-aurora-backdrop {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 320px;
+  height: 320px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.35) 0%, rgba(236, 72, 153, 0.2) 45%, transparent 70%);
+  filter: blur(55px);
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+.album-aurora-backdrop.is-playing {
+  opacity: 0.85;
+  animation: auroraOrbFloat 7s ease-in-out infinite alternate;
+}
+
+.album-aurora-backdrop.is-paused {
+  opacity: 0.35;
+  animation: none;
+}
+
+.album-aurora-backdrop.is-idle {
+  opacity: 0.15;
+  animation: none;
+}
+
+@keyframes auroraOrbFloat {
+  0% {
+    transform: translate(-50%, -50%) scale(0.92) rotate(0deg);
+  }
+  50% {
+    transform: translate(-47%, -53%) scale(1.08) rotate(180deg);
+  }
+  100% {
+    transform: translate(-53%, -48%) scale(0.96) rotate(360deg);
+  }
+}

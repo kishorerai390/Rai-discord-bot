@@ -6,6 +6,8 @@ import { PlayerVisualEffects } from './components/PlayerVisualEffects';
 import { ServerDropdown } from './components/ServerDropdown';
 import { ColorThemePicker } from './components/ColorThemePicker';
 import { WelcomeNeonGraphic } from './components/WelcomeNeonGraphic';
+import { AudioVisualExperience } from './components/AudioVisualExperience';
+import { SoundwaveVisualizer } from './components/SoundwaveVisualizer';
 import {
   Activity,
   AlertCircle,
@@ -857,6 +859,13 @@ export default function App() {
 
   return (
     <div className={`shell theme-${theme.toLowerCase()}`}>
+      {/* Next-Gen Audio-Visual Experience (Raycast Spotlight & Stardust Particles) */}
+      <AudioVisualExperience
+        isPlaying={isPlaying}
+        isPaused={isPaused}
+        currentTrack={currentTrack}
+        activeTheme={theme}
+      />
       {/* Mobile scrim */}
       <div className={`mobile-scrim ${mobileOpen ? 'open' : ''}`} onClick={() => setMobileOpen(false)} />
 
@@ -1172,7 +1181,8 @@ export default function App() {
               {/* Core Music Center: 2-Column Side-by-Side (Player Deck + Voice Hub & Upcoming Queue) */}
               <div className="music-center-grid">
                 {/* Left Column: Primary Music Player Deck */}
-                <section ref={playerDeckRef} className={`panel player-deck-card ${isPlaying ? 'is-streaming' : ''}`}>
+                <section ref={playerDeckRef} className={`panel player-deck-card spotlight-card ${isPlaying ? 'is-streaming' : ''}`}>
+                  <div className="laser-border-beam" aria-hidden="true" />
                   <PlayerVisualEffects
                     isPlaying={isPlaying}
                     isPaused={isPaused}
@@ -1233,6 +1243,7 @@ export default function App() {
                   {/* Track Display with Real Artwork & Requester */}
                   <div className="player-track-display">
                     <div className={`album-art large violet vinyl-mode ${isPlaying ? 'playing' : isPaused ? 'paused' : 'idle'}`}>
+                      <div className={`album-aurora-backdrop ${isPlaying ? 'is-playing' : isPaused ? 'is-paused' : 'is-idle'}`} aria-hidden="true" />
                       {isValidCover(currentTrack?.thumbnail) ? (
                         <div className="vinyl-disc-wrap">
                           <div className={`vinyl-disc ${isPlaying ? 'spin' : 'paused'}`}>
@@ -1277,8 +1288,11 @@ export default function App() {
                         </div>
                       )}
 
+                      {/* Soundwave Frequency Spectrum Visualizer */}
+                      <SoundwaveVisualizer isPlaying={isPlaying} isPaused={isPaused} barsCount={32} />
+
                       {/* Scrubber & Timestamps */}
-                      <div className="track-progress" style={{ margin: '14px 0 10px 0' }}>
+                      <div className="track-progress"  style={{ margin: '14px 0 10px 0' }}>
                         <div className="progress-times">
                           <span>{formatTime(positionSec)}</span>
                           <span>{formatTime(durationSec)}</span>
@@ -1439,7 +1453,7 @@ export default function App() {
                 {/* Right Column: Voice Channel Hub + Upcoming Queue (Side-by-Side!) */}
                 <div className="side-control-column">
                   {/* Card 1: Voice Channel Hub */}
-                  <section className="panel vc-control-card">
+                  <section className="panel vc-control-card spotlight-card">
                     <div className="section-top">
                       <div>
                         <div className="eyebrow">DISCORD VOICE CONTROL</div>
@@ -1521,7 +1535,7 @@ export default function App() {
                   </section>
 
                   {/* Card 2: Upcoming Queue Panel */}
-                  <section className="panel upcoming-queue-card">
+                  <section className="panel upcoming-queue-card spotlight-card">
                     <div className="section-top">
                       <div>
                         <div className="eyebrow">UPCOMING QUEUE</div>

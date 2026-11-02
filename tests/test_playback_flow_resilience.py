@@ -606,3 +606,13 @@ async def test_on_voicelink_track_end_ignores_recovered_track():
 
     await listeners.on_voicelink_track_end(player, track, reason="loadFailed")
     player.do_next.assert_not_called()
+
+
+def test_visual_effects_suite_rendered_in_ui():
+    """Verify Raycast spotlight, laser beam, soundwave visualizer, and aurora backdrop are bundled in UI_HTML."""
+    from web.ui import UI_HTML
+    assert "spotlight-card" in UI_HTML
+    assert "laser-border-beam" in UI_HTML
+    assert "soundwave-visualizer-container" in UI_HTML
+    assert "album-aurora-backdrop" in UI_HTML
+    assert "experience-particle-canvas" in UI_HTML
