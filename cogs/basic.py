@@ -272,6 +272,12 @@ class Basic(commands.Cog):
     
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def _play(self, interaction: discord.Interaction, message: discord.Message):
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer()
+            except Exception:
+                pass
+
         query = ""
 
         if message.content:
@@ -321,7 +327,11 @@ class Basic(commands.Cog):
         if not player.is_user_join(interaction.user):
             return await send_localized_message(interaction, "voice.connection.notInChannel", interaction.user.mention, player.channel.mention, ephemeral=True)
 
-        await interaction.response.defer()
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer()
+            except Exception:
+                pass
         tracks = await player.get_tracks(query, requester=interaction.user)
         if not tracks:
             return await send_localized_message(interaction, "player.errors.noTrackFound")

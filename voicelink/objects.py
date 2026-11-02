@@ -131,6 +131,10 @@ class Track:
             self._track_id = encode(self.info)
         
         return self._track_id
+
+    @track_id.setter
+    def track_id(self, val: str):
+        self._track_id = val
     
     @property
     def formatted_length(self) -> str:

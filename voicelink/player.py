@@ -52,7 +52,7 @@ from .objects import Track, Playlist
 from .filters import Filter, Filters
 from .enums import SearchType, LoopType, RequestMethod
 from .events import VoicelinkEvent, TrackEndEvent, TrackStartEvent, TrackExceptionEvent
-from .exceptions import VoicelinkException, FilterInvalidArgument, TrackInvalidPosition, FilterTagAlreadyInUse, DuplicateTrack
+from .exceptions import VoicelinkException, NodeException, FilterInvalidArgument, TrackInvalidPosition, FilterTagAlreadyInUse, DuplicateTrack
 from .placeholders import PlayerPlaceholder
 from .queue import Queue, QUEUE_TYPES
 from .mongodb import MongoDBHandler
@@ -394,12 +394,54 @@ class Player(VoiceProtocol):
             if embed.footer and (not embed.footer.icon_url or 'dIFBwU7' in str(embed.footer.icon_url)):
                 embed.set_footer(text=embed.footer.text, icon_url=bot_avatar)
 
+        if embed.url and not (isinstance(embed.url, str) and embed.url.strip().lower().startswith(('http://', 'https://'))):
+            embed.url = None
+
         return embed
 
     async def send(self, method: RequestMethod, query: str = None, data: Union[Dict, str] = {}) -> Dict:
-        """Sends an HTTP request to the node with the given method, query, and data."""
+        """Sends an HTTP request to the node with the given method, query, and data with automatic 404 recovery."""
         uri: str = f"sessions/{self._node._session_id}/players/{self._guild.id}" + (f"?{query}" if query else "")
-        return await self._node.send(method, query=uri, data=data)
+        try:
+            return await self._node.send(method, query=uri, data=data)
+        except NodeException as e:
+            if "404" in str(e):
+                self._logger.warning(f"Player in {self.guild.name}({self.guild.id}) received 404 from node [{self._node._identifier}]. Attempting session recovery...")
+                if hasattr(self._node, "_players"):
+                    self._node._players[self._guild.id] = self
+
+                if self._voice_state.get("sessionId") and self._voice_state.get("event"):
+                    evt = self._voice_state["event"]
+                    channel_id = str(self.channel.id) if self.channel else (str(self.guild.me.voice.channel.id) if self.guild.me and self.guild.me.voice and self.guild.me.voice.channel else None)
+                    voice_data = {
+                        "token": evt.get("token"),
+                        "endpoint": evt.get("endpoint"),
+                        "sessionId": self._voice_state["sessionId"],
+                    }
+                    if channel_id:
+                        voice_data["channelId"] = channel_id
+
+                    try:
+                        if method == RequestMethod.PATCH and isinstance(data, dict):
+                            merged = dict(data)
+                            merged["voice"] = voice_data
+                            return await self._node.send(method, query=uri, data=merged)
+                        else:
+                            recreate_uri = f"sessions/{self._node._session_id}/players/{self._guild.id}"
+                            await self._node.send(RequestMethod.PATCH, query=recreate_uri, data={"voice": voice_data})
+                            return await self._node.send(method, query=uri, data=data)
+                    except Exception as rec_err:
+                        self._logger.warning(f"Session re-registration failed on [{self._node._identifier}]: {rec_err}")
+
+                alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and n != self._node]
+                if alt_nodes:
+                    best_alt = alt_nodes[0]
+                    self._logger.info(f"Failing over to node [{best_alt._identifier}] after 404 on [{self._node._identifier}]")
+                    await self.change_node(best_alt._identifier)
+                    new_uri = f"sessions/{self._node._session_id}/players/{self._guild.id}" + (f"?{query}" if query else "")
+                    return await self._node.send(method, query=new_uri, data=data)
+
+            raise
         
     async def _update_state(self, data: dict) -> None:
         """Updates the player's state based on the provided data."""
@@ -763,7 +805,17 @@ class Player(VoiceProtocol):
                 if tracks:
                     if node != self._node:
                         self._logger.info(f"Lavalink node failover: switched player to [{node._identifier}]")
+                        old_node = self._node
+                        if old_node and hasattr(old_node, "_players"):
+                            old_node._players.pop(self.guild.id, None)
                         self._node = node
+                        if hasattr(self._node, "_players"):
+                            self._node._players[self.guild.id] = self
+                        if self._voice_state:
+                            try:
+                                await self._dispatch_voice_update(self._voice_state)
+                            except Exception as ve:
+                                self._logger.warning(f"Voice state dispatch during failover failed: {ve}")
                     return tracks
             except (NodeException, NodeNotAvailable, TrackLoadError) as e:
                 last_err = e
@@ -948,7 +1000,26 @@ class Player(VoiceProtocol):
                     voice_payload["channelId"] = channel_id
                 data["voice"] = voice_payload
         
-        await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
+        try:
+            await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
+        except Exception as e:
+            err_str = str(e).lower()
+            if "decode" in err_str or "mismatch" in err_str or "version" in err_str or "plugin" in err_str:
+                self._logger.warning(f"Track decode mismatch for '{track.title}' on node [{self._node._identifier}]. Re-resolving track on current node...")
+                search_q = track.uri if (track.uri and "spotify" not in track.uri) else f"{track.title} {track.author}"
+                try:
+                    resolved = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
+                    if resolved:
+                        new_track = resolved[0] if isinstance(resolved, list) else (resolved.tracks[0] if hasattr(resolved, "tracks") and resolved.tracks else None)
+                        if new_track:
+                            data["encodedTrack"] = new_track.track_id
+                            await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
+                            track.track_id = new_track.track_id
+                            self._current = track
+                            return self._current
+                except Exception as res_err:
+                    self._logger.warning(f"Re-resolution failed for '{track.title}': {res_err}")
+            raise
         if self._node.yt_ratelimit:
             await self._node.yt_ratelimit.handle_request()
 

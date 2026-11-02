@@ -27,7 +27,7 @@ import re
 import discord
 
 from discord.ext import commands
-from typing import TYPE_CHECKING, List, Callable
+from typing import TYPE_CHECKING, List, Callable, Optional, Any
 
 from .config import Config
 from .utils import format_ms
@@ -37,6 +37,16 @@ if TYPE_CHECKING:
     from .objects import Track
     from .pool import NodePool
     
+def _sanitize_url(url: Any) -> Optional[str]:
+    if not url or not isinstance(url, str):
+        return None
+    cleaned = url.strip()
+    if cleaned.lower() in ("none", "null", "false", ""):
+        return None
+    if cleaned.lower().startswith(("http://", "https://")):
+        return cleaned
+    return None
+
 def ensure_track(func) -> Callable:
     def wrapper(self: PlayerPlaceholder, *args, **kwargs):
         current = self.get_current()
@@ -226,17 +236,18 @@ class PlayerPlaceholder:
 
             if author := embed_form.get("author"):
                 name = placeholder.replace(author.get("name"), rv) if author.get("name") else None
-                url = placeholder.replace(author.get("url"), rv) if author.get("url") else None
-                icon_url = placeholder.replace(author.get("icon_url"), rv) if author.get("icon_url") else None
+                url = _sanitize_url(placeholder.replace(author.get("url"), rv)) if author.get("url") else None
+                icon_url = _sanitize_url(placeholder.replace(author.get("icon_url"), rv)) if author.get("icon_url") else None
                 if name:
                     embed.set_author(name=name, url=url, icon_url=icon_url)
             
             if title := embed_form.get("title"):
                 name = placeholder.replace(title.get("name"), rv) if title.get("name") else None
-                url = placeholder.replace(title.get("url"), rv) if title.get("url") else None
+                url = _sanitize_url(placeholder.replace(title.get("url"), rv)) if title.get("url") else None
                 if name:
                     embed.title = name
-                    embed.url = url
+                    if url:
+                        embed.url = url
 
             if fields := embed_form.get("fields", []):
                 for f in fields:
@@ -247,17 +258,17 @@ class PlayerPlaceholder:
 
             if footer := embed_form.get("footer"):
                 f_text = placeholder.replace(footer.get("text"), rv) if footer.get("text") else None
-                f_icon = placeholder.replace(footer.get("icon_url"), rv) if footer.get("icon_url") else None
+                f_icon = _sanitize_url(placeholder.replace(footer.get("icon_url"), rv)) if footer.get("icon_url") else None
                 if f_text:
                     embed.set_footer(text=f_text, icon_url=f_icon) 
 
             if thumbnail := embed_form.get("thumbnail"):
-                t_url = placeholder.replace(thumbnail, rv)
+                t_url = _sanitize_url(placeholder.replace(thumbnail, rv))
                 if t_url:
                     embed.set_thumbnail(url=t_url)
             
             if image := embed_form.get("image"):
-                i_url = placeholder.replace(image, rv)
+                i_url = _sanitize_url(placeholder.replace(image, rv))
                 if i_url:
                     embed.set_image(url=i_url)
 
@@ -275,6 +286,9 @@ class PlayerPlaceholder:
 
         except Exception:
             pass
+
+        if embed.url and not _sanitize_url(embed.url):
+            embed.url = None
 
         return embed
 

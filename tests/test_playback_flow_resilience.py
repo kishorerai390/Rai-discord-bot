@@ -1,0 +1,313 @@
+"""
+Tests for playback flow resilience:
+1. 404 Stale session recovery in player.send() with voice re-dispatch
+2. 404 Failover to alternative connected node in NodePool
+3. Node failover in get_tracks() registering player and dispatching voice state
+4. on_voicelink_track_exception clearing stuck state and calling do_next()
+5. Embed URL sanitization preventing scheme 'none' (Discord 50035 error)
+6. Player.build_embed url validation
+7. Immediate interaction deferment in context menu _play
+8. Lavalink decode/version mismatch recovery in player.play()
+"""
+
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, patch
+import pytest
+
+import voicelink
+from voicelink.exceptions import NodeException, TrackLoadError
+from voicelink.enums import RequestMethod
+from voicelink.placeholders import PlayerPlaceholder, _sanitize_url
+from cogs.listeners import Listeners
+from cogs.basic import Basic
+
+
+def create_mock_player(bot=None):
+    if not bot:
+        bot = MagicMock()
+        bot.loop = MagicMock()
+        bot.loop.create_task = MagicMock()
+        bot.user = MagicMock(id=999, mention="<@999>", display_avatar=MagicMock(url="https://example.com/avatar.png"))
+        bot.get_channel = MagicMock(return_value=None)
+
+    guild = MagicMock()
+    guild.id = 12345
+    guild.name = "Test Guild"
+    guild.me = MagicMock()
+    guild.me.voice = MagicMock(channel=MagicMock(id=67890))
+
+    channel = MagicMock()
+    channel.id = 67890
+
+    node = voicelink.Node.__new__(voicelink.Node)
+    node._bot = bot
+    node._logger = MagicMock()
+    node._available = True
+    node._identifier = "primary_node"
+    node._rest_uri = "http://127.0.0.1:2333"
+    node._session_id = "session_123"
+    node._players = {}
+    node.send = AsyncMock()
+    node.get_tracks = AsyncMock()
+    node.yt_ratelimit = None
+
+    player = voicelink.Player.__new__(voicelink.Player)
+    player._bot = bot
+    player._guild = guild
+    player.channel = channel
+    player._node = node
+    player._logger = MagicMock()
+    player._is_connected = True
+    player._paused = False
+    player._track_is_stuck = False
+    player._current = None
+    player.pause_votes = set()
+    player.resume_votes = set()
+    player.skip_votes = set()
+    player.previous_votes = set()
+    player.shuffle_votes = set()
+    player.stop_votes = set()
+    player.queue = voicelink.Queue(size=100, allow_duplicate=True, get_msg=lambda *a: "")
+    player._voice_state = {
+        "sessionId": "discord_session_abc",
+        "event": {"token": "voice_token_xyz", "endpoint": "voice.discord.gg:443"}
+    }
+    player.settings = {}
+    player.controller = None
+    player._updating = False
+    player._pending_controller_track = None
+    player._pending_controller_repost = False
+    player._ph = PlayerPlaceholder(bot, player)
+    player.context = MagicMock()
+    player.context.send = AsyncMock()
+    player.do_next = AsyncMock()
+
+    return player, node
+
+
+# =====================================================================
+# 1. 404 Stale session recovery in player.send()
+# =====================================================================
+@pytest.mark.asyncio
+async def test_send_404_session_recovery_recreates_session():
+    player, node = create_mock_player()
+
+    # First call to node.send raises HTTP 404, second call succeeds
+    node.send.side_effect = [
+        NodeException("Getting errors from Lavalink REST api: HTTP 404 - {\"error\":\"Player not found\"}"),
+        {"ok": True}
+    ]
+
+    res = await player.send(method=RequestMethod.PATCH, data={"volume": 80})
+
+    assert res == {"ok": True}
+    assert node.send.call_count == 2
+    # Verify voice state was merged or re-dispatched
+    assert node._players.get(player.guild.id) == player
+    called_data = node.send.call_args_list[1][1]["data"]
+    assert "voice" in called_data
+    assert called_data["voice"]["token"] == "voice_token_xyz"
+
+
+# =====================================================================
+# 2. 404 Failover to alternative connected node
+# =====================================================================
+@pytest.mark.asyncio
+async def test_send_404_fails_over_to_alt_node():
+    player, node = create_mock_player()
+
+    # Primary node consistently returns 404
+    node.send.side_effect = NodeException("Getting errors from Lavalink REST api: HTTP 404 - Not Found")
+
+    # Create alternate node
+    alt_node = voicelink.Node.__new__(voicelink.Node)
+    alt_node._identifier = "backup_node"
+    alt_node._available = True
+    alt_node._session_id = "backup_session_456"
+    alt_node._players = {}
+    alt_node.send = AsyncMock(return_value={"ok": "from_backup"})
+    alt_node.yt_ratelimit = None
+
+    with patch.dict(voicelink.NodePool._nodes, {"primary_node": node, "backup_node": alt_node}, clear=True):
+        player.change_node = AsyncMock(side_effect=lambda ident: setattr(player, "_node", alt_node))
+        res = await player.send(method=RequestMethod.GET, query="test")
+
+        assert res == {"ok": "from_backup"}
+        assert player._node == alt_node
+
+
+# =====================================================================
+# 3. Node failover in get_tracks() registering player and dispatching voice
+# =====================================================================
+@pytest.mark.asyncio
+async def test_get_tracks_failover_registers_and_dispatches():
+    player, node = create_mock_player()
+    player._dispatch_voice_update = AsyncMock()
+
+    # Primary node fails get_tracks
+    node.get_tracks.side_effect = NodeException("HTTP 500 - Internal Server Error")
+
+    # Alt node succeeds
+    alt_node = voicelink.Node.__new__(voicelink.Node)
+    alt_node._identifier = "working_node"
+    alt_node._available = True
+    alt_node._players = {}
+    dummy_track = voicelink.Track(track_id="track_id_123", info={
+        "identifier": "123", "title": "Failover Track", "author": "Artist",
+        "length": 120000, "isStream": False, "uri": "https://example.com/123",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    })
+    alt_node.get_tracks = AsyncMock(return_value=[dummy_track])
+
+    with patch.dict(voicelink.NodePool._nodes, {"primary_node": node, "working_node": alt_node}, clear=True):
+        tracks = await player.get_tracks("some query")
+
+        assert tracks == [dummy_track]
+        assert player._node == alt_node
+        assert alt_node._players.get(player.guild.id) == player
+        player._dispatch_voice_update.assert_awaited_once_with(player._voice_state)
+
+
+# =====================================================================
+# 4. on_voicelink_track_exception clears stuck state and advances queue
+# =====================================================================
+@pytest.mark.asyncio
+async def test_on_voicelink_track_exception_unsticks_and_advances():
+    player, _ = create_mock_player()
+    player._track_is_stuck = True
+    player._current = MagicMock()
+    listeners = Listeners(player._bot)
+
+    track = MagicMock()
+    track.title = "Blocked YouTube Video"
+    track.author = "Artist"
+    track._recovered = False
+
+    # Simulate SoundCloud recovery also failing
+    player.get_tracks = AsyncMock(return_value=None)
+
+    await listeners.on_voicelink_track_exception(
+        player=player,
+        track=track,
+        error={"message": "This video requires login (AllClientsFailedException)"}
+    )
+
+    # Stuck state must be cleared, current reset, and do_next awaited
+    assert player._track_is_stuck is False
+    assert player._current is None
+    player.do_next.assert_awaited_once()
+
+
+# =====================================================================
+# 5. Embed URL sanitization preventing scheme 'none'
+# =====================================================================
+def test_sanitize_url_helper():
+    assert _sanitize_url(None) is None
+    assert _sanitize_url("") is None
+    assert _sanitize_url("none") is None
+    assert _sanitize_url("None") is None
+    assert _sanitize_url("null") is None
+    assert _sanitize_url("spotify:track:123") is None
+    assert _sanitize_url("http://example.com") == "http://example.com"
+    assert _sanitize_url("https://open.spotify.com/track/123") == "https://open.spotify.com/track/123"
+
+
+def test_placeholder_build_embed_sanitizes_invalid_urls():
+    embed_form = {
+        "author": {"name": "Author", "url": "none", "icon_url": "None"},
+        "title": {"name": "Test Track", "url": "none"},
+        "thumbnail": "None",
+        "footer": {"text": "Footer", "icon_url": "none"}
+    }
+    placeholder = MagicMock()
+    placeholder.variables = {}
+    placeholder.replace = lambda val, rv: val
+
+    embed = PlayerPlaceholder.build_embed(embed_form, placeholder)
+
+    assert embed.url is None
+    assert embed.author.url is None
+    assert embed.author.icon_url is None
+    assert embed.thumbnail.url is None
+    assert embed.footer.icon_url is None
+
+
+def test_player_build_embed_sanitizes_bad_embed_url():
+    player, _ = create_mock_player()
+    with patch.object(PlayerPlaceholder, "build_embed") as mock_build:
+        import discord
+        bad_embed = discord.Embed(title="Some Title", description="Some Desc", url="https://example.com")
+        bad_embed.url = "none"
+        mock_build.return_value = bad_embed
+
+        res_embed = player.build_embed()
+        assert res_embed.url is None
+
+
+# =====================================================================
+# 6. Immediate interaction deferment in context menu _play
+# =====================================================================
+@pytest.mark.asyncio
+async def test_context_menu_play_defers_immediately():
+    bot = MagicMock()
+    basic_cog = Basic(bot)
+
+    async def dummy_send(*args, **kwargs):
+        pass
+
+    interaction = MagicMock()
+    interaction.response = MagicMock()
+    interaction.response.is_done = MagicMock(return_value=False)
+    interaction.response.defer = AsyncMock()
+    interaction.response.send_message = dummy_send
+    interaction.followup = MagicMock()
+    interaction.followup.send = dummy_send
+
+    message = MagicMock()
+    message.content = ""
+    message.attachments = []
+
+    with patch("voicelink.mongodb.MongoDBHandler.get_settings", new=AsyncMock(return_value={})):
+        # Calling _play with empty content should defer first before failing
+        await basic_cog._play(interaction, message)
+
+    interaction.response.defer.assert_awaited_once()
+
+
+# =====================================================================
+# 7. Lavalink decode mismatch recovery in player.play()
+# =====================================================================
+@pytest.mark.asyncio
+async def test_play_decode_mismatch_recovery():
+    player, node = create_mock_player()
+
+    track = voicelink.Track(track_id="old_incompatible_track_id", info={
+        "identifier": "vid123", "title": "Tamil Song", "author": "Singer",
+        "length": 180000, "isStream": False, "uri": "https://www.youtube.com/watch?v=vid123",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    }, requester=MagicMock(id=111))
+
+    # First send raises decode mismatch error, second succeeds
+    fresh_track = voicelink.Track(track_id="new_compatible_track_id", info={
+        "identifier": "vid123", "title": "Tamil Song", "author": "Singer",
+        "length": 180000, "isStream": False, "uri": "https://www.youtube.com/watch?v=vid123",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    }, requester=track.requester)
+
+    node.get_tracks.return_value = [fresh_track]
+
+    call_count = 0
+    async def mock_send(method, query=None, data=None):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            raise NodeException("Failed to decode track due to a mismatching version or missing plugin")
+        return {"ok": True}
+
+    player.send = AsyncMock(side_effect=mock_send)
+
+    played = await player.play(track)
+
+    assert played == track
+    assert track.track_id == "new_compatible_track_id"
+    assert player.send.call_count == 2

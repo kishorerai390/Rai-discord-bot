@@ -244,10 +244,19 @@ class Listeners(commands.Cog):
                 except Exception as rec_err:
                     func.logger.warning(f"[Recovery] Failed for '{track.title}': {rec_err}")
 
-            player._track_is_stuck = True
-            await player.context.send(f"{error['message']} The next song will begin in the next 5 seconds.", delete_after=10)
-        except Exception:
-            pass
+            if getattr(player, "context", None):
+                err_msg = error.get('message', 'Audio stream error') if isinstance(error, dict) else str(error)
+                try:
+                    await player.context.send(f"⚠️ {err_msg}. The next song will begin shortly.", delete_after=10)
+                except Exception:
+                    pass
+        except Exception as e:
+            func.logger.warning(f"Error handling track exception: {e}")
+        finally:
+            player._track_is_stuck = False
+            player._current = None
+            await asyncio.sleep(2.0)
+            await player.do_next()
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
