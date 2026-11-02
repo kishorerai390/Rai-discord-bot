@@ -87,7 +87,8 @@ class Task(commands.Cog):
         if now_utc.hour == 20 and 28 <= now_utc.minute <= 32:
             try:
                 pool = voicelink.NodePool()
-                for player in list(pool.players.values()):
+                players = [player for node in pool.nodes.values() for player in node.players.values()]
+                for player in players:
                     if player.is_playing and player.context:
                         ch = getattr(player.context, 'channel', None)
                         if ch:
@@ -112,7 +113,8 @@ class Task(commands.Cog):
         try:
             from features.growing_bond import check_milestone, touch_server
             pool = voicelink.NodePool()
-            for player in list(pool.players.values()):
+            players = [player for node in pool.nodes.values() for player in node.players.values()]
+            for player in players:
                 gid = player.guild.id
                 touch_server(gid)
                 result = check_milestone(gid)
