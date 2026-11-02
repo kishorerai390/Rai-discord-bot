@@ -311,3 +311,57 @@ async def test_play_decode_mismatch_recovery():
     assert played == track
     assert track.track_id == "new_compatible_track_id"
     assert player.send.call_count == 2
+
+
+# =====================================================================
+# 8. Synced LRC lyrics parsing & payload structuring
+# =====================================================================
+def test_lyrics_service_lrc_parsing_and_strip():
+    from music_bot.services.lyrics_service import LyricsService
+    lrc = "[00:10.50] Opening line\n[01:05.20] Chorus section\n[invalid] Not a time\n[02:15.00] Final outro"
+
+    parsed = LyricsService.parse_lrc(lrc)
+    assert len(parsed) == 3
+    assert parsed[0] == {"time_ms": 10500, "time_sec": 10.5, "text": "Opening line"}
+    assert parsed[1] == {"time_ms": 65200, "time_sec": 65.2, "text": "Chorus section"}
+    assert parsed[2] == {"time_ms": 135000, "time_sec": 135.0, "text": "Final outro"}
+
+    stripped = LyricsService.strip_lrc_timestamps(lrc)
+    assert "Opening line" in stripped
+    assert "Chorus section" in stripped
+    assert "[00:10.50]" not in stripped
+
+
+# =====================================================================
+# 9. Self-healing watchdog unfreezes stalled queue
+# =====================================================================
+@pytest.mark.asyncio
+async def test_watchdog_unfreezes_stalled_queue():
+    bot = MagicMock()
+    bot.is_closed = MagicMock(side_effect=[False, True])  # Run 1 iteration
+    bot.wait_until_ready = AsyncMock()
+
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    player._is_connected = True
+    player._current = None
+    player._track_is_stuck = True
+
+    # Put a track in queue
+    dummy_track = voicelink.Track(track_id="t1", info={
+        "identifier": "1", "title": "Stalled Song", "author": "Artist",
+        "length": 100000, "isStream": False, "uri": "https://example.com/1",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    })
+    player.queue.put(dummy_track)
+
+    guild = MagicMock()
+    guild.id = 12345
+    guild.voice_client = player
+    bot.guilds = [guild]
+
+    with patch("asyncio.sleep", new=AsyncMock()):
+        await listeners.self_healing_watchdog()
+
+    assert player._track_is_stuck is False
+    player.do_next.assert_awaited_once()

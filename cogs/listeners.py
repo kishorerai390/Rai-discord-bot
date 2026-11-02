@@ -41,6 +41,32 @@ class Listeners(commands.Cog):
 
         bot.loop.create_task(self.start_nodes())
         bot.loop.create_task(self.restore_last_session_players())
+        bot.loop.create_task(self.self_healing_watchdog())
+
+    async def self_healing_watchdog(self) -> None:
+        """Periodic background self-healing monitor for audio nodes and stalled queues."""
+        await self.bot.wait_until_ready()
+        await asyncio.sleep(25)
+        while not self.bot.is_closed():
+            try:
+                # 1. Self-healing stalled queue unfreezer
+                for guild in self.bot.guilds:
+                    player: voicelink.Player = getattr(guild, "voice_client", None)
+                    if player and hasattr(player, "queue") and hasattr(player, "do_next"):
+                        if not player.is_playing and getattr(player, "current", None) is None and not player.queue.is_empty and not getattr(player, "is_paused", False):
+                            func.logger.info(f"[Watchdog] Detected stalled queue in guild {guild.id}. Resuming playback automatically...")
+                            player._track_is_stuck = False
+                            await player.do_next()
+
+                # 2. Reconnection watchdog for disconnected nodes
+                for node in list(self.voicelink._nodes.values()):
+                    if not getattr(node, "_available", False) and getattr(node, "_websocket", None) and node._websocket.closed:
+                        func.logger.info(f"[Watchdog] Attempting reconnection for offline node [{node._identifier}]...")
+                        self.bot.loop.create_task(node.connect())
+            except Exception as e:
+                func.logger.debug(f"[Watchdog] Monitor check error: {e}")
+
+            await asyncio.sleep(60)
         
     async def _connect_node(self, n: dict) -> None:
         ident = n.get("identifier", "LAVALINK")

@@ -2064,13 +2064,13 @@ class MusicApiRouter:
     # 7. LYRICS & TELEMETRY
     # ==========================================
     async def get_lyrics(self, request: web.Request) -> web.Response:
-        """Fetch synced or plain lyrics for the current song."""
+        """Fetch synced or plain lyrics with timed karaoke line arrays for the web player."""
         title = request.query.get("title", "")
         artist = request.query.get("artist", "")
 
         from music_bot.services.lyrics_service import LyricsService
-        lyrics = await LyricsService.fetch_lyrics(title, artist)
-        return json_success({"lyrics": lyrics or "No lyrics available for this song."})
+        payload = await LyricsService.fetch_lyrics_payload(title, artist)
+        return json_success(payload)
 
     async def get_stats(self, request: web.Request) -> web.Response:
         """Observability telemetry: latency, active sessions, audio engine stats."""
