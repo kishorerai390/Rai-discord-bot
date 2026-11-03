@@ -73,6 +73,8 @@ import {
   Zap,
   ThumbsUp,
   Mic2,
+  Mic,
+  MicOff,
   Megaphone,
 } from 'lucide-react';
 
@@ -227,6 +229,117 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [globalAnnouncement, setGlobalAnnouncement] = useState<{ active: boolean; message: string; type?: 'info' | 'warning' | 'success' | 'danger' } | null>(null);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+  const [isVoiceListening, setIsVoiceListening] = useState(false);
+  const [voiceFeedback, setVoiceFeedback] = useState<string | null>(null);
+
+  const startVoiceAssistance = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      notify('Voice recognition is not supported in this browser. Please use Chrome, Edge, or Safari.', 'warning');
+      return;
+    }
+
+    if (isVoiceListening) {
+      setIsVoiceListening(false);
+      setVoiceFeedback(null);
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'en-US';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        setIsVoiceListening(true);
+        setVoiceFeedback('Listening... Speak a command or song title!');
+        notify('🎙️ Voice Assistant active! Say "Play [song]", "Pause", "Skip", or "Volume 50"', 'info');
+      };
+
+      recognition.onresult = (event: any) => {
+        const transcript = event.results?.[0]?.[0]?.transcript?.trim() || '';
+        setIsVoiceListening(false);
+        if (transcript) {
+          setVoiceFeedback(`Heard: "${transcript}"`);
+          handleVoiceCommand(transcript);
+        }
+      };
+
+      recognition.onerror = (event: any) => {
+        setIsVoiceListening(false);
+        setVoiceFeedback(null);
+        if (event.error !== 'no-speech') {
+          notify(`Voice recognition notice: ${event.error}`, 'warning');
+        }
+      };
+
+      recognition.onend = () => {
+        setIsVoiceListening(false);
+      };
+
+      recognition.start();
+    } catch (err: any) {
+      setIsVoiceListening(false);
+      notify('Failed to activate microphone: ' + (err?.message || 'Access denied'), 'danger');
+    }
+  };
+
+  const handleVoiceCommand = (raw: string) => {
+    const text = raw.toLowerCase().trim();
+    notify(`🎙️ Voice: "${raw}"`, 'music');
+
+    if (/^(pause|pause music|hold on|stop playing)$/i.test(text)) {
+      runLiveControl('PAUSE');
+      return;
+    }
+    if (/^(resume|continue|unpause)$/i.test(text)) {
+      runLiveControl('RESUME');
+      return;
+    }
+    if (/^(skip|next|skip track|next song)$/i.test(text)) {
+      runLiveControl('SKIP');
+      return;
+    }
+    if (/^(previous|back|replay|previous song)$/i.test(text)) {
+      runLiveControl('PREVIOUS');
+      return;
+    }
+    if (/^(shuffle|randomize|mix)$/i.test(text)) {
+      runLiveControl('SHUFFLE');
+      return;
+    }
+    if (/^(stop|leave|clear)$/i.test(text)) {
+      handleStop();
+      return;
+    }
+
+    const volMatch = text.match(/volume\s*(?:to\s*)?(\d+)/i) || text.match(/set\s*volume\s*to\s*(\d+)/i);
+    if (volMatch && volMatch[1]) {
+      const v = parseInt(volMatch[1], 10);
+      if (!isNaN(v)) {
+        handleVolume(Math.min(150, Math.max(0, v)), true);
+        return;
+      }
+    }
+    if (/^(mute|silence)$/i.test(text)) {
+      handleVolume(0, true);
+      return;
+    }
+
+    let query = raw;
+    const playPrefix = /^(?:rem\s+)?(?:please\s+)?(?:play|stream|listen to|queue|put on|find)\s+(.+)/i.exec(raw);
+    if (playPrefix && playPrefix[1]) {
+      query = playPrefix[1].trim();
+    } else {
+      query = raw.replace(/^rem\s+/i, '').trim();
+    }
+
+    if (query) {
+      setTrackQuery(query);
+      handlePlayQuery(query);
+    }
+  };
 
   // Extract adaptive colors from current album thumbnail
   useEffect(() => {
@@ -1300,6 +1413,15 @@ export default function App() {
                     onChange={e => setTrackQuery(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter') handlePlayQuery(); }}
                   />
+                  <button
+                    type="button"
+                    className={`voice-assistant-btn ${isVoiceListening ? 'is-listening' : ''}`}
+                    onClick={startVoiceAssistance}
+                    title={isVoiceListening ? 'Listening... click to stop' : 'Voice Assistant: Speak to search or control'}
+                    aria-label="Voice Assistant"
+                  >
+                    {isVoiceListening ? <MicOff size={17} /> : <Mic size={17} />}
+                  </button>
                   <button className="primary-button" onClick={() => handlePlayQuery()}>
                     {Boolean(liveSession?.is_playing || liveSession?.current_track || liveSession?.is_active) ? (
                       <>
@@ -2320,6 +2442,15 @@ export default function App() {
                         onKeyDown={e => { if (e.key === 'Enter') handlePlayQuery(); }}
                         style={{ flex: 1, padding: '10px 14px', borderRadius: 12, background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.1)', color: '#fff' }}
                       />
+                      <button
+                        type="button"
+                        className={`voice-assistant-btn ${isVoiceListening ? 'is-listening' : ''}`}
+                        onClick={startVoiceAssistance}
+                        title={isVoiceListening ? 'Listening... click to stop' : 'Voice Assistant: Speak to search or control'}
+                        aria-label="Voice Assistant"
+                      >
+                        {isVoiceListening ? <MicOff size={17} /> : <Mic size={17} />}
+                      </button>
                       <button className="primary-button" style={{ padding: '0 20px', borderRadius: 12 }} onClick={() => handlePlayQuery()}>Stream</button>
                     </div>
                   </div>

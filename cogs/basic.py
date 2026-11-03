@@ -1244,6 +1244,41 @@ class Basic(commands.Cog):
         embed.set_footer(text="Rem 🎧💜 • Your Anime Music Companion", icon_url=bot_avatar)
         await dispatch_message(ctx, embed)
 
+    @commands.hybrid_command(name="voiceassistant", aliases=["voicehelp", "va", "voicecontrol"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def voiceassistant(self, ctx: commands.Context) -> None:
+        "Shows hands-free voice assistance commands and web microphone controls."
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
+
+        bot_avatar = self.bot.user.display_avatar.url if self.bot and self.bot.user else "https://rai-discord-bot.onrender.com/public/rem_avatar_static.png"
+        embed = discord.Embed(
+            title="🎙️ Rem Hands-Free Voice Assistance Guide",
+            description=(
+                "**Control Rem completely hands-free while gaming!**\n\n"
+                "### 🌐 Web Dashboard Voice Control\n"
+                "• Click the glowing **Microphone icon (🎙️)** in the web dashboard search deck.\n"
+                "• Speak any command directly into your headset or laptop mic!\n\n"
+                "### 🗣️ Supported Spoken Commands\n"
+                "• `\"Play [Song or Artist]\"` — Instantly queues or plays any track\n"
+                "• `\"Pause\"` / `\"Resume\"` — Toggles playback without alt-tabbing\n"
+                "• `\"Skip\"` / `\"Next song\"` — Skips to the next track\n"
+                "• `\"Previous\"` — Replays the previous track\n"
+                "• `\"Volume [0-150]\"` — E.g. *\"Volume 80\"* or *\"Mute\"\n"
+                "• `\"Shuffle\"` — Randomizes the current queue\n"
+                "• `\"Stop\"` — Halts audio playback and clears player\n\n"
+                "### 🌸 AI Anime DJ Mode\n"
+                "• Run `/aidj on` to have Rem introduce every song with anime maid banter and party announcements!"
+            ),
+            color=Config().embed_color
+        )
+        embed.set_thumbnail(url=bot_avatar)
+        embed.set_footer(text="Rem Voice Assistance • Zero-lag hands-free gaming control", icon_url=bot_avatar)
+        await dispatch_message(ctx, embed)
+
     @commands.hybrid_command(name="radio", aliases=["station", "live"])
     @app_commands.describe(station="Choose a 24/7 anime or lofi radio stream station.")
     @app_commands.choices(station=[
