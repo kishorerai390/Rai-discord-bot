@@ -74,3 +74,4 @@ export const GenreShelves: React.FC<GenreShelvesProps> = ({
     </section>
   );
 };
+

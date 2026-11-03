@@ -81,3 +81,4 @@ export async function initDiscordSdk(): Promise<ActivityContext> {
     isMock: true,
   };
 }
+

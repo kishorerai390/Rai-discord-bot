@@ -1,0 +1,12 @@
+# Netlify configuration for Rem Discord Activity
+# Builds the React client located in discord-activity/client
+
+[build]
+  # Netlify will run this command before publishing
+  command = "cd discord-activity/client && npm ci && npm run build"
+  # The folder that contains the final static files to serve
+  publish = "discord-activity/client/dist"
+
+# Optional: set Node.js version
+[build.environment]
+  NODE_VERSION = "20"

@@ -43,3 +43,4 @@ export interface Participant {
   avatar?: string | null;
   global_name?: string | null;
 }
+

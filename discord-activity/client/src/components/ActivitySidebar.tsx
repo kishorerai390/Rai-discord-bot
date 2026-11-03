@@ -107,3 +107,4 @@ export const ActivitySidebar: React.FC<ActivitySidebarProps> = ({
     </aside>
   );
 };
+

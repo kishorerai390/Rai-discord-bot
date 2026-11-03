@@ -89,3 +89,4 @@ def test_discord_sdk_initialization_presence():
     assert "discordSdk.ready()" in content
     assert "authorize" in content
     assert "authenticate" in content
+

@@ -84,3 +84,4 @@ export const ActivityHeader: React.FC<ActivityHeaderProps> = ({
     </header>
   );
 };
+

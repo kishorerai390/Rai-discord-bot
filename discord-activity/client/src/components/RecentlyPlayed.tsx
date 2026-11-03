@@ -64,3 +64,4 @@ export const RecentlyPlayed: React.FC<RecentlyPlayedProps> = ({
     </section>
   );
 };
+
