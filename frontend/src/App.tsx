@@ -73,6 +73,7 @@ import {
   Zap,
   ThumbsUp,
   Mic2,
+  Megaphone,
 } from 'lucide-react';
 
 type Page = 'overview' | 'live' | 'soundboard' | 'commands' | 'history' | 'settings' | 'owner' | 'premium';
@@ -224,6 +225,8 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [discordAccount, setDiscordAccount] = useState<any | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [globalAnnouncement, setGlobalAnnouncement] = useState<{ active: boolean; message: string; type?: 'info' | 'warning' | 'success' | 'danger' } | null>(null);
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
 
   // Extract adaptive colors from current album thumbnail
   useEffect(() => {
@@ -494,13 +497,18 @@ export default function App() {
         const activeId = liveGuildId || (guilds[0] ? String(guilds[0].id) : '');
         if (!activeId) return;
 
-        // 2. Fetch live session, queue, stats, and real server voice channels in parallel
-        const [sessionRes, queueRes, statsRes, vcRes] = await Promise.all([
+        // 2. Fetch live session, queue, stats, real server voice channels, and global announcement in parallel
+        const [sessionRes, queueRes, statsRes, vcRes, annRes] = await Promise.all([
           api.get('/api/music/session?guild_id=' + encodeURIComponent(activeId)),
           api.get('/api/music/queue?guild_id=' + encodeURIComponent(activeId)),
           api.get('/api/music/stats'),
           api.get('/api/music/voice-channels?guild_id=' + encodeURIComponent(activeId)),
+          api.get('/api/music/announcement'),
         ]);
+
+        if (annRes?.data?.data) {
+          setGlobalAnnouncement(annRes.data.data);
+        }
 
         if (!active) return;
         if (sessionRes.data?.data) {
@@ -1201,6 +1209,24 @@ export default function App() {
             ) : null}
           </div>
         </header>
+
+        {/* Global Operational Announcement Banner */}
+        {globalAnnouncement?.active && globalAnnouncement?.message && !announcementDismissed && (
+          <div className={`global-announcement-banner banner-${globalAnnouncement.type || 'info'}`}>
+            <div className="announcement-content">
+              <Megaphone size={16} className="announcement-icon" />
+              <span>{globalAnnouncement.message}</span>
+            </div>
+            <button
+              className="announcement-dismiss"
+              onClick={() => setAnnouncementDismissed(true)}
+              aria-label="Dismiss announcement"
+              title="Dismiss announcement"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
 
         {/* Page Content Body */}
         <div className="page-content">
