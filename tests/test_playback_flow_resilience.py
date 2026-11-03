@@ -609,7 +609,7 @@ async def test_on_voicelink_track_end_ignores_recovered_track():
 
 
 def test_visual_effects_suite_rendered_in_ui():
-    """Verify Raycast spotlight, laser beam, soundwave visualizer, and aurora backdrop are bundled in UI_HTML."""
+    """Verify Raycast spotlight, laser beam, soundwave visualizer, tonearm, VU meter, particle equalizer, karaoke, mini player, and DJ filters in UI_HTML."""
     from web.ui import UI_HTML
     assert "spotlight-card" in UI_HTML
     assert "laser-border-beam" in UI_HTML
@@ -623,3 +623,53 @@ def test_visual_effects_suite_rendered_in_ui():
     assert "vu-needle-right" in UI_HTML
     assert "social-voice-dock" in UI_HTML
     assert "emoji-reaction-pill" in UI_HTML
+    assert "audio-particle-canvas" in UI_HTML
+    assert "karaoke-drawer-panel" in UI_HTML
+    assert "mini-floating-player-dock" in UI_HTML
+    assert "dj-filter-deck" in UI_HTML
+    assert "voice-room-listeners-wrap" in UI_HTML
+    assert "favorites-drawer" in UI_HTML
+    assert "quick-soundboard-strip" in UI_HTML
+
+
+@pytest.mark.asyncio
+async def test_reaction_and_vote_skip_and_dsp_filters_backend():
+    """Verify /api/music/reaction, VOTE_SKIP control, and extended DSP filters."""
+    from web.music_api import MusicApiRouter
+    auth_mock = MagicMock()
+    auth_mock.get_session_user = AsyncMock(return_value={"user_id": "999", "username": "Tester", "is_admin": True})
+    bot_mock = MagicMock()
+    router = MusicApiRouter(auth_manager=auth_mock, bot=bot_mock)
+    router.db = MagicMock()
+    router.db.connect = AsyncMock()
+    router.db.submit_web_action = AsyncMock(return_value="act_1")
+    router.db.mark_web_action_completed = AsyncMock()
+    router._verify_guild_access = AsyncMock(return_value=True)
+    router._require_authenticated_user = AsyncMock(return_value={"user_id": "999", "username": "Tester", "is_admin": True})
+
+    # 1. Test Reaction endpoint
+    req_react = MagicMock()
+    req_react.headers = {"X-Session-Token": "tok1"}
+    req_react.cookies = {}
+    req_react.query = {}
+    req_react.json = AsyncMock(return_value={"guild_id": "12345", "emoji": "💜"})
+    res_react = await router.post_reaction(req_react)
+    assert res_react.status == 200
+
+    # 2. Test VOTE_SKIP control
+    req_skip = MagicMock()
+    req_skip.headers = {"X-Session-Token": "tok1"}
+    req_skip.cookies = {}
+    req_skip.query = {}
+    req_skip.json = AsyncMock(return_value={"guild_id": "12345", "action": "VOTE_SKIP"})
+    res_skip = await router.dispatch_control(req_skip)
+    assert res_skip.status == 200
+
+    # 3. Test DSP Filter control (Bass Boost)
+    req_filter = MagicMock()
+    req_filter.headers = {"X-Session-Token": "tok1"}
+    req_filter.cookies = {}
+    req_filter.query = {}
+    req_filter.json = AsyncMock(return_value={"guild_id": "12345", "action": "FILTER", "preset": "bassboost_low"})
+    res_filter = await router.dispatch_control(req_filter)
+    assert res_filter.status == 200

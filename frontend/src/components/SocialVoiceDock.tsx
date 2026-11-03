@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { api } from '../api';
 
 interface FloatingEmoji {
   id: number;
@@ -8,7 +9,12 @@ interface FloatingEmoji {
 
 const EMOJI_PRESETS = ['💜', '🔥', '✨', '🌸', '🎉', '🎧'];
 
-export const SocialVoiceDock: React.FC = () => {
+interface SocialVoiceDockProps {
+  guildId?: string;
+  onReact?: (emoji: string) => void;
+}
+
+export const SocialVoiceDock: React.FC<SocialVoiceDockProps> = ({ guildId, onReact }) => {
   const [activeEmojis, setActiveEmojis] = useState<FloatingEmoji[]>([]);
 
   const triggerFloatingEmoji = (emoji: string) => {
@@ -19,6 +25,16 @@ export const SocialVoiceDock: React.FC = () => {
     setTimeout(() => {
       setActiveEmojis(prev => prev.filter(e => e.id !== id));
     }, 2400);
+
+    if (onReact) onReact(emoji);
+
+    if (guildId) {
+      // Fire-and-forget sync to backend/Discord
+      api.post('/api/music/reaction', {
+        guild_id: guildId,
+        emoji,
+      }).catch(() => {});
+    }
   };
 
   return (

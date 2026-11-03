@@ -89,3 +89,4 @@ export const TurntableVUMeter: React.FC<TurntableVUMeterProps> = ({
 };
 
 export default TurntableVUMeter;
+

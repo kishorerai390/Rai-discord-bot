@@ -659,6 +659,7 @@ class MusicApiRouter:
                 "volume": 80,
                 "loop_mode": "off",
                 "eq_preset": "Flat",
+                "audio_filter": None,
                 "queue_count": 0,
                 "history_count": 0,
                 "auto_dj": False,
@@ -667,6 +668,8 @@ class MusicApiRouter:
                 "voice_channel_name": None,
                 "channel_name": None,
                 "voice_status": "Disconnected",
+                "listeners": voice_listeners,
+                "listener_count": len(voice_listeners),
                 "last_error": None,
                 "permissions": perms,
                 "signature_symbol": "vr_headset",
@@ -727,8 +730,8 @@ class MusicApiRouter:
                     "remaining_seconds": max(0, total - elapsed) if total > 0 else 0,
                     "volume": getattr(vl_player, "volume", 100),
                     "loop_mode": getattr(getattr(getattr(vl_player, "queue", None), "_repeat", None), "mode", None).name.lower() if hasattr(vl_player, "queue") else "off",
-                    "eq_preset": "Flat",
-                    "audio_filter": None,
+                    "eq_preset": getattr(vl_player, "_active_filter_tag", "Flat"),
+                    "audio_filter": getattr(vl_player, "_active_filter_tag", "Flat"),
                     "queue_count": q_cnt,
                     "history_count": 0,
                     "auto_dj": getattr(vl_player, "autoplay", False),
@@ -861,7 +864,8 @@ class MusicApiRouter:
             "remaining_seconds": 0,
             "volume": getattr(vl_player, "volume", db_vol) if vl_player else db_vol,
             "loop_mode": "off",
-            "eq_preset": "Flat",
+            "eq_preset": getattr(vl_player, "_active_filter_tag", "Flat") if vl_player else "Flat",
+            "audio_filter": getattr(vl_player, "_active_filter_tag", None) if vl_player else None,
             "queue_count": 0,
             "history_count": 0,
             "auto_dj": getattr(vl_player, "autoplay", db_auto) if vl_player else db_auto,
@@ -870,6 +874,8 @@ class MusicApiRouter:
             "voice_channel_name": vc_name,
             "channel_name": vc_name,
             "voice_status": voice_status,
+            "listeners": voice_listeners,
+            "listener_count": len(voice_listeners),
             "last_error": None,
             "permissions": perms,
             "signature_symbol": getattr(__import__("music_bot.services.presence_service", fromlist=["DynamicPresenceService"]).DynamicPresenceService, "_signature_symbol", "vr_headset"),
@@ -1741,28 +1747,88 @@ class MusicApiRouter:
                         self._broadcast_music_update(str(guild_id_val), action)
                         return json_success({"action_id": action_id, "action": action, "status": "PREVIOUS", "message": msg})
 
-                    elif action == "FILTER":
-                        preset = (payload.get("preset") or payload.get("filter") or "flat").lower()
+                    elif action in ("FILTER", "SET_FILTER"):
+                        preset = str(payload.get("preset") or payload.get("filter") or "flat").lower().strip()
                         import voicelink
                         avail = voicelink.Filters.get_available_filters()
-                        if preset in ("flat", "none", "off", "reset"):
-                            try:
+
+                        try:
+                            if hasattr(vl_player, "reset_filter"):
                                 await vl_player.reset_filter()
-                            except Exception:
-                                pass
+                            elif hasattr(vl_player, "reset_filters"):
+                                await vl_player.reset_filters()
+                        except Exception:
+                            pass
+
+                        filter_inst = None
+                        if preset in ("flat", "none", "off", "reset", "normal"):
+                            preset_name = "Flat"
                             msg = "Reset audio filters to Flat / Normal 🎛️"
+                        elif preset in ("bassboost_low", "bass_low"):
+                            levels = [(0, 0.15), (1, 0.12), (2, 0.10), (3, 0.05), (4, 0.0)]
+                            filter_inst = voicelink.Equalizer(tag="bassboost_low", levels=levels)
+                            preset_name = "Bass Boost (Low)"
+                            msg = "Applied DSP Filter: Bass Boost (Low) 🔊"
+                        elif preset in ("bassboost_heavy", "bassboost", "bassboost_max", "bass_heavy"):
+                            levels = [(0, 0.45), (1, 0.35), (2, 0.25), (3, 0.15), (4, 0.10)]
+                            filter_inst = voicelink.Equalizer(tag="bassboost_heavy", levels=levels)
+                            preset_name = "Bass Boost (Max)"
+                            msg = "Applied DSP Filter: Bass Boost (Max) 🔊"
+                        elif preset in ("lofi", "chill"):
+                            filter_inst = voicelink.LowPass(tag="lofi", smoothing=20.0)
+                            preset_name = "Lo-Fi Chill"
+                            msg = "Applied DSP Filter: Lo-Fi Chill ☕"
+                        elif preset in ("8d", "rotation"):
+                            filter_inst = voicelink.Rotation(tag="8d", rotation_hertz=0.2)
+                            preset_name = "8D Audio"
+                            msg = "Applied DSP Filter: 8D Spatial Audio 🎧"
                         elif preset in avail:
                             try:
                                 filter_inst = avail[preset]()
-                                await vl_player.add_filter(filter=filter_inst)
-                                msg = f"Applied DSP Filter: {preset.title()} 🎛️"
-                            except Exception as flt_err:
-                                msg = f"Filter {preset} set ({flt_err})"
+                                preset_name = preset.title()
+                                msg = f"Applied DSP Filter: {preset_name} 🎛️"
+                            except Exception:
+                                preset_name = preset.title()
+                                msg = f"Filter {preset_name} configured 🎛️"
                         else:
-                            msg = f"Filter {preset} updated 🎛️"
-                        await self.db.mark_web_action_completed(action_id, {"status": "filter_applied", "preset": preset})
-                        self._broadcast_music_update(str(guild_id_val), action, extra={"preset": preset})
-                        return json_success({"action_id": action_id, "action": action, "status": "FILTER_APPLIED", "preset": preset, "message": msg})
+                            preset_name = preset.title()
+                            msg = f"Filter {preset_name} updated 🎛️"
+
+                        if filter_inst and hasattr(vl_player, "add_filter"):
+                            try:
+                                await vl_player.add_filter(filter=filter_inst)
+                            except Exception as flt_err:
+                                logger.warning(f"Filter error: {flt_err}")
+
+                        setattr(vl_player, "_active_filter_tag", preset_name)
+                        if session:
+                            session.audio_filter = preset_name
+                            session.eq_preset = preset_name
+                        await self.db.mark_web_action_completed(action_id, {"status": "filter_applied", "preset": preset_name})
+                        self._broadcast_music_update(str(guild_id_val), "FILTER", extra={"preset": preset_name, "filter": preset_name})
+                        return json_success({"action_id": action_id, "action": action, "status": "FILTER_APPLIED", "preset": preset_name, "filter": preset_name, "message": msg})
+
+                    elif action == "VOTE_SKIP":
+                        if not hasattr(self, "_skip_votes"):
+                            self._skip_votes = {}
+                        guild_votes = self._skip_votes.setdefault(guild_id_int, set())
+                        guild_votes.add(str(user_id))
+                        ch_members = [m for m in getattr(getattr(vl_player, "channel", None), "members", []) if not getattr(m, "bot", False)]
+                        total_listeners = len(ch_members) if ch_members else 1
+                        needed = max(1, (total_listeners + 1) // 2)
+
+                        if len(guild_votes) >= needed:
+                            guild_votes.clear()
+                            await vl_player.stop()
+                            status_str = "SKIPPED"
+                            msg = f"Vote skip passed ({len(guild_votes)}/{needed})! Skipping track ⏭️"
+                        else:
+                            status_str = "VOTED"
+                            msg = f"Vote registered ({len(guild_votes)}/{needed} needed) 👍"
+
+                        await self.db.mark_web_action_completed(action_id, {"status": status_str, "votes": len(guild_votes), "needed": needed})
+                        self._broadcast_music_update(str(guild_id_val), "VOTE_SKIP", extra={"votes": len(guild_votes), "needed": needed})
+                        return json_success({"action_id": action_id, "action": action, "status": status_str, "votes": len(guild_votes), "needed": needed, "message": msg})
 
                     elif action == "247_TOGGLE":
                         curr_247 = vl_player.settings.get("24/7", False)
@@ -3048,6 +3114,27 @@ class MusicApiRouter:
         })
 
     # ==========================================
+    async def post_reaction(self, request: web.Request) -> web.Response:
+        """Broadcast an interactive emoji reaction from the web dock."""
+        try:
+            body = await request.json()
+        except Exception:
+            return json_error("INVALID_JSON", "Request body must be valid JSON", 400)
+
+        guild_id_raw = str(body.get("guild_id", "")).strip()
+        emoji = str(body.get("emoji", "")).strip()
+        if not emoji:
+            return json_error("MISSING_EMOJI", "emoji is required", 400)
+
+        user = await self._get_current_user(request)
+        user_name = user.get("username", "Web Member") if user else "Web Member"
+        user_id = user.get("user_id") if user else None
+
+        if guild_id_raw:
+            self._broadcast_music_update(guild_id_raw, "REACTION", extra={"emoji": emoji, "username": user_name, "user_id": user_id})
+
+        return json_success({"status": "OK", "emoji": emoji, "message": f"Reacted {emoji}"})
+
     # 9. SAFE BOT AUTO-UPDATE API
     # ==========================================
     async def get_system_update_status(self, request: web.Request) -> web.Response:

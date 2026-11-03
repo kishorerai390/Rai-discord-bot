@@ -639,6 +639,7 @@ class RaiCommunityOSServer:
         app.router.add_post("/api/music/settings", m.update_guild_settings)
         app.router.add_get("/api/music/soundboard", m.get_soundboard_sounds)
         app.router.add_post("/api/music/soundboard", m.trigger_soundboard)
+        app.router.add_post("/api/music/reaction", m.post_reaction)
         app.router.add_get("/api/music/voice-channels", m.get_voice_channels)
         app.router.add_get("/api/music/sleep-timer", m.get_sleep_timer)
         app.router.add_post("/api/music/sleep-timer", m.set_sleep_timer)

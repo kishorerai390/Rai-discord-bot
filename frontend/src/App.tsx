@@ -10,6 +10,13 @@ import { AudioVisualExperience } from './components/AudioVisualExperience';
 import { SoundwaveVisualizer } from './components/SoundwaveVisualizer';
 import { TurntableVUMeter } from './components/TurntableVUMeter';
 import { SocialVoiceDock } from './components/SocialVoiceDock';
+import { extractColorsFromImage, ExtractedPalette } from './utils/colorExtractor';
+import { AudioParticleEqualizer } from './components/AudioParticleEqualizer';
+import { KaraokeLyricsDrawer } from './components/KaraokeLyricsDrawer';
+import { MiniFloatingPlayer } from './components/MiniFloatingPlayer';
+import { DJFilterDeck } from './components/DJFilterDeck';
+import { VoiceRoomListeners } from './components/VoiceRoomListeners';
+import { FavoritesDrawer } from './components/FavoritesDrawer';
 import {
   Activity,
   AlertCircle,
@@ -63,6 +70,8 @@ import {
   VolumeX,
   X,
   Zap,
+  ThumbsUp,
+  Mic2,
 } from 'lucide-react';
 
 type Page = 'overview' | 'live' | 'soundboard' | 'commands' | 'history' | 'settings' | 'owner' | 'premium';
@@ -153,6 +162,32 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
+  // Advanced Visuals & Community Suite States
+  const [extractedTheme, setExtractedTheme] = useState<ExtractedPalette>({
+    primary: '#a855f7',
+    secondary: '#ec4899',
+    glow: 'rgba(168, 85, 247, 0.45)',
+    border: 'rgba(168, 85, 247, 0.35)',
+    isLight: false,
+  });
+  const [showKaraokeDrawer, setShowKaraokeDrawer] = useState(false);
+  const [showFavoritesDrawer, setShowFavoritesDrawer] = useState(false);
+  const [isScrolledPastDeck, setIsScrolledPastDeck] = useState(false);
+  const [vinylTilt, setVinylTilt] = useState({ x: 0, y: 0, glareX: 50, glareY: 50 });
+
+  const handleVinylMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    const tiltX = (y - 0.5) * -16;
+    const tiltY = (x - 0.5) * 16;
+    setVinylTilt({ x: tiltX, y: tiltY, glareX: x * 100, glareY: y * 100 });
+  };
+
+  const handleVinylMouseLeave = () => {
+    setVinylTilt({ x: 0, y: 0, glareX: 50, glareY: 50 });
+  };
+
   // Live real-time bot data
   const [liveGuilds, setLiveGuilds] = useState<any[]>([]);
   const [liveGuildId, setLiveGuildId] = useState<string>('');
@@ -178,6 +213,27 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [discordAccount, setDiscordAccount] = useState<any | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+
+  // Extract adaptive colors from current album thumbnail
+  useEffect(() => {
+    if (liveSession?.current_track?.thumbnail) {
+      extractColorsFromImage(liveSession.current_track.thumbnail).then(setExtractedTheme);
+    }
+  }, [liveSession?.current_track?.thumbnail]);
+
+  // Track scroll past player deck for Mini PIP Player
+  useEffect(() => {
+    const el = playerDeckRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsScrolledPastDeck(!entry.isIntersecting);
+      },
+      { threshold: 0.15 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // Voice channel real-time state & control flags
   const [voiceChannels, setVoiceChannels] = useState<any[]>([]);
@@ -1183,8 +1239,18 @@ export default function App() {
               {/* Core Music Center: 2-Column Side-by-Side (Player Deck + Voice Hub & Upcoming Queue) */}
               <div className="music-center-grid">
                 {/* Left Column: Primary Music Player Deck */}
-                <section ref={playerDeckRef} className={`panel player-deck-card spotlight-card ${isPlaying ? 'is-streaming' : ''}`}>
+                <section
+                  ref={playerDeckRef}
+                  className={`panel player-deck-card spotlight-card ${isPlaying ? 'is-streaming' : ''}`}
+                  style={{
+                    '--album-primary': extractedTheme.primary,
+                    '--album-secondary': extractedTheme.secondary,
+                    '--album-glow': extractedTheme.glow,
+                    '--album-border': extractedTheme.border,
+                  } as React.CSSProperties}
+                >
                   <div className="laser-border-beam" aria-hidden="true" />
+                  <AudioParticleEqualizer isPlaying={isPlaying} accentColor={extractedTheme.primary} />
                   <PlayerVisualEffects
                     isPlaying={isPlaying}
                     isPaused={isPaused}
@@ -1214,14 +1280,29 @@ export default function App() {
                       </button>
                       <button
                         className="icon-action-btn"
-                        onClick={() => toggleLyrics()}
-                        title="Toggle Lyrics"
-                        style={{ color: showLyrics ? '#a855f7' : '#8c82a2' }}
+                        onClick={() => setShowKaraokeDrawer(true)}
+                        title="Karaoke Synced Lyrics"
+                        style={{ color: showKaraokeDrawer ? '#a855f7' : '#8c82a2' }}
                       >
-                        <FileText size={16} />
+                        <Mic2 size={16} />
+                      </button>
+                      <button
+                        className="icon-action-btn"
+                        onClick={() => setShowFavoritesDrawer(true)}
+                        title="My Favorites & Playlists"
+                        style={{ color: '#ec4899' }}
+                      >
+                        <Heart size={16} fill="currentColor" />
                       </button>
                     </div>
                   </div>
+
+                  {/* Live Voice Room Listeners */}
+                  <VoiceRoomListeners
+                    listeners={liveSession?.listeners}
+                    channelName={liveSession?.voice_channel_name}
+                    className="mb-3"
+                  />
 
                   {/* Volume 0% Muted Banner */}
                   {volume <= 0 && (
@@ -1247,7 +1328,14 @@ export default function App() {
                     <div className={`album-art large violet vinyl-mode ${isPlaying ? 'playing' : isPaused ? 'paused' : 'idle'}`}>
                       <div className={`album-aurora-backdrop ${isPlaying ? 'is-playing' : isPaused ? 'is-paused' : 'is-idle'}`} aria-hidden="true" />
                       {isValidCover(currentTrack?.thumbnail) ? (
-                        <div className="vinyl-disc-wrap">
+                        <div
+                          className="vinyl-disc-wrap"
+                          onMouseMove={handleVinylMouseMove}
+                          onMouseLeave={handleVinylMouseLeave}
+                          style={{
+                            transform: `perspective(800px) rotateX(${vinylTilt.x}deg) rotateY(${vinylTilt.y}deg)`,
+                          }}
+                        >
                           <div className={`vinyl-disc ${isPlaying ? 'spin' : 'paused'}`}>
                             <img
                               src={currentTrack.thumbnail}
@@ -1256,6 +1344,12 @@ export default function App() {
                               onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
                             />
                             <div className="vinyl-groove-overlay" />
+                            <div
+                              className="vinyl-specular-glare"
+                              style={{
+                                background: `radial-gradient(circle at ${vinylTilt.glareX}% ${vinylTilt.glareY}%, rgba(255,255,255,0.45) 0%, transparent 65%)`,
+                              }}
+                            />
                             <div className="vinyl-sheen-overlay" />
                             <div className="vinyl-spindle-center">
                               <div className="spindle-core" />
@@ -1354,6 +1448,28 @@ export default function App() {
                         <button onClick={() => runLiveControl('FORWARD', { seconds: 10 })} title="Forward 10s" aria-label="Forward">
                           <RotateCw size={17} />
                         </button>
+                        <button
+                          onClick={() => runLiveControl('VOTE_SKIP')}
+                          title="Vote to skip current track"
+                          aria-label="Vote Skip"
+                          className="vote-skip-btn"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            background: 'rgba(255,255,255,0.06)',
+                            border: '1px solid rgba(255,255,255,0.1)',
+                            borderRadius: 10,
+                            padding: '4px 8px',
+                            color: '#d4d4d8',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <ThumbsUp size={13} />
+                          <span>Vote Skip</span>
+                        </button>
                         <button onClick={() => runLiveControl('FAVORITE')} title="Add to Favorites" aria-label="Favorite">
                           <Heart size={17} />
                         </button>
@@ -1394,34 +1510,32 @@ export default function App() {
                         </button>
                       </div>
 
-                      {/* Live Audio Filters */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap', marginTop: 12 }}>
-                        <span style={{ fontSize: 10, fontWeight: 700, color: '#8c82a2', textTransform: 'uppercase', letterSpacing: 0.5 }}>Filters:</span>
+                      {/* DJ Audio DSP Filter Deck */}
+                      <DJFilterDeck
+                        activeFilter={liveSession?.audio_filter || liveSession?.eq_preset}
+                        onSelectFilter={(presetId) => runLiveControl('SET_FILTER', { filter: presetId, preset: presetId })}
+                      />
+
+                      {/* Instant SFX Soundboard Quick Strip */}
+                      <div className="quick-soundboard-strip">
+                        <span className="quick-sfx-label">Quick SFX:</span>
                         {[
-                          { id: 'flat', label: 'Flat' },
-                          { id: 'bassboost', label: 'Bass Boost 🔊' },
-                          { id: 'nightcore', label: 'Nightcore ⚡' },
-                          { id: '8d', label: '8D Audio 🎧' },
-                          { id: 'vaporwave', label: 'Vaporwave 🌊' },
-                          { id: 'karaoke', label: 'Karaoke 🎤' },
-                        ].map(flt => (
+                          { id: 'airhorn', name: 'Airhorn', emoji: '📢' },
+                          { id: 'applause', name: 'Applause', emoji: '👏' },
+                          { id: 'badumtss', name: 'Ba-Dum Tss', emoji: '🥁' },
+                          { id: 'anime_wow', name: 'Anime Wow', emoji: '✨' },
+                          { id: 'bruh', name: 'Bruh', emoji: '🗿' },
+                          { id: 'rem_victory', name: 'Rem Yay!', emoji: '🌸' },
+                        ].map(sfx => (
                           <button
-                            key={flt.id}
+                            key={sfx.id}
                             type="button"
-                            onClick={() => runLiveControl('SET_FILTER', { filter: flt.id })}
-                            style={{
-                              background: (liveSession?.eq_preset?.toLowerCase() === flt.id || (flt.id === 'flat' && (!liveSession?.eq_preset || liveSession.eq_preset === 'Flat'))) ? 'linear-gradient(135deg, #a855f7, #ec4899)' : 'rgba(255,255,255,0.06)',
-                              border: '1px solid rgba(255,255,255,0.1)',
-                              color: '#fff',
-                              borderRadius: 14,
-                              padding: '3px 9px',
-                              fontSize: 10,
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease'
-                            }}
+                            className="quick-sfx-btn"
+                            onClick={() => triggerSoundboard(sfx.id)}
+                            title={`Play ${sfx.name} in voice channel`}
                           >
-                            {flt.label}
+                            <span>{sfx.emoji}</span>
+                            <span>{sfx.name}</span>
                           </button>
                         ))}
                       </div>
@@ -1448,7 +1562,7 @@ export default function App() {
                       </div>
 
                       {/* Live Social Emoji Reaction Dock */}
-                      <SocialVoiceDock />
+                      <SocialVoiceDock guildId={liveGuildId} />
                     </div>
                   </div>
 
@@ -2578,6 +2692,43 @@ export default function App() {
           </div>
         ))}
       </div>
+
+      {/* Floating Karaoke Lyrics Drawer */}
+      <KaraokeLyricsDrawer
+        isOpen={showKaraokeDrawer}
+        onClose={() => setShowKaraokeDrawer(false)}
+        title={currentTrack?.title}
+        artist={currentTrack?.artist || currentTrack?.author}
+        positionSec={positionSec}
+        durationSec={durationSec}
+        accentColor={extractedTheme.primary}
+      />
+
+      {/* Personal Favorites Drawer */}
+      <FavoritesDrawer
+        isOpen={showFavoritesDrawer}
+        onClose={() => setShowFavoritesDrawer(false)}
+        onPlayTrack={(url, t) => runLiveControl('ENQUEUE', { query: url, title: t })}
+        onEnqueueTrack={(url, t) => runLiveControl('ENQUEUE', { query: url, title: t })}
+        accentColor={extractedTheme.primary}
+      />
+
+      {/* Docked Mini PIP Player */}
+      <MiniFloatingPlayer
+        isVisible={isScrolledPastDeck && (isPlaying || isPaused)}
+        onClose={() => setIsScrolledPastDeck(false)}
+        isPlaying={isPlaying}
+        isPaused={isPaused}
+        track={currentTrack}
+        positionSec={positionSec}
+        durationSec={durationSec}
+        onPlayPause={() => runLiveControl(isPlaying ? 'PAUSE' : 'RESUME')}
+        onSkip={() => runLiveControl('SKIP')}
+        onToggleLyrics={() => setShowKaraokeDrawer(prev => !prev)}
+        volume={volume}
+        onVolumeChange={(v) => handleVolume(v, true)}
+        accentColor={extractedTheme.primary}
+      />
     </div>
   );
 }
