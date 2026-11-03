@@ -1,129 +1,31 @@
+# Render configuration for Rem Discord Music Activity
+# This file defines two services:
+#   1. rem-activity-backend (Node.js Express server)
+#   2. rem-activity-client  (Static site serving the React Activity)
+
 services:
+  # ---------- Backend (Node.js) ----------
   - type: web
-    name: rai-discord-bot
-    env: python
-    region: oregon
-    plan: free
-    buildCommand: bash build_render.sh
-    startCommand: bash start_render.sh
-    healthCheckPath: /api/health
+    name: rem-activity-backend
+    env: node
+    repo: https://github.com/kishorerai390/Rai-discord-bot.git
+    branch: feature/discord-activity-rem  # branch that contains the Activity code
+    buildCommand: cd discord-activity/server && npm ci
+    startCommand: node discord-activity/server/server.js
+    healthCheckPath: /
     envVars:
-      # ── Python Runtime ──────────────────────────────────────────────────────
-      - key: PYTHON_VERSION
-        value: 3.11.9
+      DISCORD_CLIENT_ID: "1457380609641938981"
+      DISCORD_CLIENT_SECRET: "<YOUR_DISCORD_CLIENT_SECRET>"
+      REM_BOT_API_URL: "https://rai-discord-bot.onrender.com"
+      PORT: "10000"
 
-      # ── Discord Bot Tokens (set in Render Dashboard > Environment) ──────────
-      - key: MUSIC_BOT_TOKEN
-        sync: false
-      - key: NEKO_SONGS_BOT_TOKEN
-        sync: false
-      - key: DISCORD_TOKEN
-        sync: false
-      - key: MONGODB_URL
-        value: "mongodb+srv://kishorerai390_db_user:MusicMaid1@musicmaid.8gj5cff.mongodb.net/?retryWrites=true&w=majority"
-      - key: MONGODB_NAME
-        value: "MusicMaid"
-
-      # ── Discord Application ─────────────────────────────────────────────────
-      - key: APPLICATION_ID
-        value: 1556676516274905218
-      - key: DISCORD_CLIENT_ID
-        value: 1556676516274905218
-      - key: DISCORD_CLIENT_SECRET
-        sync: false
-
-      # ── Web OAuth2 Redirect & Public URL ────────────────────────────────────
-      # Set DISCORD_REDIRECT_URI to: https://<your-render-subdomain>.onrender.com/api/auth/callback
-      - key: DISCORD_REDIRECT_URI
-        sync: false
-      - key: PUBLIC_BASE_URL
-        sync: false
-
-      # ── Session Security ─────────────────────────────────────────────────────
-      # REQUIRED: SESSION_SECRET must be a securely generated, persistent random
-      # string. Absence causes a startup failure (RuntimeError) intentionally —
-      # an ephemeral secret would invalidate every user session on every restart.
-      #
-      # Generate with:
-      #   python -c "import secrets; print(secrets.token_urlsafe(48))"
-      #
-      # Then set it in Render Dashboard > Environment > SESSION_SECRET.
-      # Do NOT commit the value to git. Do NOT print/log it.
-      #
-      # Rotation: change the value in Render and redeploy — existing sessions
-      # will be invalidated and users must re-login (expected behaviour).
-      - key: SESSION_SECRET
-        sync: false
-
-      # ── Bot Identity & Configuration ────────────────────────────────────────
-      - key: BOT_NAME
-        value: MusicMaid
-      - key: BOT_OWNER_ID
-        value: "1457380609641938981"
-      - key: BOT_OWNER_IDS
-        value: "1457380609641938981"
-      - key: EMBED_COLOR
-        value: "0x00E5FF"
-      - key: LOG_LEVEL
-        value: INFO
-      - key: COMMAND_SYNC_MODE
-        value: global
-
-      # ── Database Paths ───────────────────────────────────────────────────────
-      - key: MUSIC_DATABASE_PATH
-        value: data/music.db
-      - key: DATABASE_PATH
-        value: data/bot.db
-
-      # ── YouTube / Audio ──────────────────────────────────────────────────────
-      # Paste Netscape-format cookies here to bypass YouTube datacenter blocks
-      - key: YOUTUBE_COOKIES
-        sync: false
-
-      # ── Community & Support ──────────────────────────────────────────────────
-      - key: SUPPORT_INVITE_URL
-        value: "https://discord.gg/d7T8cJK3XF"
-      - key: COMMUNITY_GUILD_ID
-        value: "1494692962041467005"
-
-      # ── Payments (disabled by default for showcase mode) ─────────────────────
-      - key: PAYMENTS_ENABLED
-        value: "false"
-      - key: PAYMENT_PROVIDER
-        value: razorpay
-      - key: RAZORPAY_KEY_ID
-        sync: false
-      - key: RAZORPAY_KEY_SECRET
-        sync: false
-      - key: RAZORPAY_WEBHOOK_SECRET
-        sync: false
-
-      # ── Stripe (optional alternative) ────────────────────────────────────────
-      - key: STRIPE_SECRET_KEY
-        sync: false
-      - key: STRIPE_PUBLISHABLE_KEY
-        sync: false
-      - key: STRIPE_WEBHOOK_SECRET
-        sync: false
-
-# ── Database Persistence (CRITICAL for production) ───────────────────────────
-# Render's free tier uses an EPHEMERAL filesystem.
-# data/bot.db and data/music.db are LOST on every redeploy.
-# This causes ALL user sessions, favorites, playlists, and settings to be wiped.
-#
-# To preserve data across deploys, add a persistent disk (requires Starter plan):
-#
-#     disk:
-#       name: musicmaid-data
-#       mountPath: /opt/render/project/src/data
-#       sizeGB: 1
-#
-# Then set DATABASE_PATH and MUSIC_DATABASE_PATH to use the mounted path:
-#   DATABASE_PATH=data/bot.db         (relative to project root, already correct)
-#   MUSIC_DATABASE_PATH=data/music.db (relative to project root, already correct)
-#
-# The mount path /opt/render/project/src/data is the absolute path of the data/
-# directory when the project root is /opt/render/project/src/.
-#
-# Until a persistent disk is attached, treat all stored data as ephemeral.
-# Do NOT delete production databases to fix authentication errors.
+  # ---------- Frontend (Static) ----------
+  - type: static
+    name: rem-activity-client
+    env: static
+    repo: https://github.com/kishorerai390/Rai-discord-bot.git
+    branch: feature/discord-activity-rem
+    buildCommand: cd discord-activity/client && npm ci && npm run build
+    staticPublishPath: discord-activity/client/dist
+    envVars:
+      VITE_API_URL: "https://rem-activity-backend.onrender.com"
