@@ -524,3 +524,4 @@ export const MobileMusicApp: React.FC<MobileMusicAppProps> = ({
 };
 
 export default MobileMusicApp;
+
