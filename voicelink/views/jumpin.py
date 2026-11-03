@@ -198,3 +198,4 @@ class JumpInView(ui.View):
         except Exception:
             await interaction.response.send_message("🔕 Jump-in notifications turned off.", ephemeral=True)
         self.stop()
+

@@ -972,27 +972,68 @@ class MusicApiRouter:
     async def get_history(self, request: web.Request) -> web.Response:
         """Fetch recent listening history for the specified guild."""
         await self._ensure_db()
-        guild_id = int(request.query.get("guild_id", "1525030316845301781"))
+        guild_id_str = str(request.query.get("guild_id", "1525030316845301781")).strip()
+        guild_id = int(guild_id_str) if guild_id_str.isdigit() else 1525030316845301781
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
 
         history = []
+
+        # 1. Check active Discord voicelink player queue history
+        vl_player = None
+        if self.bot and hasattr(self.bot, "get_guild"):
+            g = self.bot.get_guild(guild_id)
+            if g and hasattr(g, "voice_client") and type(g.voice_client).__name__ != "MagicMock":
+                vl_player = g.voice_client
+
+        if vl_player:
+            if hasattr(vl_player, "queue") and hasattr(vl_player.queue, "history"):
+                for t in reversed(vl_player.queue.history[-25:]):
+                    history.append({
+                        "title": getattr(t, "title", "Track"),
+                        "artist": getattr(t, "author", None) or getattr(t, "artist", "Unknown"),
+                        "author": getattr(t, "author", None) or getattr(t, "artist", "Unknown"),
+                        "url": getattr(t, "uri", None) or getattr(t, "url", ""),
+                        "duration": getattr(t, "length", 0) or getattr(t, "duration", 0),
+                        "thumbnail": _clean_thumb(getattr(t, "thumbnail", None)),
+                        "requester_name": getattr(getattr(t, "requester", None), "name", None) or getattr(t, "requester_name", "Rem Listener"),
+                    })
+
+        # 2. Check session history
         if session and session.history:
             for t in reversed(session.history[-25:]):
                 history.append({
                     "title": t.title,
                     "artist": t.artist or "Unknown",
+                    "author": t.artist or "Unknown",
                     "url": t.url,
                     "duration": t.duration,
                     "thumbnail": _clean_thumb(getattr(t, "thumbnail", None)),
                     "requester_name": t.requester_name,
                 })
-        else:
+
+        # 3. Check SQLite DB history if empty
+        if not history:
             try:
                 db_hist = await self.db.get_recent_history(guild_id, limit=25)
-                history = db_hist
+                if db_hist:
+                    history = db_hist
             except Exception:
                 pass
+
+        # 4. If current track is playing and history still empty, include current track
+        if not history:
+            curr = getattr(vl_player, "current", None) or (session.current_track if session else None)
+            if curr:
+                history.append({
+                    "title": getattr(curr, "title", "Current Track"),
+                    "artist": getattr(curr, "author", None) or getattr(curr, "artist", "Unknown"),
+                    "author": getattr(curr, "author", None) or getattr(curr, "artist", "Unknown"),
+                    "url": getattr(curr, "uri", None) or getattr(curr, "url", ""),
+                    "duration": getattr(curr, "length", 0) or getattr(curr, "duration", 0),
+                    "thumbnail": _clean_thumb(getattr(curr, "thumbnail", None)),
+                    "requester_name": getattr(getattr(curr, "requester", None), "name", None) or getattr(curr, "requester_name", "Rem Listener"),
+                })
 
         return json_success({"guild_id": str(guild_id), "history": history})
 

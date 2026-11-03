@@ -74,24 +74,24 @@ interface MobileMusicAppProps {
 
 export const MobileMusicApp: React.FC<MobileMusicAppProps> = ({
   currentTrack,
-  isPlaying,
-  isPaused,
-  positionSec,
-  durationSec,
-  progressPct,
-  volume,
-  liveSession,
-  liveQueue,
-  liveGuildId,
-  guildName,
-  playbackStatus,
-  extractedTheme,
-  onControl,
-  onVolumeChange,
-  onOpenKaraoke,
-  onOpenFavorites,
-  onTriggerSoundboard,
-  formatTime,
+  isPlaying = false,
+  isPaused = false,
+  positionSec = 0,
+  durationSec = 0,
+  progressPct = 0,
+  volume = 80,
+  liveSession = {},
+  liveQueue = [],
+  liveGuildId = '',
+  guildName = 'Rem Music',
+  playbackStatus = { key: 'IDLE', label: 'Idle', className: 'idle', dotColor: '#71717a', desc: 'No active stream' },
+  extractedTheme = { primary: '#a855f7', secondary: '#ec4899', glow: 'rgba(168, 85, 247, 0.45)', border: 'rgba(168, 85, 247, 0.25)', isLight: false },
+  onControl = () => {},
+  onVolumeChange = () => {},
+  onOpenKaraoke = () => {},
+  onOpenFavorites = () => {},
+  onTriggerSoundboard = () => {},
+  formatTime = (s: number) => '0:00',
 }) => {
   const [activeTab, setActiveTab] = useState<MobileTab>('player');
   const [touchTilt, setTouchTilt] = useState({ x: 0, y: 0 });
@@ -124,10 +124,10 @@ export const MobileMusicApp: React.FC<MobileMusicAppProps> = ({
     <div
       className="mobile-player-shell"
       style={{
-        '--album-primary': extractedTheme.primary,
-        '--album-secondary': extractedTheme.secondary,
-        '--album-glow': extractedTheme.glow,
-        '--album-border': extractedTheme.border,
+        '--album-primary': extractedTheme?.primary || '#a855f7',
+        '--album-secondary': extractedTheme?.secondary || '#ec4899',
+        '--album-glow': extractedTheme?.glow || 'rgba(168, 85, 247, 0.45)',
+        '--album-border': extractedTheme?.border || 'rgba(168, 85, 247, 0.25)',
       } as React.CSSProperties}
     >
       {/* 1. Dynamic Island / Audio Capsule */}
@@ -366,7 +366,7 @@ export const MobileMusicApp: React.FC<MobileMusicAppProps> = ({
               </div>
             </div>
 
-            {liveQueue.length === 0 ? (
+            {(liveQueue || []).length === 0 ? (
               <div className="mobile-empty-state">
                 <Music2 size={36} className="text-zinc-600 mb-2" />
                 <p>The queue is empty.</p>
@@ -374,7 +374,7 @@ export const MobileMusicApp: React.FC<MobileMusicAppProps> = ({
               </div>
             ) : (
               <div className="mobile-queue-list">
-                {liveQueue.map((track, i) => (
+                {(liveQueue || []).map((track, i) => (
                   <div key={i} className="mobile-queue-item">
                     <span className="mobile-queue-idx">{i + 1}</span>
                     <div className="mobile-queue-thumb">
@@ -496,7 +496,7 @@ export const MobileMusicApp: React.FC<MobileMusicAppProps> = ({
       <nav className="mobile-thumb-nav">
         {[
           { id: 'player', label: 'Player', icon: <Disc3 size={18} /> },
-          { id: 'queue', label: `Queue (${liveQueue.length})`, icon: <ListMusic size={18} /> },
+          { id: 'queue', label: `Queue (${(liveQueue || []).length})`, icon: <ListMusic size={18} /> },
           { id: 'filters', label: 'DSP FX', icon: <Sliders size={18} /> },
           { id: 'sfx', label: 'SFX', icon: <Radio size={18} /> },
           { id: 'favorites', label: 'Favs', icon: <Heart size={18} /> },

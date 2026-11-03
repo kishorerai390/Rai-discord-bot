@@ -849,6 +849,25 @@ export default function App() {
     });
   };
 
+  const triggerSoundboard = (soundId: string) => {
+    const match = (liveSounds || DEFAULT_SOUNDBOARD).find((s: any) => s.id === soundId);
+    triggerSound(soundId, match?.name || soundId);
+  };
+
+  const refreshHistory = async () => {
+    try {
+      const gid = liveGuildId || (liveGuilds[0] ? String(liveGuilds[0].id) : '');
+      const url = gid ? `/api/music/history?guild_id=${encodeURIComponent(gid)}` : '/api/music/history';
+      const res = await api.get(url);
+      if (res.data?.data?.history) {
+        setLiveHistory(res.data.data.history);
+      }
+      notify('Listening history refreshed successfully! ✨', 'success');
+    } catch {
+      notify('Could not refresh listening history.', 'warning');
+    }
+  };
+
   const volumeDebounceRef = useRef<number | null>(null);
   const userAdjustingVolumeRef = useRef<number>(0);
 
@@ -2160,13 +2179,23 @@ export default function App() {
                   <div className="eyebrow">PLAYBACK AUDIT</div>
                   <h3>Recent Tracks Played</h3>
                 </div>
-                <button className="outline-button" onClick={() => notify('Listening history is refreshed.', 'info')}>
+                <button className="outline-button" onClick={refreshHistory}>
                   <RefreshCw size={14} /> Refresh
                 </button>
               </div>
 
-              {liveHistory.length > 0 ? (
+              {(liveHistory.length > 0 || currentTrack) ? (
                 <div className="history-list">
+                  {currentTrack && (
+                    <div className="history-row is-now-playing" style={{ borderColor: 'rgba(168, 85, 247, 0.4)', background: 'rgba(168, 85, 247, 0.08)' }}>
+                      <span className="history-num" style={{ color: '#a855f7', fontWeight: 800 }}>LIVE</span>
+                      <div className="history-info">
+                        <strong style={{ color: '#fff' }}>{currentTrack.title || 'Audio Stream'}</strong>
+                        <span style={{ color: '#c4b5fd' }}>{currentTrack.author || currentTrack.artist || 'Rem Companion'}</span>
+                      </div>
+                      <span className="status-pill status-streaming" style={{ fontSize: 10, padding: '2px 8px' }}>Streaming Now</span>
+                    </div>
+                  )}
                   {liveHistory.map((h: any, idx: number) => (
                     <div key={idx} className="history-row">
                       <span className="history-num">#{idx + 1}</span>
@@ -2182,6 +2211,13 @@ export default function App() {
                 <div className="empty-queue-box">
                   <History size={32} />
                   <p>No recent history found for this server. Start streaming tracks with /play!</p>
+                  <button
+                    className="primary-button"
+                    style={{ marginTop: 14 }}
+                    onClick={() => setPage('live')}
+                  >
+                    <Disc3 size={15} /> Open DJ Mixing Deck
+                  </button>
                 </div>
               )}
             </section>
