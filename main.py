@@ -1238,11 +1238,14 @@ class Rem(commands.Bot):
 
                     except Exception as e:
                         await dispatch_message(ctx, str(e), ephemeral=True)
+
+                    finally:
+                        try:
+                            await message.delete()
+                        except Exception:
+                            pass
         except Exception as e:
             func.logger.debug(f"Request channel check error in guild {message.guild.id}: {e}")
-
-                finally:
-                    await message.delete()
 
         await self.process_commands(message)
 
