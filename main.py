@@ -222,7 +222,19 @@ def _start_immediate_health_server():
                 return self._send_json({"success": True, "data": {"backup_id": f"rem-bak-{int(time.time())}", "status": "created"}})
 
             if path == "/api/owner/presence":
-                return self._send_json({"success": True, "data": {"status": "updated"}})
+                return self._send_json({"success": True, "message": "Presence updated successfully", "data": {"status": "updated"}})
+
+            if path == "/api/owner/users/entitlement":
+                u_id = str(payload.get("user_id", ""))
+                act = str(payload.get("action", "grant")).lower()
+                tr = str(payload.get("tier", "premium")).lower()
+                return self._send_json({"success": True, "message": f"Entitlement {act}ed for user {u_id}", "data": {"user_id": u_id, "tier": tr, "action": act}})
+
+            if path == "/api/owner/announcement":
+                msg = str(payload.get("message", ""))
+                typ = str(payload.get("type", "info"))
+                act = bool(payload.get("active", False))
+                return self._send_json({"success": True, "message": "Global announcement updated", "data": {"message": msg, "type": typ, "active": act}})
 
             if path in ["/api/music/control", "/api/music/controls"]:
                 act = str(payload.get("action", "")).upper()

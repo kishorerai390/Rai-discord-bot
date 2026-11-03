@@ -57,6 +57,16 @@ class Task(commands.Cog):
         await self.bot.wait_until_ready()
 
         try:
+            # Respect DynamicPresenceService if active
+            from music_bot.services.presence_service import DynamicPresenceService
+            p_state = DynamicPresenceService.get_state(self.bot)
+            if p_state and p_state.get("mode") in ("manual", "dynamic"):
+                await DynamicPresenceService.sync_presence(self.bot, force=False)
+                return
+        except Exception:
+            pass
+
+        try:
             act_data = Config().activity[(self.current_act + 1) % len(Config().activity) - 1]
             act_original = self.bot.activity
             act_type = getattr(discord.ActivityType, act_data.get("type", "").lower(), discord.ActivityType.playing)

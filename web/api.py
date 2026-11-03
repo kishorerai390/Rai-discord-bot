@@ -283,7 +283,7 @@ class ApiRouter:
             else:
                 target_path = self.validate_safe_redirect(request.cookies.get("oauth_next"), default="/dashboard")
                 delim = "&" if "?" in target_path else "?"
-                resp = web.HTTPFound(f"{target_path}{delim}auth=success")
+                resp = web.HTTPFound(f"{target_path}{delim}token={session_id}&auth=success")
 
             resp.set_cookie(
                 SESSION_COOKIE_NAME,

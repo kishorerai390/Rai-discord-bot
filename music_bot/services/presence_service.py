@@ -150,6 +150,32 @@ class DynamicPresenceService:
         has_paused = False
         has_recovering = False
 
+        # Inspect real bot.voice_clients (Voicelink players)
+        if bot and hasattr(bot, "voice_clients"):
+            for vc in bot.voice_clients:
+                if getattr(vc, "is_connected", lambda: False)():
+                    voice_connected = True
+                    ch = getattr(vc, "channel", None)
+                    if ch and hasattr(ch, "name") and not voice_channel_name:
+                        voice_channel_name = ch.name
+                if hasattr(vc, "is_playing") and callable(vc.is_playing) and vc.is_playing():
+                    has_playing = True
+                elif hasattr(vc, "is_paused") and callable(vc.is_paused) and vc.is_paused():
+                    has_paused = True
+
+        # Inspect real bot.voice_clients (Voicelink players)
+        if bot and hasattr(bot, "voice_clients"):
+            for vc in bot.voice_clients:
+                if getattr(vc, "is_connected", lambda: False)():
+                    voice_connected = True
+                    ch = getattr(vc, "channel", None)
+                    if ch and hasattr(ch, "name") and not voice_channel_name:
+                        voice_channel_name = ch.name
+                if hasattr(vc, "is_playing") and callable(vc.is_playing) and vc.is_playing():
+                    has_playing = True
+                elif hasattr(vc, "is_paused") and callable(vc.is_paused) and vc.is_paused():
+                    has_paused = True
+
         for s in sessions:
             vc = getattr(s, "voice_client", None)
             if vc and getattr(vc, "is_connected", lambda: False)():

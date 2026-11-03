@@ -2,7 +2,7 @@ function getSessionToken(): string | null {
   if (typeof window === 'undefined') return null;
   try {
     let token = localStorage.getItem('rai_session_token');
-    // Prefer or fallback to fresh token in current URL query params
+    // 1. Prefer token in current URL query params
     if (window.location && window.location.search) {
       const params = new URLSearchParams(window.location.search);
       const urlToken = params.get('token') || params.get('session_token');
@@ -10,6 +10,16 @@ function getSessionToken(): string | null {
         token = urlToken;
         try {
           localStorage.setItem('rai_session_token', urlToken);
+        } catch {}
+      }
+    }
+    // 2. Fallback to readable cookie if localStorage is empty
+    if (!token && typeof document !== 'undefined' && document.cookie) {
+      const m = document.cookie.match(/(?:^|;\s*)(?:rai_discord_session|rai_session|session_id|rai_session_token)=([^;]+)/);
+      if (m && m[1] && !m[1].startsWith('guest_')) {
+        token = decodeURIComponent(m[1]);
+        try {
+          localStorage.setItem('rai_session_token', token);
         } catch {}
       }
     }

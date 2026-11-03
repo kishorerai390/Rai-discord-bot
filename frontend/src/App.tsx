@@ -595,6 +595,10 @@ export default function App() {
         const res = await api.get('/api/auth/me');
         if (active) {
           const user = res.data?.user || (res.data?.signedIn ? res.data?.data?.user : null);
+          const sid = res.data?.sessionId || res.data?.data?.sessionId;
+          if (sid) {
+            try { localStorage.setItem('rai_session_token', sid); } catch {}
+          }
           if (user) {
             setDiscordAccount(user);
           }

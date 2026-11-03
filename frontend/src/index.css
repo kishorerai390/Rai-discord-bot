@@ -5034,7 +5034,15 @@ select:focus-visible {
   box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.28), inset 0 1px 3px rgba(0, 0, 0, 0.5) !important;
 }
 .owner-search-input::placeholder {
-  color: #78708c !important;
+  color: #8c82a2 !important;
+}
+.owner-search-input:-webkit-autofill,
+.owner-search-input:-webkit-autofill:hover,
+.owner-search-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #ffffff !important;
+  -webkit-box-shadow: 0 0 0px 1000px #141026 inset !important;
+  box-shadow: 0 0 0px 1000px #141026 inset !important;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 /* Global Announcement Banner */
