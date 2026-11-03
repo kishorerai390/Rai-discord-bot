@@ -547,7 +547,15 @@ class Basic(commands.Cog):
         if not player:
             return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
 
-        if not player.node._available:
+        if not getattr(player.node, "_available", False):
+            try:
+                alt_node = voicelink.NodePool.get_node()
+                if alt_node and getattr(alt_node, "_available", False):
+                    player.node = alt_node
+            except Exception:
+                pass
+
+        if not getattr(player.node, "_available", False):
             return await send_localized_message(ctx, "player.errors.nodeReconnect")
         
         if not player.is_playing:
@@ -581,8 +589,16 @@ class Basic(commands.Cog):
         if not player:
             return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
 
-        if not player.node._available:
-            return await send_localized_message(ctx, "player.errors.nodeReconnectode")
+        if not getattr(player.node, "_available", False):
+            try:
+                alt_node = voicelink.NodePool.get_node()
+                if alt_node and getattr(alt_node, "_available", False):
+                    player.node = alt_node
+            except Exception:
+                pass
+
+        if not getattr(player.node, "_available", False):
+            return await send_localized_message(ctx, "player.errors.nodeReconnect")
         
         if not player.is_privileged(ctx.author):
             if ctx.author in player.previous_votes:

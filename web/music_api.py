@@ -1644,7 +1644,7 @@ class MusicApiRouter:
 
                     elif action == "VOLUME":
                         raw_v = payload.get("volume", 80)
-                        vol = max(1, min(150, int(raw_v)))
+                        vol = max(0, min(150, int(raw_v)))
                         await vl_player.set_volume(vol)
                         try:
                             from voicelink import MongoDBHandler
