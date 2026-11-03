@@ -208,6 +208,20 @@ class Listeners(commands.Cog):
                     f"🎶 **Now Playing:** [{track.title}]({track.uri}) — **{track.author}** "
                     f"(`{track.formatted_length}`)"
                 )
+                # Rem AI Anime DJ Live Commentary Announcement
+                if getattr(player, 'ai_dj', False):
+                    import random
+                    dj_lines = [
+                        f"🌸 **Rem AI DJ:** Now spinning **[{track.title}]({track.uri})** by *{track.author}*! Vibe with us! ✨",
+                        f"🎧 **Rem AI DJ:** Up next on the live airwaves: **[{track.title}]({track.uri})**! Hope you are enjoying the stream! 💜",
+                        f"✨ **Rem AI DJ:** Savoring every beat of **[{track.title}]({track.uri})**! Turn up your headphones! 🎶",
+                        f"🎀 **Rem AI DJ:** Dropping **[{track.title}]({track.uri})** requested for this channel! Let's get hype! 🚀",
+                        f"🌟 **Rem AI DJ:** Pure energy coming in with **[{track.title}]({track.uri})**! Keep the vibe going! 🌸",
+                    ]
+                    try:
+                        await player.context.send(random.choice(dj_lines))
+                    except Exception:
+                        pass
             await player.invoke_controller(current_track=track, repost=True)
         except Exception as e:
             func.logger.warning(f"Could not post active controller on track start in guild {player.guild.id}: {e}")
