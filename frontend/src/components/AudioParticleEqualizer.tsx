@@ -136,3 +136,4 @@ export const AudioParticleEqualizer: React.FC<AudioParticleEqualizerProps> = ({
 };
 
 export default AudioParticleEqualizer;
+

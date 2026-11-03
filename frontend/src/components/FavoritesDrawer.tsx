@@ -180,3 +180,4 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
 };
 
 export default FavoritesDrawer;
+

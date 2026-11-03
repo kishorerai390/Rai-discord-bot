@@ -630,6 +630,9 @@ def test_visual_effects_suite_rendered_in_ui():
     assert "voice-room-listeners-wrap" in UI_HTML
     assert "favorites-drawer" in UI_HTML
     assert "quick-soundboard-strip" in UI_HTML
+    assert "mobile-player-shell" in UI_HTML
+    assert "mobile-dynamic-island" in UI_HTML
+    assert "mobile-thumb-nav" in UI_HTML
 
 
 @pytest.mark.asyncio

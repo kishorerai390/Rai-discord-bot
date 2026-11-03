@@ -129,3 +129,4 @@ export function extractColorsFromImage(imageUrl?: string | null): Promise<Extrac
     img.src = imageUrl;
   });
 }
+

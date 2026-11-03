@@ -120,3 +120,4 @@ export const MiniFloatingPlayer: React.FC<MiniFloatingPlayerProps> = ({
 };
 
 export default MiniFloatingPlayer;
+

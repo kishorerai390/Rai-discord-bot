@@ -177,3 +177,4 @@ export const KaraokeLyricsDrawer: React.FC<KaraokeLyricsDrawerProps> = ({
 };
 
 export default KaraokeLyricsDrawer;
+

@@ -17,6 +17,7 @@ import { MiniFloatingPlayer } from './components/MiniFloatingPlayer';
 import { DJFilterDeck } from './components/DJFilterDeck';
 import { VoiceRoomListeners } from './components/VoiceRoomListeners';
 import { FavoritesDrawer } from './components/FavoritesDrawer';
+import { MobileMusicApp } from './components/MobileMusicApp';
 import {
   Activity,
   AlertCircle,
@@ -170,6 +171,14 @@ export default function App() {
     border: 'rgba(168, 85, 247, 0.35)',
     isLight: false,
   });
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 768);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth <= 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   const [showKaraokeDrawer, setShowKaraokeDrawer] = useState(false);
   const [showFavoritesDrawer, setShowFavoritesDrawer] = useState(false);
   const [isScrolledPastDeck, setIsScrolledPastDeck] = useState(false);
@@ -1236,8 +1245,31 @@ export default function App() {
                 </div>
               </section>
 
-              {/* Core Music Center: 2-Column Side-by-Side (Player Deck + Voice Hub & Upcoming Queue) */}
-              <div className="music-center-grid">
+              {/* Core Music Center: Adaptive Desktop Studio Console vs. Mobile Pocket Cyber-Deck */}
+              {isMobile ? (
+                <MobileMusicApp
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  isPaused={isPaused}
+                  positionSec={positionSec}
+                  durationSec={durationSec}
+                  progressPct={progressPct}
+                  volume={volume}
+                  liveSession={liveSession}
+                  liveQueue={liveQueue}
+                  liveGuildId={liveGuildId}
+                  guildName={currentGuild?.name || 'Rem Music'}
+                  playbackStatus={playbackStatus}
+                  extractedTheme={extractedTheme}
+                  onControl={runLiveControl}
+                  onVolumeChange={(v) => handleVolume(v, true)}
+                  onOpenKaraoke={() => setShowKaraokeDrawer(true)}
+                  onOpenFavorites={() => setShowFavoritesDrawer(true)}
+                  onTriggerSoundboard={triggerSoundboard}
+                  formatTime={formatTime}
+                />
+              ) : (
+                <div className="music-center-grid">
                 {/* Left Column: Primary Music Player Deck */}
                 <section
                   ref={playerDeckRef}
@@ -1799,6 +1831,7 @@ export default function App() {
                   </section>
                 </div>
               </div>
+              )}
 
               {/* Lower Telemetry & Diagnostics Action Strip */}
               <div className="telemetry-action-strip">
