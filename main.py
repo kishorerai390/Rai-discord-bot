@@ -1406,9 +1406,14 @@ class CommandCheck(discord.app_commands.CommandTree):
         return True
 
 async def get_prefix(bot: commands.Bot, message: discord.Message) -> str:
-    settings = await MongoDBHandler.get_settings(message.guild.id)
-    prefix = settings.get("prefix", bot_config.bot_prefix)
-    return prefix if prefix is not None else ""
+    if not getattr(message, "guild", None):
+        return getattr(bot_config, "bot_prefix", "!")
+    try:
+        settings = await MongoDBHandler.get_settings(message.guild.id)
+        prefix = settings.get("prefix", bot_config.bot_prefix)
+        return prefix if prefix is not None else getattr(bot_config, "bot_prefix", "!")
+    except Exception:
+        return getattr(bot_config, "bot_prefix", "!")
 
 # Loading settings and logger
 bot_config = Config(func.open_json("settings.json"))

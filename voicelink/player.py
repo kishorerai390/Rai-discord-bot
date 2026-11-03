@@ -1559,7 +1559,16 @@ class Player(VoiceProtocol):
                 self._sleep_timer_task = None
                 self._sleep_timer_end = 0.0
 
-        self._sleep_timer_task = self.bot.loop.create_task(_worker())
+        coro = _worker()
+        loop = getattr(self.bot, "loop", None)
+        if loop and hasattr(loop, "create_task") and getattr(loop, "is_running", lambda: False)():
+            self._sleep_timer_task = loop.create_task(coro)
+        else:
+            try:
+                running_loop = asyncio.get_running_loop()
+                self._sleep_timer_task = running_loop.create_task(coro)
+            except RuntimeError:
+                coro.close()
         return self._sleep_timer_end
 
     def cancel_sleep_timer(self) -> bool:
