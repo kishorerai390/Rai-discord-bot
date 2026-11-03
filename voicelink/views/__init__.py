@@ -33,3 +33,4 @@ from .help import HelpView
 from .search import SearchView
 from discord.ext import commands
 
+from .jumpin import JumpInView, JumpInSearchModal

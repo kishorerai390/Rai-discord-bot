@@ -23,6 +23,7 @@ SOFTWARE.
 
 import os
 import asyncio
+import time
 import discord
 import voicelink
 import function as func
@@ -40,6 +41,7 @@ class Listeners(commands.Cog):
         self.voicelink = voicelink.NodePool()
         # Track objects may reject ad-hoc attributes; track recovery attempts externally.
         self._recovery_attempted: set[int] = set()
+        self._jumpin_cooldowns: dict[tuple[int, int], float] = {}
 
         bot.loop.create_task(self.start_nodes())
         bot.loop.create_task(self.restore_last_session_players())
@@ -326,6 +328,29 @@ class Listeners(commands.Cog):
         if is_joined and player.settings.get("24/7", False):
             if player.is_paused and len([m for m in player.channel.members if not m.bot or not m.voice.self_deaf]) == 1:
                 await player.set_pause(False, member)
+
+        # Interactive "Jump back in" notification when a listener connects
+        if is_joined and not member.bot:
+            now = time.time()
+            last_ping = self._jumpin_cooldowns.get((member.guild.id, member.id), 0)
+            if now - last_ping > 300:  # 5 min cooldown
+                self._jumpin_cooldowns[(member.guild.id, member.id)] = now
+                try:
+                    user_data = await self.bot.db.get_user(member.id)
+                    if user_data.get("jumpin_notify", True) is not False:
+                        target_ch = getattr(player, "bound_channel", None)
+                        if not target_ch and hasattr(player.channel, "send"):
+                            target_ch = player.channel
+                        if target_ch and hasattr(target_ch, "send"):
+                            from voicelink.views.jumpin import JumpInView
+                            embed = discord.Embed(
+                                title="🎵 Jump back in",
+                                color=discord.Color.from_rgb(124, 58, 237)
+                            )
+                            view = JumpInView(bot=self.bot, member=member)
+                            await target_ch.send(content=member.mention, embed=embed, view=view)
+                except Exception as e:
+                    func.logger.debug(f"[JumpIn] Notification trigger skipped: {e}")
                     
         if not is_joined:
             if not player.is_paused and len([m for m in player.channel.members if not m.bot or not m.voice.self_deaf]) == 0:

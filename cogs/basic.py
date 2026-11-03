@@ -38,7 +38,7 @@ from function import (
 )
 
 from voicelink import MongoDBHandler, LangHandler, Config
-from voicelink.views import SearchView, QueueView, LinkView, LyricsView, HelpView
+from voicelink.views import SearchView, QueueView, LinkView, LyricsView, HelpView, JumpInView
 from voicelink.utils import format_ms, format_to_ms, truncate_string, dispatch_message, send_localized_message
 
 async def nowplay(ctx: commands.Context, player: voicelink.Player):
@@ -1397,6 +1397,17 @@ class Basic(commands.Cog):
             await player.do_next()
 
         await dispatch_message(ctx, f"🔮 **Rem Vibe Matcher**: Loaded **{added_count} tracks** for **'{mood.capitalize()}'** vibe in {player.channel.mention}! ✨")
+
+    @commands.hybrid_command(name="jumpin", aliases=["jumpback", "continueplay"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def jumpin(self, ctx: commands.Context):
+        """Open your personal Jump Back In music player controls."""
+        embed = discord.Embed(
+            title="🎵 Jump back in",
+            color=discord.Color.from_rgb(124, 58, 237)
+        )
+        view = JumpInView(bot=self.bot, member=ctx.author)
+        await ctx.send(content=ctx.author.mention, embed=embed, view=view)
 
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Basic(bot))

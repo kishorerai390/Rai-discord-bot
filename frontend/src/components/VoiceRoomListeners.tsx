@@ -21,10 +21,13 @@ export const VoiceRoomListeners: React.FC<VoiceRoomListenersProps> = ({
   className = '',
 }) => {
   if (!listeners || listeners.length === 0) {
+    if (className.includes('hide-if-empty')) {
+      return null;
+    }
     return (
-      <div className={`voice-listeners-empty ${className}`}>
-        <Users size={14} />
-        <span>No members in voice channel</span>
+      <div className={`voice-listeners-empty-compact ${className}`}>
+        <Users size={12} style={{ opacity: 0.6 }} />
+        <span>Voice Channel Empty</span>
       </div>
     );
   }

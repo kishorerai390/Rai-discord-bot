@@ -1299,6 +1299,11 @@ export default function App() {
                         <Volume2 size={13} />
                         {liveSession?.voice_channel_name ? `#${liveSession.voice_channel_name}` : 'Not in Voice'}
                       </span>
+                      <VoiceRoomListeners
+                        listeners={liveSession?.listeners}
+                        channelName={liveSession?.voice_channel_name}
+                        className="hide-if-empty"
+                      />
                     </div>
 
                     <div className="player-header-actions">
@@ -1329,12 +1334,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Live Voice Room Listeners */}
-                  <VoiceRoomListeners
-                    listeners={liveSession?.listeners}
-                    channelName={liveSession?.voice_channel_name}
-                    className="mb-3"
-                  />
+
 
                   {/* Volume 0% Muted Banner */}
                   {volume <= 0 && (
@@ -1357,7 +1357,9 @@ export default function App() {
 
                   {/* Track Display with Real Artwork & Requester */}
                   <div className="player-track-display">
-                    <div className={`album-art large violet vinyl-mode ${isPlaying ? 'playing' : isPaused ? 'paused' : 'idle'}`}>
+                    {/* Left: Vintage Hi-Fi Turntable Console Unit */}
+                    <div className="turntable-console-unit">
+                      <div className={`album-art large violet vinyl-mode ${isPlaying ? 'playing' : isPaused ? 'paused' : 'idle'}`}>
                       <div className={`album-aurora-backdrop ${isPlaying ? 'is-playing' : isPaused ? 'is-paused' : 'is-idle'}`} aria-hidden="true" />
                       {isValidCover(currentTrack?.thumbnail) ? (
                         <div
@@ -1413,9 +1415,11 @@ export default function App() {
                       <span className="album-badge">REM Hi-Fi</span>
                     </div>
 
-                    {/* Dual Vintage Analog VU Meters */}
-                    <TurntableVUMeter isPlaying={isPlaying} isPaused={isPaused} />
+                      {/* Dual Vintage Analog VU Meters directly integrated beneath the spinning platter */}
+                      <TurntableVUMeter isPlaying={isPlaying} isPaused={isPaused} />
+                    </div>
 
+                    {/* Right: Master Control & Track Rack */}
                     <div className="player-details">
                       <h2>{currentTrack?.title || (isPlaying ? 'Streaming Audio' : 'No Active Track')}</h2>
                       <p>{currentTrack?.author || currentTrack?.artist || 'Join a voice channel and stream any song with Rem!'}</p>
@@ -1472,7 +1476,7 @@ export default function App() {
                           title={isPlaying ? 'Pause' : 'Resume / Play'}
                           aria-label={isPlaying ? 'Pause' : 'Resume'}
                         >
-                          {isPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
+                          {isPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />}
                         </button>
                         <button onClick={() => runLiveControl('SKIP')} title="Skip Track" aria-label="Skip">
                           <SkipForward size={19} />
