@@ -1380,57 +1380,49 @@ export default function App() {
                     <div className="turntable-console-unit">
                       <div className={`album-art large violet vinyl-mode ${isPlaying ? 'playing' : isPaused ? 'paused' : 'idle'}`}>
                       <div className={`album-aurora-backdrop ${isPlaying ? 'is-playing' : isPaused ? 'is-paused' : 'is-idle'}`} aria-hidden="true" />
-                      {isValidCover(currentTrack?.thumbnail) ? (
-                        <div
-                          className="vinyl-disc-wrap"
-                          onMouseMove={handleVinylMouseMove}
-                          onMouseLeave={handleVinylMouseLeave}
-                          style={{
-                            transform: `perspective(800px) rotateX(${vinylTilt.x}deg) rotateY(${vinylTilt.y}deg)`,
-                          }}
-                        >
-                          <div className={`vinyl-disc ${isPlaying ? 'spin' : 'paused'}`}>
+                      <div
+                        className="vinyl-disc-wrap"
+                        onMouseMove={handleVinylMouseMove}
+                        onMouseLeave={handleVinylMouseLeave}
+                        style={{
+                          transform: `perspective(800px) rotateX(${vinylTilt.x}deg) rotateY(${vinylTilt.y}deg)`,
+                        }}
+                      >
+                        <div className={`vinyl-disc ${isPlaying ? 'spin' : 'paused'}`}>
+                          {isValidCover(currentTrack?.thumbnail) ? (
                             <img
                               src={currentTrack.thumbnail}
                               alt=""
                               className="album-cover-img vinyl-art"
                               onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
                             />
-                            <div className="vinyl-groove-overlay" />
-                            <div
-                              className="vinyl-specular-glare"
-                              style={{
-                                background: `radial-gradient(circle at ${vinylTilt.glareX}% ${vinylTilt.glareY}%, rgba(255,255,255,0.45) 0%, transparent 65%)`,
-                              }}
-                            />
-                            <div className="vinyl-sheen-overlay" />
-                            <div className="vinyl-spindle-center">
-                              <div className="spindle-core" />
+                          ) : (
+                            <div className="album-cover-img vinyl-art vinyl-idle-art">
+                              <Disc3 size={44} className="idle-disc-icon" />
+                              <span className="idle-disc-label">RAI HI-FI</span>
                             </div>
-                          </div>
-                          {/* Authentic Metallic Tonearm with Stylus */}
-                          <div className={`tonearm-assembly ${isPlaying ? 'arm-on-record' : 'arm-parked'}`}>
-                            <div className="tonearm-base" />
-                            <div className="tonearm-shaft" />
-                            <div className="tonearm-headshell">
-                              <span className="tonearm-stylus-led" />
-                            </div>
+                          )}
+                          <div className="vinyl-groove-overlay" />
+                          <div
+                            className="vinyl-specular-glare"
+                            style={{
+                              background: `radial-gradient(circle at ${vinylTilt.glareX}% ${vinylTilt.glareY}%, rgba(255,255,255,0.45) 0%, transparent 65%)`,
+                            }}
+                          />
+                          <div className="vinyl-sheen-overlay" />
+                          <div className="vinyl-spindle-center">
+                            <div className="spindle-core" />
                           </div>
                         </div>
-                      ) : null}
-                      {!currentTrack?.thumbnail && (
-                        isPlaying ? (
-                          <div className="equalizer-bars">
-                            <span className="wave-bar bar-1" />
-                            <span className="wave-bar bar-2" />
-                            <span className="wave-bar bar-3" />
-                            <span className="wave-bar bar-4" />
-                            <span className="wave-bar bar-5" />
+                        {/* Authentic Metallic Tonearm with Stylus */}
+                        <div className={`tonearm-assembly ${isPlaying ? 'arm-on-record' : 'arm-parked'}`}>
+                          <div className="tonearm-base" />
+                          <div className="tonearm-shaft" />
+                          <div className="tonearm-headshell">
+                            <span className="tonearm-stylus-led" />
                           </div>
-                        ) : (
-                          <AudioLines size={46} />
-                        )
-                      )}
+                        </div>
+                      </div>
                       <span className="album-badge">REM Hi-Fi</span>
                     </div>
 
@@ -1909,9 +1901,9 @@ export default function App() {
               <div className="section-top">
                 <div>
                   <div className="eyebrow">DJ MIXING CONSOLE</div>
-                  <h3>Live Audio Deck</h3>
+                  <h3>Studio Audio Deck & Master Rack</h3>
                 </div>
-                <div className="live-deck-actions">
+                <div className="live-deck-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <select
                     className="user-server-select"
                     value={selectedVcId}
@@ -1928,164 +1920,277 @@ export default function App() {
                       <option key={vc.id} value={String(vc.id)}>{vc.name}</option>
                     ))}
                   </select>
-                </div>
-              </div>
-
-              {/* Full Playing Art & Controls */}
-              <div className="deck-display">
-                <div className={`album-art deck-art violet ${isPlaying ? 'playing' : ''}`}>
-                  {isPlaying ? (
-                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 42, marginBottom: 8 }}>
-                      <span className="wave-bar bar-1" />
-                      <span className="wave-bar bar-2" />
-                      <span className="wave-bar bar-3" />
-                      <span className="wave-bar bar-4" />
-                      <span className="wave-bar bar-5" />
-                    </div>
-                  ) : (
-                    <AudioLines size={64} />
-                  )}
-                  <span>REM 320KBPS</span>
-                </div>
-                <div className="deck-info">
-                  <h2>{currentTrack?.title || 'No active track in voice'}</h2>
-                  <p>{currentTrack?.author || currentTrack?.artist || 'Ready to stream. Type a song or choose one from the queue below.'}</p>
-
-                  <div className="track-progress" style={{ margin: '16px 0' }}>
-                    <div className="progress-times">
-                      <span>{formatTime(positionSec)}</span>
-                      <span>{formatTime(durationSec)}</span>
-                    </div>
-                    <div
-                      className="progress-line clickable-seek"
-                      title="Click anywhere to seek"
-                      onClick={(e) => {
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                        const target = Math.round(pct * durationSec);
-                        runLiveControl('SEEK', { seconds: target });
-                      }}
-                    >
-                      <i style={{ width: `${progressPct}%` }} />
-                    </div>
-                  </div>
-
-                  <div className="player-controls">
-                    <button onClick={() => runLiveControl('FAVORITE')} title="Add to Favorites" aria-label="Favorite"><Heart size={18} /></button>
-                    <button onClick={() => runLiveControl('REWIND', { seconds: 10 })} title="Rewind 10s" aria-label="Rewind"><RotateCcw size={18} /></button>
-                    <button onClick={() => runLiveControl('PREVIOUS')} title="Previous Track" aria-label="Previous"><SkipBack size={21} /></button>
-                    <button
-                      className="main-play"
-                      onClick={() => runLiveControl(isPlaying ? 'PAUSE' : 'RESUME')}
-                      title={isPlaying ? 'Pause (Click to Pause)' : 'Resume (Click to Play)'}
-                      aria-label={isPlaying ? 'Pause' : 'Resume'}
-                    >
-                      {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
-                    </button>
-                    <button onClick={() => runLiveControl('SKIP')} title="Skip Track" aria-label="Skip"><SkipForward size={21} /></button>
-                    <button onClick={() => runLiveControl('FORWARD', { seconds: 10 })} title="Forward 10s" aria-label="Forward"><RotateCw size={18} /></button>
-                    <button onClick={() => runLiveControl('LOOP')} title="Toggle Repeat Mode" aria-label="Loop"><Repeat size={18} /></button>
-                  </div>
-
-                  <div className="volume-control" style={{ maxWidth: 280, margin: '10px auto 0 auto' }}>
-                    <button
-                      style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}
-                      onClick={() => handleVolume(volume === 0 ? 85 : 0, true)}
-                      title={volume === 0 ? 'Unmute' : 'Mute'}
-                    >
-                      {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-                    </button>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={volume}
-                      onChange={e => handleVolume(Number(e.target.value))}
-                      onPointerUp={e => handleVolume(Number((e.target as HTMLInputElement).value), true)}
-                      aria-label="Volume Slider"
-                    />
-                    <span>{volume}%</span>
-                  </div>
-
-                  {/* DSP Audio Filters */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '14px 0 8px 0', alignItems: 'center' }}>
-                    <span style={{ fontSize: 11, opacity: 0.7, marginRight: 2 }}>🎛️ DSP:</span>
-                    {[
-                      { id: 'flat', name: 'Flat / Normal' },
-                      { id: '8d', name: '8D Audio' },
-                      { id: 'nightcore', name: 'Nightcore' },
-                      { id: 'vaporwave', name: 'Vaporwave' },
-                      { id: 'karaoke', name: 'Karaoke' },
-                      { id: 'lowpass', name: 'Lowpass' },
-                      { id: 'distortion', name: 'Distortion' },
-                    ].map(flt => (
-                      <button
-                        key={flt.id}
-                        className="outline-button"
-                        style={{ padding: '3px 9px', fontSize: 11, borderRadius: 16 }}
-                        onClick={() => runLiveControl('FILTER', { preset: flt.id })}
-                      >
-                        {flt.name}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Smart Modes & Lyrics Toggle */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0 14px 0', alignItems: 'center' }}>
+                  {selectedVcId && (
                     <button
                       className="outline-button"
-                      style={{ padding: '4px 10px', fontSize: 11, borderRadius: 16 }}
-                      onClick={() => runLiveControl('AUTODJ_TOGGLE')}
-                    >
-                      <Sparkles size={12} style={{ marginRight: 4 }} /> Smart Auto-DJ
-                    </button>
-                    <button
-                      className="outline-button"
-                      style={{ padding: '4px 10px', fontSize: 11, borderRadius: 16 }}
-                      onClick={() => runLiveControl('247_TOGGLE')}
-                    >
-                      <Radio size={12} style={{ marginRight: 4 }} /> 24/7 Radio Mode
-                    </button>
-                    <button
-                      className="outline-button"
-                      style={{ padding: '4px 10px', fontSize: 11, borderRadius: 16 }}
-                      onClick={toggleLyrics}
-                    >
-                      <FileText size={12} style={{ marginRight: 4 }} /> {showLyrics ? 'Hide Lyrics' : 'Live Lyrics'}
-                    </button>
-                    <button
-                      className="outline-button"
-                      style={{ padding: '4px 10px', fontSize: 11, borderRadius: 16, color: '#ff6b6b', borderColor: 'rgba(255, 107, 107, 0.3)' }}
+                      style={{ padding: '6px 12px', fontSize: 12, borderRadius: 14, color: '#ff6b6b', borderColor: 'rgba(255, 107, 107, 0.3)' }}
                       onClick={() => runLiveControl('LEAVE_VOICE')}
                       title="Disconnect Rem from Voice"
                     >
-                      <PhoneOff size={12} style={{ marginRight: 4 }} /> Leave Voice
+                      <PhoneOff size={13} style={{ marginRight: 4 }} /> Disconnect
                     </button>
-                  </div>
-
-                  {/* Real-time Lyrics Panel */}
-                  {showLyrics && (
-                    <div style={{ background: 'rgba(0,0,0,0.3)', padding: 14, borderRadius: 10, margin: '10px 0', maxHeight: 200, overflowY: 'auto' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                        <strong style={{ fontSize: 12 }}>📜 Lyrics: {currentTrack?.title || 'Current Song'}</strong>
-                        <button onClick={() => setShowLyrics(false)} style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer' }}><X size={14} /></button>
-                      </div>
-                      <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.5, color: '#d0cce3', margin: 0 }}>
-                        {lyricsLoading ? 'Searching lyrics...' : lyricsText || 'No synchronized lyrics found for this track.'}
-                      </pre>
-                    </div>
                   )}
+                </div>
+              </div>
 
-                  <div className="deck-quick-input" style={{ marginTop: 14 }}>
-                    <input
-                      type="text"
-                      placeholder="Add track to queue..."
-                      value={trackQuery}
-                      onChange={e => setTrackQuery(e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter') handlePlayQuery(); }}
-                    />
-                    <button className="primary-button" onClick={() => handlePlayQuery()}>Add</button>
+              {/* Master Studio Turntable Unit */}
+              <div className="now-panel player-deck-card is-streaming" style={{ marginTop: 14, background: 'rgba(18, 14, 30, 0.75)' }}>
+                <div className="player-track-display">
+                  <div className="turntable-console-unit">
+                    <div className={`album-art large violet vinyl-mode ${isPlaying ? 'playing' : isPaused ? 'paused' : 'idle'}`}>
+                      <div className={`album-aurora-backdrop ${isPlaying ? 'is-playing' : isPaused ? 'is-paused' : 'is-idle'}`} aria-hidden="true" />
+                      <div
+                        className="vinyl-disc-wrap"
+                        onMouseMove={handleVinylMouseMove}
+                        onMouseLeave={handleVinylMouseLeave}
+                        style={{
+                          transform: `perspective(800px) rotateX(${vinylTilt.x}deg) rotateY(${vinylTilt.y}deg)`,
+                        }}
+                      >
+                        <div className={`vinyl-disc ${isPlaying ? 'spin' : 'paused'}`}>
+                          {isValidCover(currentTrack?.thumbnail) ? (
+                            <img
+                              src={currentTrack.thumbnail}
+                              alt=""
+                              className="album-cover-img vinyl-art"
+                              onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
+                            />
+                          ) : (
+                            <div className="album-cover-img vinyl-art vinyl-idle-art">
+                              <Disc3 size={44} className="idle-disc-icon" />
+                              <span className="idle-disc-label">RAI HI-FI</span>
+                            </div>
+                          )}
+                          <div className="vinyl-groove-overlay" />
+                          <div
+                            className="vinyl-specular-glare"
+                            style={{
+                              background: `radial-gradient(circle at ${vinylTilt.glareX}% ${vinylTilt.glareY}%, rgba(255,255,255,0.45) 0%, transparent 65%)`,
+                            }}
+                          />
+                          <div className="vinyl-sheen-overlay" />
+                          <div className="vinyl-spindle-center">
+                            <div className="spindle-core" />
+                          </div>
+                        </div>
+                        <div className={`tonearm-assembly ${isPlaying ? 'arm-on-record' : 'arm-parked'}`}>
+                          <div className="tonearm-base" />
+                          <div className="tonearm-shaft" />
+                          <div className="tonearm-headshell">
+                            <span className="tonearm-stylus-led" />
+                          </div>
+                        </div>
+                      </div>
+                      <span className="album-badge">REM Hi-Fi</span>
+                    </div>
+
+                    <TurntableVUMeter isPlaying={isPlaying} isPaused={isPaused} />
                   </div>
+
+                  <div className="player-details">
+                    <h2>{currentTrack?.title || (isPlaying ? 'Streaming Audio' : 'No Active Track')}</h2>
+                    <p>{currentTrack?.author || currentTrack?.artist || 'Ready to stream. Select a voice channel and play any song!'}</p>
+
+                    {currentTrack?.requester_name && (
+                      <div className="track-requester-chip">
+                        <Bot size={12} />
+                        <span>Requested by <strong className={streamerMode ? 'streamer-blur' : ''}>{currentTrack.requester_name}</strong></span>
+                      </div>
+                    )}
+
+                    <SoundwaveVisualizer isPlaying={isPlaying} isPaused={isPaused} barsCount={36} />
+
+                    <div className="track-progress" style={{ margin: '14px 0 10px 0' }}>
+                      <div className="progress-times">
+                        <span>{formatTime(positionSec)}</span>
+                        <span>{formatTime(durationSec)}</span>
+                      </div>
+                      <div
+                        className="progress-line clickable-seek"
+                        title="Click anywhere to seek"
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                          const target = Math.round(pct * durationSec);
+                          runLiveControl('SEEK', { seconds: target });
+                        }}
+                      >
+                        <i style={{ width: `${progressPct}%` }} />
+                      </div>
+                    </div>
+
+                    {/* Primary Playback Controls */}
+                    <div className="player-controls">
+                      <button
+                        onClick={handleStop}
+                        title="Stop Playback (Clears Audio)"
+                        aria-label="Stop"
+                        className="control-stop-btn"
+                      >
+                        <Square size={16} fill="currentColor" />
+                      </button>
+                      <button onClick={() => runLiveControl('REWIND', { seconds: 10 })} title="Rewind 10s" aria-label="Rewind">
+                        <RotateCcw size={17} />
+                      </button>
+                      <button onClick={() => runLiveControl('PREVIOUS')} title="Previous Track" aria-label="Previous">
+                        <SkipBack size={19} />
+                      </button>
+                      <button
+                        className="main-play"
+                        onClick={() => runLiveControl(isPlaying ? 'PAUSE' : 'RESUME')}
+                        title={isPlaying ? 'Pause' : 'Resume / Play'}
+                        aria-label={isPlaying ? 'Pause' : 'Resume'}
+                      >
+                        {isPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />}
+                      </button>
+                      <button onClick={() => runLiveControl('SKIP')} title="Skip Track" aria-label="Skip">
+                        <SkipForward size={19} />
+                      </button>
+                      <button onClick={() => runLiveControl('FORWARD', { seconds: 10 })} title="Forward 10s" aria-label="Forward">
+                        <RotateCw size={17} />
+                      </button>
+                      <button onClick={() => runLiveControl('LOOP')} title="Toggle Repeat Mode" aria-label="Loop">
+                        <Repeat size={17} />
+                      </button>
+                      <button onClick={() => runLiveControl('SHUFFLE')} title="Shuffle Queue" aria-label="Shuffle">
+                        <Shuffle size={17} />
+                      </button>
+                      <button
+                        onClick={() => runLiveControl('VOTE_SKIP')}
+                        title="Vote to skip current track"
+                        aria-label="Vote Skip"
+                        className="vote-skip-btn"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          padding: '4px 8px',
+                          borderRadius: 8,
+                          background: 'rgba(255, 255, 255, 0.08)',
+                          border: '1px solid rgba(255, 255, 255, 0.12)',
+                          color: '#fff',
+                        }}
+                      >
+                        <ThumbsUp size={12} /> Vote Skip
+                      </button>
+                    </div>
+
+                    {/* Volume Control */}
+                    <div className="volume-control" style={{ maxWidth: 300, margin: '8px auto 0 auto' }}>
+                      <button
+                        style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}
+                        onClick={() => handleVolume(volume === 0 ? 85 : 0, true)}
+                        title={volume === 0 ? 'Unmute' : 'Mute'}
+                      >
+                        {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                      </button>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={volume}
+                        onChange={e => handleVolume(Number(e.target.value))}
+                        onPointerUp={e => handleVolume(Number((e.target as HTMLInputElement).value), true)}
+                        aria-label="Volume Slider"
+                      />
+                      <span>{volume}%</span>
+                    </div>
+
+                    {/* DSP Filters */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '14px 0 8px 0', alignItems: 'center', justifyContent: 'center' }}>
+                      <span style={{ fontSize: 11, opacity: 0.7, marginRight: 2 }}>🎛️ DSP:</span>
+                      {[
+                        { id: 'flat', name: 'Flat (Off)' },
+                        { id: 'bassboost_low', name: 'Bass Boost (Low)' },
+                        { id: 'bassboost_max', name: 'Bass Boost (Max)' },
+                        { id: '8d', name: '8D Spatial' },
+                        { id: 'nightcore', name: 'Nightcore' },
+                        { id: 'vaporwave', name: 'Vaporwave' },
+                        { id: 'karaoke', name: 'Karaoke' },
+                        { id: 'lowpass', name: 'Lowpass' },
+                        { id: 'distortion', name: 'Distortion' },
+                      ].map(flt => (
+                        <button
+                          key={flt.id}
+                          className="outline-button"
+                          style={{ padding: '3px 10px', fontSize: 11, borderRadius: 16 }}
+                          onClick={() => runLiveControl('FILTER', { preset: flt.id })}
+                        >
+                          {flt.name}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Quick Smart Modes */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '10px 0', alignItems: 'center', justifyContent: 'center' }}>
+                      <button
+                        className="outline-button"
+                        style={{ padding: '4px 12px', fontSize: 11, borderRadius: 16 }}
+                        onClick={() => runLiveControl('AUTODJ_TOGGLE')}
+                      >
+                        <Sparkles size={12} style={{ marginRight: 4 }} /> Smart Auto-DJ
+                      </button>
+                      <button
+                        className="outline-button"
+                        style={{ padding: '4px 12px', fontSize: 11, borderRadius: 16 }}
+                        onClick={() => runLiveControl('247_TOGGLE')}
+                      >
+                        <Radio size={12} style={{ marginRight: 4 }} /> 24/7 Radio Mode
+                      </button>
+                      <button
+                        className="outline-button"
+                        style={{ padding: '4px 12px', fontSize: 11, borderRadius: 16 }}
+                        onClick={toggleLyrics}
+                      >
+                        <FileText size={12} style={{ marginRight: 4 }} /> {showLyrics ? 'Hide Lyrics' : 'Live Lyrics'}
+                      </button>
+                    </div>
+
+                    {/* Real-time Lyrics Display */}
+                    {showLyrics && (
+                      <div style={{ background: 'rgba(0,0,0,0.4)', padding: 14, borderRadius: 12, margin: '12px 0', maxHeight: 220, overflowY: 'auto', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                          <strong style={{ fontSize: 12, color: '#c084fc' }}>📜 Synced Lyrics: {currentTrack?.title || 'Current Song'}</strong>
+                          <button onClick={() => setShowLyrics(false)} style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer' }}><X size={14} /></button>
+                        </div>
+                        <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 12, lineHeight: 1.6, color: '#e2e0ee', margin: 0 }}>
+                          {lyricsLoading ? 'Searching lyrics...' : lyricsText || 'No synchronized lyrics found for this track.'}
+                        </pre>
+                      </div>
+                    )}
+
+                    {/* Quick DJ Search & Stream Bar */}
+                    <div className="deck-quick-input" style={{ marginTop: 14, display: 'flex', gap: 8 }}>
+                      <input
+                        type="text"
+                        placeholder="Search song title or paste Spotify / YouTube URL..."
+                        value={trackQuery}
+                        onChange={e => setTrackQuery(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') handlePlayQuery(); }}
+                        style={{ flex: 1, padding: '10px 14px', borderRadius: 12, background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.1)', color: '#fff' }}
+                      />
+                      <button className="primary-button" style={{ padding: '0 20px', borderRadius: 12 }} onClick={() => handlePlayQuery()}>Stream</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* DJ Soundboard Quick Trigger Pads */}
+              <div style={{ marginTop: 20 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <div className="eyebrow" style={{ fontSize: 10 }}>INSTANT SFX TRIGGER PADS</div>
+                  <button className="text-button" onClick={() => setPage('soundboard')} style={{ fontSize: 11 }}>View all 24 SFX →</button>
+                </div>
+                <div className="quick-soundboard-grid">
+                  {liveSounds.slice(0, 8).map((snd: any) => (
+                    <button key={snd.id} className="sound-tile" onClick={() => triggerSound(snd.id, snd.name)}>
+                      <span className="sound-emoji">{snd.emoji || '🔊'}</span>
+                      <strong className="sound-name">{snd.name}</strong>
+                      <span className="sound-cat">{snd.category}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
             </section>

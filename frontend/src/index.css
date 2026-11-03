@@ -5932,6 +5932,32 @@ select:focus-visible {
   display: block;
 }
 
+.album-cover-img.vinyl-art.vinyl-idle-art {
+  background: radial-gradient(circle at 50% 50%, #291547 0%, #170b2c 60%, #0c0517 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.9);
+  border: 2px solid rgba(168, 85, 247, 0.3);
+}
+
+.idle-disc-icon {
+  color: #c084fc;
+  filter: drop-shadow(0 0 12px rgba(168, 85, 247, 0.7));
+  animation: pulseSlow 3s ease-in-out infinite;
+}
+
+.idle-disc-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #f3e8ff;
+  margin-top: 5px;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
 /* Concentric micro-grooves overlay */
 .vinyl-groove-overlay {
   position: absolute;
