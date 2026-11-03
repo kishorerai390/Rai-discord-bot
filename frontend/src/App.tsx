@@ -230,6 +230,22 @@ export default function App() {
   const [globalAnnouncement, setGlobalAnnouncement] = useState<{ active: boolean; message: string; type?: 'info' | 'warning' | 'success' | 'danger' } | null>(null);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [isVoiceListening, setIsVoiceListening] = useState(false);
+  const [clutchMode, setClutchMode] = useState(false);
+  const prevVolumeBeforeClutchRef = useRef<number>(volume);
+
+  const toggleClutchMode = () => {
+    if (!clutchMode) {
+      prevVolumeBeforeClutchRef.current = volume;
+      const ducked = Math.max(20, Math.round(volume * 0.45));
+      handleVolume(ducked, true);
+      setClutchMode(true);
+      notify('🎯 Clutch Gaming Mode ON: Volume ducked for clear team callouts! (HotKey: C)', 'info');
+    } else {
+      handleVolume(prevVolumeBeforeClutchRef.current || 80, true);
+      setClutchMode(false);
+      notify('🔊 Clutch Gaming Mode OFF: Normal volume restored!', 'music');
+    }
+  };
   const [voiceFeedback, setVoiceFeedback] = useState<string | null>(null);
 
   const startVoiceAssistance = () => {
@@ -372,8 +388,10 @@ export default function App() {
         toggleLyrics();
       } else if (e.code === 'KeyS') {
         runLiveControl('SHUFFLE');
-      } else if (e.code.startsWith('Digit')) {
-        const num = parseInt(e.code.replace('Digit', ''), 10);
+      } else if (e.code === 'KeyC') {
+        toggleClutchMode();
+      } else if (e.code.startsWith('Digit') || e.code.startsWith('Numpad')) {
+        const num = parseInt(e.code.replace('Digit', '').replace('Numpad', ''), 10);
         if (num >= 1 && num <= 8 && liveSounds[num - 1]) {
           const snd = liveSounds[num - 1];
           triggerSound(snd.id, snd.name);
@@ -1243,6 +1261,26 @@ export default function App() {
             >
               {streamerMode ? <EyeOff size={14} style={{ color: '#c084fc', marginRight: 4 }} /> : <Eye size={14} style={{ marginRight: 4 }} />}
               <span>{streamerMode ? 'Private' : 'Privacy'}</span>
+            </button>
+
+            {/* Clutch Gaming Comms Mode */}
+            <button
+              className={`outline-button ${clutchMode ? 'active' : ''}`}
+              onClick={toggleClutchMode}
+              title="Toggle Clutch Gaming Comms Mode (Ducks volume 50% for Discord voice callouts) [HotKey: C]"
+              style={{
+                padding: '6px 11px',
+                height: 36,
+                fontSize: 11,
+                borderRadius: 10,
+                display: 'inline-flex',
+                alignItems: 'center',
+                borderColor: clutchMode ? '#ec4899' : undefined,
+                color: clutchMode ? '#f472b6' : undefined,
+              }}
+            >
+              <Zap size={14} style={{ marginRight: 4, color: clutchMode ? '#ec4899' : undefined }} />
+              <span>{clutchMode ? 'Clutch 45%' : 'Clutch'}</span>
             </button>
 
             {/* Server Quick-Switcher (Custom Rem Glass Dropdown) */}
