@@ -128,7 +128,8 @@ class SpotifyService:
         """
         if not query:
             return None
-        match = SPOTIFY_URL_REGEX.search(query.strip())
+        cleaned_query = query.strip().strip("'\"").split("?")[0].strip()
+        match = SPOTIFY_URL_REGEX.search(cleaned_query) or SPOTIFY_URL_REGEX.search(query.strip())
         if not match:
             return None
         raw_type, item_id = match.group(1).lower(), match.group(2)
@@ -328,14 +329,22 @@ class SpotifyService:
     @classmethod
     async def resolve_collection_via_embed(cls, item_type: SpotifyItemType, item_id: str) -> Optional[SpotifyCollection]:
         """Scrape public Spotify embed metadata without requiring developer API credentials."""
-        url = f"https://open.spotify.com/embed/{item_type.value}/{item_id}"
+        url = f"https://open.spotify.com/embed/{item_type.value}/{item_id}?utm_source=oembed"
         loop = asyncio.get_running_loop()
 
         def _fetch():
-            req = urllib.request.Request(
-                url,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
-            )
+            browser_headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9",
+                "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+                "Sec-Ch-Ua-Mobile": "?0",
+                "Sec-Ch-Ua-Platform": '"Windows"',
+                "Sec-Fetch-Dest": "iframe",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Site": "cross-site",
+            }
+            req = urllib.request.Request(url, headers=browser_headers)
             try:
                 with urllib.request.urlopen(req, timeout=10.0) as resp:
                     html = resp.read().decode("utf-8")

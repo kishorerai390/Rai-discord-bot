@@ -577,7 +577,16 @@ class InteractiveController(discord.ui.View):
         self.cooldown = commands.CooldownMapping.from_cooldown(2.0, 10.0, key)
             
     async def interaction_check(self, interaction: discord.Interaction):
-        if not self.player.node._available:
+        if not getattr(self.player.node, "_available", False):
+            import voicelink
+            try:
+                alt_node = voicelink.NodePool.get_node()
+                if alt_node and getattr(alt_node, "_available", False):
+                    self.player.node = alt_node
+            except Exception:
+                pass
+
+        if not getattr(self.player.node, "_available", False):
             await send_localized_message(interaction, "player.errors.nodeReconnect", ephemeral=True)
             return False
 

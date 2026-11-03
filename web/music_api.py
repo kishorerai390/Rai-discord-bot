@@ -2615,6 +2615,42 @@ class MusicApiRouter:
                     )
                 saved_count = len(tracks_loaded[:100])
 
+        # If SpotifyService metadata scraping failed, attempt Lavalink direct node resolution as fallback
+        if not tracks_loaded and self.bot:
+            try:
+                import voicelink
+                node = voicelink.NodePool.get_node()
+                if node:
+                    res = await node.get_tracks(spotify_url, requester=None)
+                    raw_list = getattr(res, "tracks", res if isinstance(res, list) else [res])
+                    if raw_list:
+                        collection_title = collection_title or getattr(res, "name", "Spotify Playlist")
+                        for r_item in raw_list[:max_import]:
+                            tracks_loaded.append(SpotifyTrack(
+                                id=getattr(r_item, "identifier", "") or getattr(r_item, "id", ""),
+                                title=getattr(r_item, "title", "Track"),
+                                artist=getattr(r_item, "author", None) or getattr(r_item, "artist", "Artist"),
+                                duration_seconds=int((getattr(r_item, "length", 0) or getattr(r_item, "duration", 0)) / 1000),
+                                url=getattr(r_item, "uri", None) or getattr(r_item, "url", ""),
+                                thumbnail_url=getattr(r_item, "thumbnail", None),
+                            ))
+                        # Save fallback tracks to cloud library
+                        if action in ("save", "both") and tracks_loaded:
+                            pl_id = await self.db.create_playlist(guild_id, user_id, collection_title, is_server=is_server)
+                            if pl_id:
+                                for t in tracks_loaded[:100]:
+                                    await self.db.add_playlist_track(
+                                        playlist_id=pl_id,
+                                        title=getattr(t, "title", "Unknown Track"),
+                                        url=getattr(t, "url", getattr(t, "uri", "")),
+                                        duration=getattr(t, "duration_seconds", getattr(t, "duration", 0)),
+                                        artist=getattr(t, "artist", getattr(t, "author", "Unknown Artist")),
+                                        thumbnail=getattr(t, "thumbnail_url", getattr(t, "thumbnail", None)),
+                                    )
+                                saved_count = len(tracks_loaded[:100])
+            except Exception as pl_fb_err:
+                logger.info(f"[SpotifyImport] NodePool fallback resolution notice: {pl_fb_err}")
+
         if enqueued_count == 0 and saved_count == 0 and not tracks_loaded:
             return json_error("LOAD_FAILED", f"Could not load tracks from Spotify link '{spotify_url}'. Please verify the URL or ensure the playlist is public.", 404)
 
