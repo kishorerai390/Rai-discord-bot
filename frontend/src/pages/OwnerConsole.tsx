@@ -158,6 +158,15 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
           setPresenceGatewayConnected(Boolean(pd.gateway_connected));
         }
       } catch {}
+      try {
+        const annRes = await api.get('/api/owner/announcement');
+        if (annRes.ok && annRes.data?.data) {
+          const ad = annRes.data.data;
+          if (ad.message !== undefined) setAnnouncementText(ad.message || '');
+          if (ad.type) setAnnouncementType(ad.type);
+          if (ad.active !== undefined) setAnnouncementActive(Boolean(ad.active));
+        }
+      } catch {}
     } catch (e: any) {
       notify('Failed to load owner telemetry: ' + (e?.message || 'Network error'), 'danger');
     } finally {
@@ -243,8 +252,10 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
     }
     setUpdatingEntitlement(true);
     try {
+      const action = grantTier === 'free' ? 'revoke' : 'grant';
       const body = {
         user_id: String(uid),
+        action,
         tier: grantTier,
         duration_days: parseInt(grantDays, 10) || 0,
         reason: grantReason.trim() || 'Owner console administrative update',
