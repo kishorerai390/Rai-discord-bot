@@ -191,6 +191,16 @@ class Listeners(commands.Cog):
         except Exception as e:
             func.logger.warning(f"Could not post active controller on track start in guild {player.guild.id}: {e}")
 
+        # Feature 4: Dynamic Discord Voice Channel Status
+        try:
+            if player.channel and hasattr(self.bot, "http") and track:
+                import discord
+                status_text = f"🎶 {track.title}"[:100]
+                route = discord.http.Route("PUT", f"/channels/{player.channel.id}/voice-status")
+                await self.bot.http.request(route, json={"status": status_text})
+        except Exception as vc_err:
+            func.logger.debug(f"[VC Status] Update voice channel status notice: {vc_err}")
+
         # Song Memory Cards: show or capture a memory for this track
         try:
             from features.song_memory import get_memory, ask_for_memory, load_memories
@@ -251,6 +261,22 @@ class Listeners(commands.Cog):
                 except Exception as rec_err:
                     func.logger.warning(f"[Playback Recovery] Fallback failed: {rec_err}")
             await asyncio.sleep(2.0)
+
+        # Feature 4: Clear Voice Channel Status when queue finishes
+        try:
+            if player.channel and hasattr(self.bot, "http") and getattr(getattr(player, "queue", None), "is_empty", False):
+                import discord
+                route = discord.http.Route("PUT", f"/channels/{player.channel.id}/voice-status")
+                await self.bot.http.request(route, json={"status": ""})
+        except Exception:
+            pass
+
+        # Feature 7: 24/7 Lo-Fi / Ambient Radio Fallback on Queue Finish (Zero Dead Silence)
+        if getattr(getattr(player, "queue", None), "is_empty", False) and not getattr(player, "is_playing", False):
+            if getattr(player, "is_247", False) or (hasattr(player, "settings") and player.settings.get("24/7", False)):
+                if hasattr(player, "_play_idle_radio"):
+                    await player._play_idle_radio()
+                    return
 
         await player.do_next()
 

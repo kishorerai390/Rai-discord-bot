@@ -1819,6 +1819,13 @@ class MusicApiRouter:
                             filter_inst = voicelink.LowPass(tag="lofi", smoothing=20.0)
                             preset_name = "Lo-Fi Chill"
                             msg = "Applied DSP Filter: Lo-Fi Chill ☕"
+                        elif preset == "custom_timescale":
+                            speed = max(0.5, min(2.0, float(payload.get("speed", 1.0))))
+                            pitch = max(0.5, min(2.0, float(payload.get("pitch", 1.0))))
+                            rate = max(0.5, min(2.0, float(payload.get("rate", 1.0))))
+                            filter_inst = voicelink.Timescale(tag="timescale", speed=speed, pitch=pitch, rate=rate)
+                            preset_name = f"Tempo {speed:.2f}x / Pitch {pitch:.2f}x"
+                            msg = f"Applied Tempo ({speed:.2f}x) & Pitch ({pitch:.2f}x) 🎚️"
                         elif preset in ("8d", "rotation"):
                             filter_inst = voicelink.Rotation(tag="8d", rotation_hertz=0.2)
                             preset_name = "8D Audio"
@@ -1848,6 +1855,17 @@ class MusicApiRouter:
                         await self.db.mark_web_action_completed(action_id, {"status": "filter_applied", "preset": preset_name})
                         self._broadcast_music_update(str(guild_id_val), "FILTER", extra={"preset": preset_name, "filter": preset_name})
                         return json_success({"action_id": action_id, "action": action, "status": "FILTER_APPLIED", "preset": preset_name, "filter": preset_name, "message": msg})
+
+                    elif action == "TRIGGER_IDLE_RADIO":
+                        preset = str(payload.get("preset", "lofi")).lower()
+                        if hasattr(vl_player, "settings"):
+                            vl_player.settings["idle_radio_preset"] = preset
+                            vl_player.settings["24/7"] = True
+                        if hasattr(vl_player, "_play_idle_radio"):
+                            await vl_player._play_idle_radio()
+                        msg = f"Switched to 24/7 {preset.title()} Radio 📻"
+                        self._broadcast_music_update(str(guild_id_val), action, extra={"preset": preset})
+                        return json_success({"action_id": action_id, "action": action, "status": "RADIO_ACTIVE", "preset": preset, "message": msg})
 
                     elif action == "VOTE_SKIP":
                         if not hasattr(self, "_skip_votes"):

@@ -215,6 +215,8 @@ export default function App() {
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [selectedVcId, setSelectedVcId] = useState('');
   const [volume, setVolume] = useState<number>(85);
+  const [tempoSpeed, setTempoSpeed] = useState<number>(1.0);
+  const [tempoPitch, setTempoPitch] = useState<number>(1.0);
   const [soundCategory, setSoundCategory] = useState('All');
   const [soundSearch, setSoundSearch] = useState('');
   const [commandCategory, setCommandCategory] = useState('All');
@@ -229,6 +231,43 @@ export default function App() {
       extractColorsFromImage(liveSession.current_track.thumbnail).then(setExtractedTheme);
     }
   }, [liveSession?.current_track?.thumbnail]);
+
+  // Feature 3: Global Desktop Keyboard Hotkeys
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement;
+      const isInput = activeEl && (
+        activeEl.tagName === 'INPUT' ||
+        activeEl.tagName === 'TEXTAREA' ||
+        activeEl.getAttribute('contenteditable') === 'true'
+      );
+      if (isInput) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        runLiveControl(isPlaying ? 'PAUSE' : 'RESUME');
+      } else if (e.code === 'KeyK' || (e.shiftKey && e.code === 'ArrowRight')) {
+        runLiveControl('SKIP');
+      } else if (e.code === 'KeyJ' || (e.shiftKey && e.code === 'ArrowLeft')) {
+        runLiveControl('PREVIOUS');
+      } else if (e.code === 'KeyM') {
+        handleVolume(volume === 0 ? 80 : 0, true);
+      } else if (e.code === 'KeyL') {
+        toggleLyrics();
+      } else if (e.code === 'KeyS') {
+        runLiveControl('SHUFFLE');
+      } else if (e.code.startsWith('Digit')) {
+        const num = parseInt(e.code.replace('Digit', ''), 10);
+        if (num >= 1 && num <= 8 && liveSounds[num - 1]) {
+          const snd = liveSounds[num - 1];
+          triggerSound(snd.id, snd.name);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPlaying, volume, liveSounds]);
 
   // Track scroll past player deck for Mini PIP Player
   useEffect(() => {
@@ -2119,6 +2158,90 @@ export default function App() {
                           onClick={() => runLiveControl('FILTER', { preset: flt.id })}
                         >
                           {flt.name}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Feature 2: Live Analog Tempo & Pitch Faders */}
+                    <div className="dj-faders-rack" style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '10px 14px', borderRadius: 14, margin: '10px 0', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: '#c084fc', letterSpacing: 0.5 }}>🎚️ LIVE ANALOG FADERS</span>
+                        {(tempoSpeed !== 1.0 || tempoPitch !== 1.0) && (
+                          <button
+                            className="text-button"
+                            style={{ fontSize: 10, padding: 0, color: '#ec4899' }}
+                            onClick={() => {
+                              setTempoSpeed(1.0);
+                              setTempoPitch(1.0);
+                              runLiveControl('FILTER', { preset: 'custom_timescale', speed: 1.0, pitch: 1.0 });
+                            }}
+                          >
+                            Reset (1.0x)
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#a69ab9', marginBottom: 2 }}>
+                            <span>SPEED / TEMPO</span>
+                            <strong style={{ color: '#fff' }}>{tempoSpeed.toFixed(2)}x</strong>
+                          </div>
+                          <input
+                            type="range"
+                            min="0.5"
+                            max="2.0"
+                            step="0.05"
+                            value={tempoSpeed}
+                            onChange={(e) => setTempoSpeed(Number(e.target.value))}
+                            onPointerUp={(e) => {
+                              const s = Number((e.target as HTMLInputElement).value);
+                              runLiveControl('FILTER', { preset: 'custom_timescale', speed: s, pitch: tempoPitch });
+                            }}
+                            style={{ width: '100%', accentColor: '#a855f7', height: 4 }}
+                          />
+                        </div>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#a69ab9', marginBottom: 2 }}>
+                            <span>PITCH</span>
+                            <strong style={{ color: '#fff' }}>{tempoPitch.toFixed(2)}x</strong>
+                          </div>
+                          <input
+                            type="range"
+                            min="0.5"
+                            max="2.0"
+                            step="0.05"
+                            value={tempoPitch}
+                            onChange={(e) => setTempoPitch(Number(e.target.value))}
+                            onPointerUp={(e) => {
+                              const p = Number((e.target as HTMLInputElement).value);
+                              runLiveControl('FILTER', { preset: 'custom_timescale', speed: tempoSpeed, pitch: p });
+                            }}
+                            style={{ width: '100%', accentColor: '#ec4899', height: 4 }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Feature 7: 24/7 Lo-Fi & Ambient Radio Presets (Zero Dead Silence) */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '8px 0', alignItems: 'center', justifyContent: 'center' }}>
+                      <span style={{ fontSize: 11, opacity: 0.7, marginRight: 2 }}>📻 24/7 RADIO:</span>
+                      {[
+                        { id: 'lofi', label: '☕ Lo-Fi Chill' },
+                        { id: 'citypop', label: '🌆 City Pop' },
+                        { id: 'anime', label: '🌸 Anime OST' },
+                        { id: 'synthwave', label: '⚡ Synthwave' },
+                        { id: 'piano', label: '🎹 Ghibli Piano' },
+                      ].map(rd => (
+                        <button
+                          key={rd.id}
+                          className="outline-button"
+                          style={{ padding: '3px 9px', fontSize: 11, borderRadius: 14 }}
+                          onClick={() => {
+                            runLiveControl('TRIGGER_IDLE_RADIO', { preset: rd.id });
+                            notify(`Started 24/7 ${rd.label} Radio!`, 'music');
+                          }}
+                        >
+                          {rd.label}
                         </button>
                       ))}
                     </div>
