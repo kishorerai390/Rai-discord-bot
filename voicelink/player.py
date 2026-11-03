@@ -1047,6 +1047,34 @@ class Player(VoiceProtocol):
                         return await self.play(alt, start=start, end=end)
                 except Exception as fb_err:
                     self._logger.warning(f"SoundCloud fallback search failed: {fb_err}")
+            else:
+                # 3. Node failover if node has failed or disconnected
+                alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node]
+                if alt_nodes and not getattr(track, "_node_failover_tried", False):
+                    track._node_failover_tried = True
+                    best_alt = alt_nodes[0]
+                    self._logger.warning(f"Node [{getattr(self._node, '_identifier', '')}] failed. Auto-failing over player in guild {self.guild.id} to healthy node [{best_alt._identifier}]...")
+                    try:
+                        await self.change_node(best_alt._identifier)
+                        return await self.play(track, start=start, end=end)
+                    except Exception as failover_err:
+                        self._logger.warning(f"Node failover attempt failed: {failover_err}")
+
+                # 4. Universal SoundCloud fallback for any unhandled playback exception
+                if not getattr(track, "_sc_fallback_tried", False):
+                    track._sc_fallback_tried = True
+                    import re
+                    clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
+                    author = getattr(track, "author", "")
+                    recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
+                    try:
+                        alt_tracks = await self.get_tracks(recovery_query, requester=getattr(track, "requester", None))
+                        if alt_tracks:
+                            alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                            self._logger.info(f"Playing SoundCloud fallback for error: {alt.title}")
+                            return await self.play(alt, start=start, end=end)
+                    except Exception:
+                        pass
             raise
         if self._node.yt_ratelimit:
             await self._node.yt_ratelimit.handle_request()
