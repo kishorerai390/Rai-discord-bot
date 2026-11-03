@@ -183,6 +183,7 @@ lavalink/logs/
 lavalink/plugins/
 node_modules/
 .next/
+next-env.d.ts
 scratch/
 *.db*
 backups/
