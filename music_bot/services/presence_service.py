@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("MusicMaid.Presence")
 
 # Constants
-DEFAULT_IDLE_ACTIVITY: str = "24/7 high-fidelity lossless music player."
+DEFAULT_IDLE_ACTIVITY: str = "Lossless 320kbps Opus Audio 🌸 | /play"
 DEFAULT_RECOVERY_ACTIVITY: str = "Restoring session..."
 MAX_ACTIVITY_LEN: int = 120  # Discord allows up to 128 chars, 120 provides safe buffer
 MIN_UPDATE_INTERVAL_SECONDS: float = 20.0  # Discord gateway presence update cooldown

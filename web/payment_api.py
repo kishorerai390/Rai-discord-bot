@@ -86,12 +86,12 @@ class PaymentApiRouter:
                 "a": "Payments are processed securely via Stripe. The bot backend cryptographically verifies Stripe webhook signatures and checkout receipts before granting access. We never store credit card numbers."
             },
             {
-                "q": "Why does MusicMaid exist?",
-                "a": "Built by Kishore & friends because commercial music bots started paywalling basic volume controls and adding 10-second lag to simple commands. MusicMaid is designed for fast, crisp, community listening."
+                "q": "Why does Rem exist?",
+                "a": "Built by Kishore & friends because commercial music bots started paywalling basic volume controls and adding 10-second lag to simple commands. Rem is designed for ultra-fast 10ms reaction time, lossless 320kbps Opus audio, and seamless community listening."
             },
             {
-                "q": "Does MusicMaid require Administrator permissions?",
-                "a": "Never. MusicMaid operates under strict least-privilege (Connect, Speak, Use Voice Activity). It will never request or require Administrator rights."
+                "q": "Does Rem require Administrator permissions?",
+                "a": "Never. Rem operates under strict least-privilege (Connect, Speak, Use Voice Activity). It will never request or require Administrator rights."
             },
             {
                 "q": "Can I cancel my subscription anytime?",

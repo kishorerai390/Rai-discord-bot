@@ -558,7 +558,7 @@ class Player(VoiceProtocol):
                     self._paused = False
 
                 if self._track_is_stuck:
-                    await asyncio.sleep(2)
+                    await asyncio.sleep(0.05)
                     self._track_is_stuck = False
 
                 if not self.guild.me.voice:
@@ -595,7 +595,7 @@ class Player(VoiceProtocol):
                                 await self.context.send(f"❌ **Playback Failed:** Failed to start `{getattr(track, 'title', 'Track')}`: {e}", delete_after=10)
                             except Exception:
                                 pass
-                        await asyncio.sleep(2)
+                        await asyncio.sleep(0.05)
                         continue
 
                     if not getattr(getattr(track, "requester", None), "bot", False):

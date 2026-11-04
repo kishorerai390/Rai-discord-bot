@@ -111,7 +111,7 @@ class Listeners(commands.Cog):
                 if attempt >= 10:
                     func.logger.warning(f'Node [{ident}] connection failed (will retry in watchdog): {e}')
                 else:
-                    await asyncio.sleep(2)
+                    await asyncio.sleep(0.05)
 
     async def start_nodes(self) -> None:
         """Connect and initiate all nodes concurrently with retries after bot is ready."""
@@ -275,7 +275,7 @@ class Listeners(commands.Cog):
                         return
                 except Exception as rec_err:
                     func.logger.warning(f"[Playback Recovery] Fallback failed: {rec_err}")
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(0.05)
 
         # Feature 4: Clear Voice Channel Status and reset bot presence when queue finishes
         try:
@@ -307,7 +307,7 @@ class Listeners(commands.Cog):
     async def on_voicelink_track_stuck(self, player: voicelink.Player, track, _):
         player._track_is_stuck = False
         player._current = None
-        await asyncio.sleep(2)
+        await asyncio.sleep(0.05)
         await player.do_next()
 
     @commands.Cog.listener()
@@ -346,7 +346,7 @@ class Listeners(commands.Cog):
         finally:
             player._track_is_stuck = False
             player._current = None
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(0.05)
             await player.do_next()
 
     @commands.Cog.listener()

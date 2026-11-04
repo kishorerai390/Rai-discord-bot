@@ -58,12 +58,27 @@ s['activity'] = [
     },
     {
         'type': 'listening',
-        'name': '/help | Your Anime Music Companion 💜',
+        'name': 'Lossless 320kbps Opus Audio 🌸',
+        'status': 'online'
+    },
+    {
+        'type': 'playing',
+        'name': 'Rem Music Activity 🚀 | /activity',
+        'status': 'online'
+    },
+    {
+        'type': 'listening',
+        'name': 'Lo-Fi & Anime Beats 24/7 🌙',
         'status': 'online'
     },
     {
         'type': 'watching',
-        'name': 'your voice channels 🎵',
+        'name': 'rai-discord-bot.onrender.com 🌐',
+        'status': 'online'
+    },
+    {
+        'type': 'listening',
+        'name': 'with Rem VIP 👑 | /vip',
         'status': 'online'
     }
 ]
