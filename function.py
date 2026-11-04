@@ -88,13 +88,6 @@ def ensure_settings() -> dict:
         changed = True
 
     desired_nodes = {
-        "SERENETIA_V4": {
-            "host": "lavalinkv4.serenetia.com",
-            "port": 443,
-            "password": "https://dsc.gg/ajidevserver",
-            "secure": True,
-            "identifier": "SERENETIA_V4"
-        },
         "MILLOHOST_V4": {
             "host": "lava-v4.millohost.my.id",
             "port": 443,
@@ -102,19 +95,33 @@ def ensure_settings() -> dict:
             "secure": True,
             "identifier": "MILLOHOST_V4"
         },
+        "TRINIUM_V4": {
+            "host": "lavalink-v4.triniumhost.com",
+            "port": 443,
+            "password": "free",
+            "secure": True,
+            "identifier": "TRINIUM_V4"
+        },
+        "NAZHA_V4": {
+            "host": "lavalink.nazha.online",
+            "port": 443,
+            "password": "nazhafreelava",
+            "secure": True,
+            "identifier": "NAZHA_V4"
+        },
+        "TRINIUM_NONSSL": {
+            "host": "lavalink.triniumhost.com",
+            "port": 4333,
+            "password": "free",
+            "secure": False,
+            "identifier": "TRINIUM_NONSSL"
+        },
         "LOCAL_LAVALINK": {
             "host": "127.0.0.1",
             "port": 2333,
             "password": "youshallnotpass",
             "secure": False,
             "identifier": "LOCAL_LAVALINK"
-        },
-        "DARREN_V4": {
-            "host": "lavalink.darrennathanael.com",
-            "port": 443,
-            "password": "https://discord.gg/xQF9f9W7",
-            "secure": True,
-            "identifier": "DARREN_V4"
         }
     }
     if s.get("nodes") != desired_nodes:

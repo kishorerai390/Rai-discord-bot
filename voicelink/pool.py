@@ -624,6 +624,13 @@ class NodePool:
             return min(tested_nodes, key=tested_nodes.get)
 
     @classmethod
+    def has_available_node(cls, *, identifier: str = None) -> bool:
+        nodes = [node for node in cls._nodes.values() if node.is_connected]
+        if identifier:
+            nodes = [node for node in nodes if node._identifier == identifier]
+        return len(nodes) > 0
+
+    @classmethod
     def get_node(cls, *, identifier: str = None) -> Node:
         """Fetches a node from the node pool using it's identifier.
            If no identifier is provided, it will choose a node at random.
@@ -637,7 +644,11 @@ class NodePool:
             available_nodes = { node for node in available_nodes if node._identifier == identifier }
 
         if not available_nodes:
-            raise NoNodesAvailable("There are no nodes available.")
+            fallback = [node for node in cls._nodes.values() if getattr(node, "_websocket", None) and not node._websocket.closed]
+            if fallback:
+                available_nodes = set(fallback)
+            else:
+                raise NoNodesAvailable("There are no nodes available.")
 
         now = time.time()
         healthy = {n for n in available_nodes if not getattr(n, "_last_error_time", 0) or (now - n._last_error_time) > 60}

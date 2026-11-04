@@ -47,6 +47,14 @@ class Listeners(commands.Cog):
         bot.loop.create_task(self.restore_last_session_players())
         bot.loop.create_task(self.self_healing_watchdog())
 
+    async def ensure_nodes_connected(self) -> None:
+        """Immediately verifies and connects all configured nodes."""
+        for n in Config().nodes.values():
+            ident = n.get("identifier")
+            node = self.voicelink._nodes.get(ident)
+            if not node or not node.is_connected:
+                self.bot.loop.create_task(self._connect_node(n))
+
     async def self_healing_watchdog(self) -> None:
         """Periodic background self-healing monitor for audio nodes and stalled queues."""
         await self.bot.wait_until_ready()
@@ -63,9 +71,18 @@ class Listeners(commands.Cog):
                             player._paused = False
                             await player.do_next()
 
-                # 2. Reconnection watchdog for disconnected nodes
+                # 2. Reconnection watchdog for disconnected nodes and missing configured nodes
+                cfg_nodes = Config().nodes
+                for ident, conf in cfg_nodes.items():
+                    node = self.voicelink._nodes.get(ident)
+                    if not node or not node.is_connected:
+                        if node and getattr(node, "_websocket", None) and not node._websocket.closed:
+                            continue
+                        self.bot.loop.create_task(self._connect_node(conf))
+
+                # Also reconnect any orphaned node in _nodes
                 for node in list(self.voicelink._nodes.values()):
-                    if not getattr(node, "_available", False) and getattr(node, "_websocket", None) and node._websocket.closed:
+                    if not node.is_connected and getattr(node, "_websocket", None) and node._websocket.closed:
                         func.logger.info(f"[Watchdog] Attempting reconnection for offline node [{node._identifier}]...")
                         self.bot.loop.create_task(node.connect())
             except Exception as e:
@@ -75,7 +92,11 @@ class Listeners(commands.Cog):
         
     async def _connect_node(self, n: dict) -> None:
         ident = n.get("identifier", "LAVALINK")
-        for attempt in range(1, 31):
+        existing = self.voicelink._nodes.get(ident)
+        if existing and existing.is_connected:
+            return
+
+        for attempt in range(1, 11):
             try:
                 await self.voicelink.create_node(bot=self.bot, **n)
                 func.logger.info(f'Node [{ident}] is connected!')
@@ -85,10 +106,10 @@ class Listeners(commands.Cog):
                 # Authentication failures are configuration errors, not transient outages.
                 # Stop retrying immediately so a bad password cannot hammer the node.
                 if any(marker in error_text for marker in ("invalid password", "unauthorized", "authentication failed", "http 401", "status code 401")):
-                    func.logger.error(f'Node [{ident}] authentication failed; stopping retries. Check the node credentials in settings.json / Render configuration.')
+                    func.logger.error(f'Node [{ident}] authentication failed; stopping retries.')
                     break
-                if attempt >= 30:
-                    func.logger.error(f'Node [{ident}] failed after 30 attempts: {e}')
+                if attempt >= 10:
+                    func.logger.warning(f'Node [{ident}] connection failed (will retry in watchdog): {e}')
                 else:
                     await asyncio.sleep(2)
 

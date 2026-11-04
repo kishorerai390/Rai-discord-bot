@@ -89,6 +89,22 @@ async def connect_channel(ctx: Union[commands.Context, Interaction], channel: Vo
     if check.connect == False or check.speak == False:
         raise VoicelinkException(texts[1])
 
+    # Pre-flight check: ensure at least one Lavalink audio node is ready before connecting
+    if not NodePool.has_available_node():
+        bot = ctx.bot if isinstance(ctx, commands.Context) else ctx.client
+        listeners_cog = bot.get_cog("Listeners")
+        if listeners_cog and hasattr(listeners_cog, "ensure_nodes_connected"):
+            bot.loop.create_task(listeners_cog.ensure_nodes_connected())
+
+        # Allow connecting node up to 4 seconds to complete handshake
+        for _ in range(8):
+            await asyncio.sleep(0.5)
+            if NodePool.has_available_node():
+                break
+
+    if not NodePool.has_available_node():
+        raise VoicelinkException("⚠️ **Audio server is reconnecting.** Please try `/play` again in a moment!")
+
     settings = await MongoDBHandler.get_settings(channel.guild.id)
     player: Player = await channel.connect(
         cls=Player(
