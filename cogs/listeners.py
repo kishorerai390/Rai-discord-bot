@@ -231,6 +231,22 @@ class Listeners(commands.Cog):
         except Exception as vc_err:
             func.logger.debug(f"[VC Status] Update voice channel status notice: {vc_err}")
 
+        # 4. Record track playback to persistent music history for truthful telemetry & analytics
+        try:
+            from music_bot.database.db import MusicDatabase, MUSIC_DATABASE_PATH
+            from pathlib import Path
+            mdb = MusicDatabase(Path(MUSIC_DATABASE_PATH))
+            requester_id = getattr(getattr(track, "requester", None), "id", 0)
+            await mdb.record_history(
+                guild_id=player.guild.id,
+                title=getattr(track, "title", "Unknown Track"),
+                url=getattr(track, "uri", "") or getattr(track, "url", ""),
+                artist=getattr(track, "author", None) or getattr(track, "artist", "Unknown Artist"),
+                requester_id=requester_id
+            )
+        except Exception as rec_err:
+            func.logger.debug(f"[Analytics] Failed to record track history: {rec_err}")
+
     async def on_voicelink_track_end(self, player: voicelink.Player, track, reason: str = ""):
         import re
         if reason == "replaced":

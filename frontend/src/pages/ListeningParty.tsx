@@ -33,11 +33,14 @@ export const ListeningParty: React.FC<ListeningPartyProps> = ({
   const currentTrack = liveSession?.current_track;
   const isPlaying = Boolean(liveSession?.is_playing) && !liveSession?.is_paused;
 
+  // Real voice listeners from live bot session
+  const listeners: any[] = Array.isArray(liveSession?.listeners) ? liveSession.listeners : [];
+  const totalListeners = listeners.length;
+
   // Vote-skip consensus state
-  const [skipVotes, setSkipVotes] = useState<number>(1);
+  const [skipVotes, setSkipVotes] = useState<number>(0);
   const [hasVotedSkip, setHasVotedSkip] = useState<boolean>(false);
-  const totalListeners = Math.max(1, (liveSession?.listeners?.length || 3));
-  const requiredVotes = Math.ceil(totalListeners / 2);
+  const requiredVotes = Math.max(1, Math.ceil(totalListeners / 2));
 
   const handleVoteSkip = () => {
     if (!hasVotedSkip) {
@@ -57,13 +60,6 @@ export const ListeningParty: React.FC<ListeningPartyProps> = ({
       notify('Removed your vote-skip.', 'info');
     }
   };
-
-  const sampleParticipants = [
-    { name: 'Kishore (Host)', status: 'DJ', is_host: true, avatar: '/public/rem_avatar_static.png' },
-    { name: 'TheRealRai', status: 'Listening', is_host: false, avatar: null },
-    { name: 'Rem VIP Member', status: 'Synced (0ms)', is_host: false, avatar: null },
-    { name: 'AnimeListener', status: 'Synced (12ms)', is_host: false, avatar: null },
-  ];
 
   return (
     <div className="listening-party-page" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -171,7 +167,7 @@ export const ListeningParty: React.FC<ListeningPartyProps> = ({
           )}
         </section>
 
-        {/* Right Column: In-Room Participants */}
+        {/* Right Column: Real In-Room Participants */}
         <section className="panel" style={{ padding: 22 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
             <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#fff', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -181,49 +177,67 @@ export const ListeningParty: React.FC<ListeningPartyProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {sampleParticipants.map((p, i) => (
-              <div
-                key={i}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '10px 12px',
-                  background: 'rgba(255,255,255,0.03)',
-                  border: '1px solid rgba(255,255,255,0.06)',
-                  borderRadius: 10,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {listeners.length > 0 ? (
+              listeners.map((p, i) => {
+                const isDeaf = p.is_deaf;
+                const isMute = p.is_mute;
+                const statusLabel = isDeaf ? 'Deafened 🔇' : isMute ? 'Muted 🎙️' : 'Listening 🎧';
+
+                return (
                   <div
+                    key={p.id || i}
                     style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: '50%',
-                      background: 'linear-gradient(135deg, #a855f7, #6366f1)',
-                      display: 'grid',
-                      placeItems: 'center',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: '#fff',
-                      overflow: 'hidden',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '10px 12px',
+                      background: 'rgba(255,255,255,0.03)',
+                      border: '1px solid rgba(255,255,255,0.06)',
+                      borderRadius: 10,
                     }}
                   >
-                    {p.avatar ? <img src={p.avatar} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : p.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: '#fff' }}>{p.name}</div>
-                    <div style={{ fontSize: 11, color: '#a49cb8' }}>{p.status}</div>
-                  </div>
-                </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <div
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: '50%',
+                          background: 'linear-gradient(135deg, #a855f7, #6366f1)',
+                          display: 'grid',
+                          placeItems: 'center',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          color: '#fff',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        {p.avatar ? (
+                          <img src={p.avatar} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          (p.name || 'U').slice(0, 2).toUpperCase()
+                        )}
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#fff' }}>{p.name}</div>
+                        <div style={{ fontSize: 11, color: '#a49cb8' }}>{statusLabel}</div>
+                      </div>
+                    </div>
 
-                {p.is_host && (
-                  <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, background: 'rgba(168, 85, 247, 0.2)', color: '#c084fc', fontWeight: 700 }}>
-                    DJ HOST
-                  </span>
-                )}
+                    <span style={{ fontSize: 11, color: '#22c55e', fontWeight: 600 }}>
+                      Synced
+                    </span>
+                  </div>
+                );
+              })
+            ) : (
+              <div style={{ textAlign: 'center', padding: '30px 16px', background: 'rgba(255,255,255,0.02)', borderRadius: 12, border: '1px dashed rgba(255,255,255,0.08)' }}>
+                <Headphones size={28} style={{ color: '#a855f7', opacity: 0.6, marginBottom: 8 }} />
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#fff' }}>No Active Voice Listeners</div>
+                <div style={{ fontSize: 11, color: '#a49cb8', marginTop: 4, maxWidth: 260, margin: '4px auto 0' }}>
+                  Connect to #{liveSession?.voice_channel_name || 'a voice channel'} in Discord to synchronize listening with server members.
+                </div>
               </div>
-            ))}
+            )}
           </div>
 
           {/* Quick Party Reactions */}
@@ -255,4 +269,3 @@ export const ListeningParty: React.FC<ListeningPartyProps> = ({
     </div>
   );
 };
-

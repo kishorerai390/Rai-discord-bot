@@ -621,6 +621,7 @@ class RaiCommunityOSServer:
         app.router.add_post("/api/music/enqueue", m.enqueue_track)
         app.router.add_get("/api/music/lyrics", m.get_lyrics)
         app.router.add_get("/api/music/stats", m.get_stats)
+        app.router.add_get("/api/music/analytics", m.get_server_analytics)
         app.router.add_get("/api/music/extractor-health", m.get_extractor_health)
         app.router.add_post("/api/music/extractor-heal", m.get_extractor_health)
         app.router.add_post("/api/music/extractor-update", m.post_trigger_extractor_update)

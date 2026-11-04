@@ -741,8 +741,10 @@ export default function App() {
           api.get(liveGuildId ? ('/api/music/history?guild_id=' + encodeURIComponent(liveGuildId)) : '/api/music/history'),
         ]);
         if (active) {
-          if (sfxRes.data?.data?.sounds) setLiveSounds(sfxRes.data.data.sounds);
-          if (histRes.data?.data?.history) setLiveHistory(histRes.data.data.history);
+          const sList = sfxRes.data?.sounds || sfxRes.data?.data?.sounds;
+          if (Array.isArray(sList)) setLiveSounds(sList);
+          const hList = histRes.data?.history || histRes.data?.data?.history;
+          if (Array.isArray(hList)) setLiveHistory(hList);
         }
       } catch {}
     })();
@@ -1062,8 +1064,9 @@ export default function App() {
       const gid = liveGuildId || (liveGuilds[0] ? String(liveGuilds[0].id) : '');
       const url = gid ? `/api/music/history?guild_id=${encodeURIComponent(gid)}` : '/api/music/history';
       const res = await api.get(url);
-      if (res.data?.data?.history) {
-        setLiveHistory(res.data.data.history);
+      const hList = res.data?.history || res.data?.data?.history;
+      if (Array.isArray(hList)) {
+        setLiveHistory(hList);
       }
       notify('Listening history refreshed successfully! ✨', 'success');
     } catch {
