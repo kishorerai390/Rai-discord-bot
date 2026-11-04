@@ -200,73 +200,37 @@ class Listeners(commands.Cog):
             func.logger.error("Failed to remove session file: %s", Config.LAST_SESSION_FILE_DIR, exc_info=del_error)
 
     @commands.Cog.listener()
+    @commands.Cog.listener()
     async def on_voicelink_track_start(self, player: voicelink.Player, track, _=None):
-        """Announce the active track, then post a fresh controller with live controls."""
+        """Announce active track with interactive music player controller, and update bot & voice status."""
         try:
-            if track and player.context:
-                await player.context.send(
-                    f"🎶 **Now Playing:** [{track.title}]({track.uri}) — **{track.author}** "
-                    f"(`{track.formatted_length}`)"
-                )
-                # Rem AI Anime DJ Live Commentary Announcement
-                if getattr(player, 'ai_dj', False):
-                    import random
-                    dj_lines = [
-                        f"🌸 **Rem AI DJ:** Now spinning **[{track.title}]({track.uri})** by *{track.author}*! Vibe with us! ✨",
-                        f"🎧 **Rem AI DJ:** Up next on the live airwaves: **[{track.title}]({track.uri})**! Hope you are enjoying the stream! 💜",
-                        f"✨ **Rem AI DJ:** Savoring every beat of **[{track.title}]({track.uri})**! Turn up your headphones! 🎶",
-                        f"🎀 **Rem AI DJ:** Dropping **[{track.title}]({track.uri})** requested for this channel! Let's get hype! 🚀",
-                        f"🌟 **Rem AI DJ:** Pure energy coming in with **[{track.title}]({track.uri})**! Keep the vibe going! 🌸",
-                    ]
-                    try:
-                        await player.context.send(random.choice(dj_lines))
-                    except Exception:
-                        pass
+            # 1. Post/repost the interactive music controller with playback buttons and track card
             await player.invoke_controller(current_track=track, repost=True)
         except Exception as e:
             func.logger.warning(f"Could not post active controller on track start in guild {player.guild.id}: {e}")
 
-        # Feature 4: Dynamic Discord Voice Channel Status
+        # 2. Auto-update Bot Presence status to show current song
+        try:
+            if track:
+                await self.bot.change_presence(
+                    activity=discord.Activity(
+                        type=discord.ActivityType.listening,
+                        name=f"{track.title} | Rem 🎧💜"
+                    ),
+                    status=discord.Status.online
+                )
+        except Exception as pres_err:
+            func.logger.debug(f"[Bot Presence] Track start status error: {pres_err}")
+
+        # 3. Dynamic Discord Voice Channel Status
         try:
             if player.channel and hasattr(self.bot, "http") and track:
-                import discord
                 status_text = f"🎶 {track.title}"[:100]
                 route = discord.http.Route("PUT", f"/channels/{player.channel.id}/voice-status")
                 await self.bot.http.request(route, json={"status": status_text})
         except Exception as vc_err:
             func.logger.debug(f"[VC Status] Update voice channel status notice: {vc_err}")
 
-        # Song Memory Cards: show or capture a memory for this track
-        try:
-            from features.song_memory import get_memory, ask_for_memory, load_memories
-            track_id = getattr(track, 'track_id', None) or getattr(track, 'identifier', None)
-            if track_id and player.context:
-                ch = getattr(player.context, 'channel', None)
-                guild_id = player.guild.id
-                memory = get_memory(guild_id, track_id)
-                if memory:
-                    mem_embed = discord.Embed(
-                        description=f"💭 *\"{memory['memory']}\"*\n— {memory['user']} first heard this on {memory['date'][:10]}",
-                        color=0x2b2d31,
-                    )
-                    mem_embed.set_footer(text=f"Song Memory • {track.title}")
-                    await ch.send(embed=mem_embed, delete_after=20)
-                else:
-                    # First time this song played — ask for a memory (non-blocking)
-                    try:
-                        count = sum(
-                            1 for _ in load_memories().get(str(guild_id), {}).values()
-                        )
-                        if count < 500:  # cap memories per server
-                            player._bot.loop.create_task(
-                                ask_for_memory(ch, guild_id, track_id, track.title, player._bot)
-                            )
-                    except Exception as me:
-                        func.logger.debug(f"Song memory task error: {me}")
-        except Exception:
-            pass
-
-    @commands.Cog.listener()
     async def on_voicelink_track_end(self, player: voicelink.Player, track, reason: str = ""):
         import re
         if reason == "replaced":
@@ -297,12 +261,20 @@ class Listeners(commands.Cog):
                     func.logger.warning(f"[Playback Recovery] Fallback failed: {rec_err}")
             await asyncio.sleep(2.0)
 
-        # Feature 4: Clear Voice Channel Status when queue finishes
+        # Feature 4: Clear Voice Channel Status and reset bot presence when queue finishes
         try:
-            if player.channel and hasattr(self.bot, "http") and getattr(getattr(player, "queue", None), "is_empty", False):
-                import discord
-                route = discord.http.Route("PUT", f"/channels/{player.channel.id}/voice-status")
-                await self.bot.http.request(route, json={"status": ""})
+            if getattr(getattr(player, "queue", None), "is_empty", False):
+                if player.channel and hasattr(self.bot, "http"):
+                    import discord
+                    route = discord.http.Route("PUT", f"/channels/{player.channel.id}/voice-status")
+                    await self.bot.http.request(route, json={"status": ""})
+                await self.bot.change_presence(
+                    activity=discord.Activity(
+                        type=discord.ActivityType.listening,
+                        name="/play | Rem 🎧💜"
+                    ),
+                    status=discord.Status.online
+                )
         except Exception:
             pass
 

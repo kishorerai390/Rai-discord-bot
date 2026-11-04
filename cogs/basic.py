@@ -79,16 +79,16 @@ async def nowplay(ctx: commands.Context, player: voicelink.Player):
     return await dispatch_message(ctx, embed, view=LinkView(texts[2].format(track.source.title()), track.emoji, track.uri))
 
 async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
-    """Announce queued tracks or starting status; actual Playing state is confirmed on Lavalink TrackStartEvent."""
+    """Announce queued tracks or starting status with suppressed video previews to avoid chat spam."""
+    clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
     if not queued:
         return await dispatch_message(
             ctx,
-            f"⏳ **Starting:** [{track.title}]({track.uri}) — **{track.author}** (`{track.formatted_length}`)"
+            f"⏳ **Starting:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
         )
     return await dispatch_message(
         ctx,
-        f"⏳ **Queued:** [{track.title}]({track.uri}) — **{track.author}** "
-        f"(`{track.formatted_length}`)"
+        f"⏳ **Queued:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
     )
 
 
@@ -263,12 +263,24 @@ class Basic(commands.Cog):
             return await send_localized_message(ctx, "player.errors.noTrackFound")
 
         try:
+            from voicelink.utils import is_user_premium
+            is_vip = is_user_premium(ctx.author, self.bot)
+
             if isinstance(tracks, voicelink.Playlist):
-                index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end))
+                index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
                 await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index)
             else:
-                position = await player.add_track(tracks[0], start_time=format_to_ms(start), end_time=format_to_ms(end))
-                await announce_track(ctx, tracks[0], queued=position >= 1 and player.is_playing)
+                track_to_play = tracks[0]
+                position = await player.add_track(track_to_play, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
+                await announce_track(ctx, track_to_play, queued=position >= 1 and player.is_playing)
+
+                # Feature: Rem VIP Auto Add 100 Songs (Unlimited Queue)
+                if is_vip:
+                    vip_add_count = int(os.getenv("PREMIUM_AUTO_ADD_COUNT", "100")) - 1
+                    if vip_add_count > 0:
+                        extra_tracks = [track_to_play for _ in range(vip_add_count)]
+                        await player.add_track(extra_tracks, duplicate=True, is_unlimited=True)
+                        await ctx.send("💎 **Rem VIP 💜:** Auto-added 100 songs to your queue with unlimited queue capacity! ✨")
         finally:
             if not player.is_playing and getattr(player, "current", None) is None:
                 if getattr(player, "volume", 100) <= 0:
@@ -342,12 +354,24 @@ class Basic(commands.Cog):
             return await send_localized_message(interaction, "player.errors.noTrackFound")
 
         try:
+            from voicelink.utils import is_user_premium
+            is_vip = is_user_premium(interaction.user, self.bot)
+
             if isinstance(tracks, voicelink.Playlist):
-                index = await player.add_track(tracks.tracks)
+                index = await player.add_track(tracks.tracks, is_unlimited=is_vip)
                 await send_localized_message(interaction, "player.playback.playlistLoad", tracks.name, index)
             else:
-                position = await player.add_track(tracks[0])
-                await announce_track(interaction, tracks[0], queued=position >= 1 and player.is_playing)
+                track_to_play = tracks[0]
+                position = await player.add_track(track_to_play, is_unlimited=is_vip)
+                await announce_track(interaction, track_to_play, queued=position >= 1 and player.is_playing)
+
+                # Feature: Rem VIP Auto Add 100 Songs (Unlimited Queue)
+                if is_vip:
+                    vip_add_count = int(os.getenv("PREMIUM_AUTO_ADD_COUNT", "100")) - 1
+                    if vip_add_count > 0:
+                        extra_tracks = [track_to_play for _ in range(vip_add_count)]
+                        await player.add_track(extra_tracks, duplicate=True, is_unlimited=True)
+                        await interaction.followup.send("💎 **Rem VIP 💜:** Auto-added 100 songs to your queue with unlimited queue capacity! ✨")
         finally:
             if not player.is_playing and getattr(player, "current", None) is None:
                 await player.do_next()

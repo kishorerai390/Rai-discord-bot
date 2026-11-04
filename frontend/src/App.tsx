@@ -367,6 +367,11 @@ export default function App() {
     }
   };
 
+  // Real-time track formatting (Declared before useEffect dependencies)
+  const currentTrack = liveSession?.current_track;
+  const isPaused = Boolean(liveSession?.is_paused) || liveSession?.state === 'PAUSED';
+  const isPlaying = (Boolean(liveSession?.is_playing) || liveSession?.state === 'PLAYING') && !isPaused;
+
   // Extract adaptive colors from current album thumbnail
   useEffect(() => {
     if (liveSession?.current_track?.thumbnail) {
@@ -462,10 +467,6 @@ export default function App() {
     };
   }, [liveGuilds, liveGuildId]);
 
-  // Real-time track formatting
-  const currentTrack = liveSession?.current_track;
-  const isPaused = Boolean(liveSession?.is_paused) || liveSession?.state === 'PAUSED';
-  const isPlaying = (Boolean(liveSession?.is_playing) || liveSession?.state === 'PLAYING') && !isPaused;
 
   // 8 Distinct Playback States mapped to real backend telemetry
   const playbackStatus = useMemo(() => {
