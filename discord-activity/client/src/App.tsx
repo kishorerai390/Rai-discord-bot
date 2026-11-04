@@ -3,12 +3,18 @@ import { initDiscordSdk, ActivityContext } from './discord';
 import { activityApi } from './api';
 import { GenreCategory, PlaybackState, Track, DiscordUser } from './types';
 import { ActivityHeader } from './components/ActivityHeader';
-import { ActivitySidebar } from './components/ActivitySidebar';
-import { GenreShelves } from './components/GenreShelves';
-import { RecentlyPlayed } from './components/RecentlyPlayed';
-import { SharedPlayer } from './components/SharedPlayer';
-import { QueueDrawer } from './components/QueueDrawer';
-import { SearchResults } from './components/SearchResults';
+
+// New placeholder pages
+import UserDashboard from './pages/UserDashboard';
+import RemVIP from './pages/RemVIP';
+import SearchDiscover from './pages/SearchDiscover';
+import QueueLivePlayer from './pages/QueueLivePlayer';
+import StageVisualizer from './pages/StageVisualizer';
+import VoiceSoundboard from './pages/VoiceSoundboard';
+import SmartAutoDJ from './pages/SmartAutoDJ';
+import PlaylistsLibrary from './pages/PlaylistsLibrary';
+import EqualizerDSP from './pages/EqualizerDSP';
+
 
 export const App: React.FC = () => {
   const [context, setContext] = useState<ActivityContext | null>(null);
@@ -349,6 +355,16 @@ export const App: React.FC = () => {
               </div>
             </div>
           )}
+        {/* New placeholder pages */}
+        {currentView === 'dashboard' && <UserDashboard />}
+        {currentView === 'vip' && <RemVIP />}
+        {currentView === 'search' && <SearchDiscover />}
+        {currentView === 'queue' && <QueueLivePlayer />}
+        {currentView === 'visualizer' && <StageVisualizer />}
+        {currentView === 'soundboard' && <VoiceSoundboard />}
+        {currentView === 'autodj' && <SmartAutoDJ />}
+        {currentView === 'playlists' && <PlaylistsLibrary />}
+        {currentView === 'equalizer' && <EqualizerDSP />}
         </main>
 
         {/* Shared Queue Drawer */}

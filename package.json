@@ -15,7 +15,7 @@
   "author": "Rem Team & Kishore",
   "license": "ISC",
   "dependencies": {
-    "better-sqlite3": "^13.0.3",
+    "sqlite3": "^5.1.6",
     "clsx": "^2.1.1",
     "lucide-react": "^1.59.0",
     "next": "^16.4.2",
@@ -35,8 +35,5 @@
     "prettier": "^3.9.10",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2"
-  },
-  "allowScripts": {
-    "better-sqlite3@13.0.3": true
   }
 }

@@ -1,12 +1,17 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Home,
-  Compass,
-  Library,
-  Heart,
-  Settings,
-  Disc3,
+  User,
+  Star,
+  Search,
   ListMusic,
+  Monitor,
+  Mic,
+  Bot,
+  Music,
+  SlidersHorizontal,
+  Settings,
+  Menu,
 } from 'lucide-react';
 
 interface ActivitySidebarProps {
@@ -24,8 +29,22 @@ export const ActivitySidebar: React.FC<ActivitySidebarProps> = ({
   onToggleQueue,
   isQueueOpen,
 }) => {
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  const toggleCollapse = () => setIsCollapsed(!isCollapsed);
+
+  const sidebarClass = `activity-sidebar ${isCollapsed ? 'collapsed' : ''}`;
+
   return (
-    <aside className="activity-sidebar">
+    <aside className={sidebarClass}>
+      {/* Collapse toggle */}
+      <button
+        className="sidebar-icon-btn"
+        onClick={toggleCollapse}
+        title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      >
+        <Menu size={19} />
+      </button>
+
       <button
         className={`sidebar-icon-btn ${currentView === 'home' ? 'active' : ''}`}
         onClick={() => onViewChange('home')}
@@ -35,37 +54,78 @@ export const ActivitySidebar: React.FC<ActivitySidebarProps> = ({
       </button>
 
       <button
+        className={`sidebar-icon-btn ${currentView === 'dashboard' ? 'active' : ''}`}
+        onClick={() => onViewChange('dashboard')}
+        title="User Dashboard"
+      >
+        <User size={19} />
+      </button>
+
+      <button
+        className={`sidebar-icon-btn ${currentView === 'vip' ? 'active' : ''}`}
+        onClick={() => onViewChange('vip')}
+        title="Rem VIP"
+      >
+        <Star size={19} />
+      </button>
+
+      <button
         className={`sidebar-icon-btn ${currentView === 'search' ? 'active' : ''}`}
         onClick={() => onViewChange('search')}
-        title="Search & Explore"
+        title="Search & Discover"
       >
-        <Compass size={19} />
+        <Search size={19} />
       </button>
 
       <button
-        className={`sidebar-icon-btn ${currentView === 'library' ? 'active' : ''}`}
-        onClick={() => onViewChange('library')}
-        title="Your Library"
+        className={`sidebar-icon-btn ${currentView === 'queue' ? 'active' : ''}`}
+        onClick={() => onViewChange('queue')}
+        title="Queue & Live Player"
       >
-        <Library size={19} />
+        <ListMusic size={19} />
       </button>
 
       <button
-        className={`sidebar-icon-btn ${currentView === 'favorites' ? 'active' : ''}`}
-        onClick={() => onViewChange('favorites')}
-        title="Liked Songs"
+        className={`sidebar-icon-btn ${currentView === 'visualizer' ? 'active' : ''}`}
+        onClick={() => onViewChange('visualizer')}
+        title="Stage Visualizer"
       >
-        <Heart size={19} />
+        <Monitor size={19} />
       </button>
 
       <button
-        className={`sidebar-icon-btn ${currentView === 'radio' ? 'active' : ''}`}
-        onClick={() => onViewChange('radio')}
-        title="24/7 Anime & Lofi Radio"
+        className={`sidebar-icon-btn ${currentView === 'soundboard' ? 'active' : ''}`}
+        onClick={() => onViewChange('soundboard')}
+        title="Voice Soundboard"
       >
-        <Disc3 size={19} />
+        <Mic size={19} />
       </button>
 
+      <button
+        className={`sidebar-icon-btn ${currentView === 'autodj' ? 'active' : ''}`}
+        onClick={() => onViewChange('autodj')}
+        title="Smart Auto‑DJ"
+      >
+        <Bot size={19} />
+      </button>
+
+      <button
+        className={`sidebar-icon-btn ${currentView === 'playlists' ? 'active' : ''}`}
+        onClick={() => onViewChange('playlists')}
+        title="Playlists & Library"
+      >
+        <Music size={19} />
+      </button>
+
+      <button
+        className={`sidebar-icon-btn ${currentView === 'equalizer' ? 'active' : ''}`}
+        onClick={() => onViewChange('equalizer')}
+        title="Equalizer & DSP"
+      >
+        <SlidersHorizontal size={19} />
+      </button>
+
+      {/* Queue toggle button (kept for quick access) */}
       <button
         className={`sidebar-icon-btn ${isQueueOpen ? 'active' : ''}`}
         onClick={onToggleQueue}
@@ -74,21 +134,23 @@ export const ActivitySidebar: React.FC<ActivitySidebarProps> = ({
       >
         <ListMusic size={19} />
         {queueCount > 0 && (
-          <span style={{
-            position: 'absolute',
-            top: 4,
-            right: 4,
-            width: 14,
-            height: 14,
-            borderRadius: '50%',
-            background: '#ec4899',
-            color: '#fff',
-            fontSize: 9,
-            fontWeight: 800,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}>
+          <span
+            style={{
+              position: 'absolute',
+              top: 4,
+              right: 4,
+              width: 14,
+              height: 14,
+              borderRadius: '50%',
+              background: '#ec4899',
+              color: '#fff',
+              fontSize: 9,
+              fontWeight: 800,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
             {queueCount > 9 ? '9+' : queueCount}
           </span>
         )}
@@ -107,4 +169,3 @@ export const ActivitySidebar: React.FC<ActivitySidebarProps> = ({
     </aside>
   );
 };
-
