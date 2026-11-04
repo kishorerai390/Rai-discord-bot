@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api';
+import { api, setStoredSession } from './api';
 import { OwnerConsole } from './pages/OwnerConsole';
 import { PremiumPage } from './pages/PremiumPage';
 import { CommunityHub } from './pages/CommunityHub';
@@ -617,8 +617,8 @@ export default function App() {
         if (active) {
           const user = res.data?.user || (res.data?.signedIn ? res.data?.data?.user : null);
           const sid = res.data?.sessionId || res.data?.data?.sessionId;
-          if (sid) {
-            try { localStorage.setItem('rai_session_token', sid); } catch {}
+          if (sid || user?.id) {
+            setStoredSession(sid, user?.id);
           }
           if (user) {
             setDiscordAccount(user);

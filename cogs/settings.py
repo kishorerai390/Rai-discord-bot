@@ -117,15 +117,34 @@ class Settings(commands.Cog, name="settings"):
 
     @language.autocomplete('language')
     async def autocomplete_callback(self, interaction: discord.Interaction, current: str) -> list:
-        all_langs = voicelink.LangHandler.get_all_languages()
-        if not all_langs:
-            voicelink.LangHandler.init()
-            all_langs = voicelink.LangHandler.get_all_languages()
-        if not all_langs:
-            all_langs = ["EN", "DE", "ES", "FR", "JA", "KO", "PL", "RU", "UA", "VN", "ZHCN", "ZHTW"]
-        if current:
-            return [app_commands.Choice(name=lang, value=lang) for lang in all_langs if current.upper() in lang.upper()][:25]
-        return [app_commands.Choice(name=lang, value=lang) for lang in all_langs][:25]
+        LANG_CHOICES = [
+            ("English 🇺🇸 (EN)", "EN"),
+            ("Deutsch 🇩🇪 (DE)", "DE"),
+            ("Español 🇪🇸 (ES)", "ES"),
+            ("Français 🇫🇷 (FR)", "FR"),
+            ("日本語 🇯🇵 (JA)", "JA"),
+            ("한국어 🇰🇷 (KO)", "KO"),
+            ("Русский 🇷🇺 (RU)", "RU"),
+            ("Tiếng Việt 🇻🇳 (VN)", "VN"),
+            ("简体中文 🇨🇳 (ZHCN)", "ZHCN"),
+            ("繁體中文 🇹🇼 (ZHTW)", "ZHTW"),
+            ("Polski 🇵🇱 (PL)", "PL"),
+            ("Українська 🇺🇦 (UA)", "UA"),
+        ]
+        try:
+            curr = (current or "").strip().lower()
+            if curr:
+                choices = [
+                    app_commands.Choice(name=label, value=code)
+                    for label, code in LANG_CHOICES
+                    if curr in label.lower() or curr in code.lower()
+                ]
+            else:
+                choices = [app_commands.Choice(name=label, value=code) for label, code in LANG_CHOICES]
+            return choices[:25]
+        except Exception as e:
+            func.logger.debug(f"Language autocomplete fallback: {e}")
+            return [app_commands.Choice(name="English 🇺🇸 (EN)", value="EN")]
 
     @settings.command(name="dj", aliases=get_aliases("dj"))
     @commands.check(owner_or_manage_guild)

@@ -283,7 +283,7 @@ class ApiRouter:
             else:
                 target_path = self.validate_safe_redirect(request.cookies.get("oauth_next"), default="/dashboard")
                 delim = "&" if "?" in target_path else "?"
-                resp = web.HTTPFound(f"{target_path}{delim}token={session_id}&auth=success")
+                resp = web.HTTPFound(f"{target_path}{delim}auth=success")
 
             resp.set_cookie(
                 SESSION_COOKIE_NAME,
@@ -299,6 +299,15 @@ class ApiRouter:
                 session_id,
                 max_age=604800,
                 httponly=True,
+                secure=is_secure,
+                samesite="Lax",
+                path="/",
+            )
+            resp.set_cookie(
+                "rai_session_token",
+                session_id,
+                max_age=604800,
+                httponly=False,
                 secure=is_secure,
                 samesite="Lax",
                 path="/",
@@ -347,7 +356,7 @@ class ApiRouter:
         user_payload["avatarUrl"] = avatar_url
         guilds = session.get("guilds") or user_payload.get("guilds") or []
 
-        return web.json_response({
+        resp = web.json_response({
             "success": True,
             "authenticated": True,
             "signedIn": True,
@@ -364,6 +373,23 @@ class ApiRouter:
                 "sessionId": session.get("session_id"),
             }
         })
+        sid = session.get("session_id")
+        if sid:
+            is_secure = (
+                request.scheme == "https"
+                or request.headers.get("X-Forwarded-Proto") == "https"
+                or bool(os.getenv("RENDER") or os.getenv("RENDER_EXTERNAL_URL"))
+            )
+            resp.set_cookie(
+                "rai_session_token",
+                sid,
+                max_age=604800,
+                httponly=False,
+                secure=is_secure,
+                samesite="Lax",
+                path="/",
+            )
+        return resp
 
     async def auth_logout(self, request: web.Request) -> web.Response:
         session = await self.auth.get_session_from_request(request)

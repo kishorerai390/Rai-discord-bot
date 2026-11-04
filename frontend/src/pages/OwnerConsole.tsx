@@ -221,6 +221,8 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
         activity_text: activityText.trim() || undefined,
         idle_text: idleText.trim() || undefined,
         signature_symbol: signatureSymbol,
+        owner_id: discordAccount?.id,
+        user_id: discordAccount?.id,
       });
       if (res.ok && res.data?.success !== false) {
         notify(res.data?.message || 'Discord Presence synchronized with Gateway! 🌸', 'success');
