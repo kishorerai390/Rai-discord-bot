@@ -27,13 +27,6 @@ s['nodes'] = {
         'secure': True,
         'identifier': 'MILLOHOST_V4'
     },
-    'TRINIUM_V4': {
-        'host': 'lavalink-v4.triniumhost.com',
-        'port': 443,
-        'password': 'free',
-        'secure': True,
-        'identifier': 'TRINIUM_V4'
-    },
     'NAZHA_V4': {
         'host': 'lavalink.nazha.online',
         'port': 443,

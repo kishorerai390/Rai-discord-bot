@@ -20,7 +20,8 @@ export const VoiceRoomListeners: React.FC<VoiceRoomListenersProps> = ({
   channelName,
   className = '',
 }) => {
-  if (!listeners || listeners.length === 0) {
+  const safeListeners = Array.isArray(listeners) ? listeners : [];
+  if (safeListeners.length === 0) {
     if (className.includes('hide-if-empty')) {
       return null;
     }
@@ -37,13 +38,13 @@ export const VoiceRoomListeners: React.FC<VoiceRoomListenersProps> = ({
       <div className="listeners-header">
         <span className="listeners-badge">
           <Headphones size={13} />
-          <strong>{listeners.length}</strong> {listeners.length === 1 ? 'Listener' : 'Listeners'}
+          <strong>{safeListeners.length}</strong> {safeListeners.length === 1 ? 'Listener' : 'Listeners'}
         </span>
         {channelName && <span className="channel-tag">#{channelName}</span>}
       </div>
 
       <div className="listeners-avatar-cluster">
-        {listeners.map((listener) => {
+        {safeListeners.map((listener) => {
           const initials = (listener.name || 'M').slice(0, 2).toUpperCase();
           return (
             <div

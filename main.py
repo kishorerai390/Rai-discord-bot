@@ -1377,7 +1377,9 @@ class Rem(commands.Bot):
             error = f"⚠️ {error}"
 
         err_str = str(error)
-        if "502" in err_str or "openresty" in err_str or "<html" in err_str.lower():
+        if "no nodes available" in err_str.lower() or "no audio streaming nodes" in err_str.lower():
+            error = "⚠️ **Audio node cluster is connecting.** Handshaking with audio stream nodes, please run `/play` again in 5 seconds!"
+        elif "502" in err_str or "openresty" in err_str or "<html" in err_str.lower():
             error = "⚠️ The audio server is temporarily reconnecting. Please run `/play` again in a few moments."
 
         try:

@@ -20,12 +20,13 @@ interface ServerDropdownProps {
 }
 
 export const ServerDropdown: React.FC<ServerDropdownProps> = ({
-  guilds,
+  guilds = [],
   selectedGuildId,
   onSelect,
   disabled = false,
   signedIn = true,
 }) => {
+  const safeGuilds = Array.isArray(guilds) ? guilds : [];
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -56,10 +57,10 @@ export const ServerDropdown: React.FC<ServerDropdownProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
-  const selectedGuild = guilds.find((g) => String(g.id) === String(selectedGuildId));
+  const selectedGuild = safeGuilds.find((g) => g && String(g.id) === String(selectedGuildId));
 
-  const filteredGuilds = guilds.filter((g) =>
-    g.name ? g.name.toLowerCase().includes(search.toLowerCase().trim()) : false
+  const filteredGuilds = safeGuilds.filter((g) =>
+    g && g.name ? g.name.toLowerCase().includes(search.toLowerCase().trim()) : false
   );
 
   return (

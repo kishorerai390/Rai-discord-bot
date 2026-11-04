@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { OwnerConsole } from './pages/OwnerConsole';
 import { PremiumPage } from './pages/PremiumPage';
+import { CommunityHub } from './pages/CommunityHub';
+import { ServerAnalytics } from './pages/ServerAnalytics';
+import { ListeningParty } from './pages/ListeningParty';
 import { PlayerVisualEffects } from './components/PlayerVisualEffects';
 import { ServerDropdown } from './components/ServerDropdown';
 import { ColorThemePicker } from './components/ColorThemePicker';
@@ -76,9 +79,10 @@ import {
   Mic,
   MicOff,
   Megaphone,
+  Users,
 } from 'lucide-react';
 
-type Page = 'overview' | 'live' | 'soundboard' | 'commands' | 'history' | 'settings' | 'owner' | 'premium';
+type Page = 'overview' | 'live' | 'soundboard' | 'premium' | 'community' | 'analytics' | 'events' | 'commands' | 'history' | 'settings' | 'owner';
 
 interface ToastItem {
   id: string;
@@ -147,7 +151,10 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname.toLowerCase();
       if (path.includes('/owner')) return 'owner';
-      if (path.includes('/premium')) return 'premium';
+      if (path.includes('/premium') || path.includes('/vip')) return 'premium';
+      if (path.includes('/community') || path.includes('/hub')) return 'community';
+      if (path.includes('/analytics') || path.includes('/stats')) return 'analytics';
+      if (path.includes('/events') || path.includes('/party')) return 'events';
       if (path.includes('/commands')) return 'commands';
       if (path.includes('/history')) return 'history';
       if (path.includes('/settings')) return 'settings';
@@ -156,7 +163,10 @@ export default function App() {
       const searchParams = new URLSearchParams(window.location.search);
       const queryPage = searchParams.get('page');
       if (queryPage === 'owner') return 'owner';
-      if (queryPage === 'premium') return 'premium';
+      if (queryPage === 'premium' || queryPage === 'vip') return 'premium';
+      if (queryPage === 'community') return 'community';
+      if (queryPage === 'analytics') return 'analytics';
+      if (queryPage === 'events') return 'events';
     }
     return 'overview';
   });
@@ -442,7 +452,14 @@ export default function App() {
 
   // Active Guild Object
   const currentGuild = useMemo(() => {
-    return liveGuilds.find(g => String(g.id) === String(liveGuildId)) || liveGuilds[0] || { name: 'No Server Selected', id: '' };
+    const found = Array.isArray(liveGuilds) ? liveGuilds.find(g => g && String(g.id) === String(liveGuildId)) : null;
+    const first = Array.isArray(liveGuilds) && liveGuilds[0] ? liveGuilds[0] : null;
+    const selected = found || first || { name: 'Rem Discord Music', id: '' };
+    return {
+      id: selected.id || '',
+      name: selected.name || 'Rem Discord Music',
+      ...selected
+    };
   }, [liveGuilds, liveGuildId]);
 
   // Real-time track formatting
@@ -578,6 +595,9 @@ export default function App() {
         const queryToken = urlParams.get('token') || urlParams.get('session_token');
         if (queryToken && !queryToken.startsWith('guest_')) {
           localStorage.setItem('rai_session_token', queryToken);
+        }
+        if (urlParams.has('auth') || urlParams.has('token') || urlParams.has('session_token')) {
+          window.history.replaceState({}, '', window.location.pathname);
         }
       }
       const stored = localStorage.getItem('rai_session_token');
@@ -955,8 +975,8 @@ export default function App() {
       client: 'Rem Music Web Platform v2026.4',
       generated_at: new Date().toISOString(),
       server: {
-        id: currentGuild.id,
-        name: currentGuild.name,
+        id: currentGuild?.id || '',
+        name: currentGuild?.name || 'Discord Server',
       },
       bot_voice: {
         status: liveSession?.voice_status || 'Disconnected',
@@ -1158,7 +1178,7 @@ export default function App() {
         <div className="sidebar-server-chip">
           <div className="server-icon-dot" />
           <div className="server-chip-info">
-            <strong>{currentGuild.name}</strong>
+            <strong>{currentGuild?.name || 'Discord Server'}</strong>
             <span>Live Companion Active</span>
           </div>
         </div>
@@ -1167,12 +1187,12 @@ export default function App() {
           <div className="nav-group-title">COMMAND CENTER</div>
           <button className={`nav-link ${page === 'overview' ? 'active' : ''}`} onClick={() => { setPage('overview'); setMobileOpen(false); }}>
             <Activity size={17} />
-            <span>Live Overview</span>
+            <span>Search & Discover</span>
             <span className="nav-badge live">REAL-TIME</span>
           </button>
           <button className={`nav-link ${page === 'live' ? 'active' : ''}`} onClick={() => { setPage('live'); setMobileOpen(false); }}>
             <Disc3 size={17} />
-            <span>DJ Mixing Deck</span>
+            <span>Queue & Live Player</span>
             {isPlaying && <span className="nav-pulse-dot" />}
           </button>
           <button className={`nav-link ${page === 'soundboard' ? 'active' : ''}`} onClick={() => { setPage('soundboard'); setMobileOpen(false); }}>
@@ -1181,31 +1201,46 @@ export default function App() {
             <span className="nav-badge sfx">24 SFX</span>
           </button>
 
-          <div className="nav-group-title" style={{ marginTop: 18 }}>DISCOVERY & SYSTEM</div>
+          <div className="nav-group-title" style={{ marginTop: 18 }}>COMMUNITY & SOCIAL</div>
+          <button className={`nav-link ${page === 'community' ? 'active' : ''}`} onClick={() => { setPage('community'); setMobileOpen(false); }}>
+            <Users size={17} />
+            <span>Community Hub</span>
+          </button>
+          <button className={`nav-link ${page === 'events' ? 'active' : ''}`} onClick={() => { setPage('events'); setMobileOpen(false); }}>
+            <Radio size={17} />
+            <span>Listening Party</span>
+            <span className="nav-badge-pill pro">SYNC</span>
+          </button>
+          <button className={`nav-link ${page === 'analytics' ? 'active' : ''}`} onClick={() => { setPage('analytics'); setMobileOpen(false); }}>
+            <BarChart3 size={17} />
+            <span>Server Analytics</span>
+          </button>
+
+          <div className="nav-group-title" style={{ marginTop: 18 }}>DISCOVERY & PREFERENCES</div>
           <button className={`nav-link ${page === 'premium' ? 'active' : ''}`} onClick={() => { setPage('premium'); setMobileOpen(false); }}>
             <Crown size={17} />
-            <span>Rem Premium</span>
-            <span className="nav-badge-pill pro">PRO</span>
-          </button>
-          <button className={`nav-link ${page === 'commands' ? 'active' : ''}`} onClick={() => { setPage('commands'); setMobileOpen(false); }}>
-            <ListMusic size={17} />
-            <span>Slash Commands</span>
+            <span>Rem VIP 💜</span>
+            <span className="nav-badge-pill pro">VIP</span>
           </button>
           <button className={`nav-link ${page === 'history' ? 'active' : ''}`} onClick={() => { setPage('history'); setMobileOpen(false); }}>
             <History size={17} />
-            <span>Play History</span>
+            <span>Music History</span>
+          </button>
+          <button className={`nav-link ${page === 'commands' ? 'active' : ''}`} onClick={() => { setPage('commands'); setMobileOpen(false); }}>
+            <ListMusic size={17} />
+            <span>Bot Commands</span>
           </button>
           <button className={`nav-link ${page === 'settings' ? 'active' : ''}`} onClick={() => { setPage('settings'); setMobileOpen(false); }}>
             <Settings size={17} />
-            <span>Preferences</span>
+            <span>Bot Settings</span>
           </button>
           {Boolean(discordAccount?.is_owner) && (
             <>
               <div className="nav-group-title" style={{ marginTop: 18 }}>OWNER & CLUSTER</div>
               <button className={`nav-link ${page === 'owner' ? 'active' : ''}`} onClick={() => { setPage('owner'); setMobileOpen(false); }}>
                 <ShieldAlert size={17} />
-                <span>Owner Console</span>
-                <span className="nav-badge-pill vip">VIP</span>
+                <span>Owner Board</span>
+                <span className="nav-badge-pill vip">OWNER</span>
               </button>
             </>
           )}
@@ -1440,7 +1475,7 @@ export default function App() {
                     <span className="pulse-dot" /> LIVE DISCORD MUSIC HUB
                   </div>
                   <span className="live-server-tag">
-                    <Globe size={13} /> {currentGuild.name}
+                    <Globe size={13} /> {currentGuild?.name || 'Discord Server'}
                   </span>
                 </div>
                 <h2>Stream music directly into your voice channel.</h2>
@@ -2085,7 +2120,7 @@ export default function App() {
                 </div>
                 <div className="telemetry-chip">
                   <Headphones size={14} style={{ color: '#ec4899' }} />
-                  <span>Active Rooms: <strong>{voiceChannels.filter((c: any) => c.listeners > 0).length || (voiceChannels.length > 0 ? 1 : 0)}</strong> in {currentGuild.name}</span>
+                  <span>Active Rooms: <strong>{(Array.isArray(voiceChannels) ? voiceChannels : []).filter((c: any) => c && c.listeners > 0).length || (voiceChannels.length > 0 ? 1 : 0)}</strong> in {currentGuild?.name || 'Discord Server'}</span>
                 </div>
                 <div className="telemetry-chip">
                   <Sparkles size={14} style={{ color: '#f59e0b' }} />
@@ -2693,6 +2728,34 @@ export default function App() {
                 </div>
               )}
             </section>
+          )}
+
+          {page === 'community' && (
+            <CommunityHub
+              currentGuild={currentGuild}
+              liveSession={liveSession}
+              onPlayQuery={handlePlayQuery}
+              notify={notify}
+            />
+          )}
+
+          {page === 'analytics' && (
+            <ServerAnalytics
+              currentGuild={currentGuild}
+              liveStats={liveStats}
+              liveSession={liveSession}
+              liveHistory={liveHistory}
+            />
+          )}
+
+          {page === 'events' && (
+            <ListeningParty
+              currentGuild={currentGuild}
+              liveSession={liveSession}
+              liveQueue={liveQueue}
+              onControl={runLiveControl}
+              notify={notify}
+            />
           )}
 
           {page === 'owner' && (
