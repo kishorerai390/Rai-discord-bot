@@ -25,6 +25,7 @@ import copy
 import time
 import asyncio
 import logging
+from datetime import datetime, timezone
 
 from typing import Any, Dict, Optional, Literal, TypedDict, List
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorCollection
@@ -68,13 +69,13 @@ class MongoDBHandler:
     _lock: asyncio.Lock = asyncio.Lock()
 
     # Cache with TTL (Time To Live in seconds)
-    _CACHE_TTL: int = 300  # 5 minutes
+    _CACHE_TTL: int = 180  # 3 minutes
     _settings_buffer: Dict[int, Dict[str, Any]] = {}
     _users_buffer: Dict[int, Dict[str, Any]] = {}
     _last_access: Dict[int, float] = {}  # Tracks last access time for cache entries
 
     # Maximum cache size to prevent memory issues
-    _MAX_CACHE_SIZE: int = 10000
+    _MAX_CACHE_SIZE: int = 2000
 
     # Default user template
     _user_base: UserData = {
@@ -474,6 +475,40 @@ class MongoDBHandler:
             
         except Exception as e:
             raise ConnectionError(f"Failed to update user: {str(e)}")
+
+    @classmethod
+    async def save_last_sessions(cls, sessions: List[Dict[str, Any]]) -> None:
+        """Persist the latest resumable player snapshots in MongoDB Atlas."""
+        if cls._db is None:
+            raise ConnectionError("MongoDB is not initialized")
+        payload = {
+            "_id": "last_session_snapshot",
+            "sessions": sessions,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        await cls._db["PlayerSessions"].replace_one(
+            {"_id": "last_session_snapshot"}, payload, upsert=True
+        )
+
+    @classmethod
+    async def get_last_sessions(cls) -> List[Dict[str, Any]]:
+        """Load the most recent resumable player snapshots from Atlas."""
+        if cls._db is None:
+            raise ConnectionError("MongoDB is not initialized")
+        document = await cls._db["PlayerSessions"].find_one(
+            {"_id": "last_session_snapshot"}
+        )
+        sessions = (document or {}).get("sessions", [])
+        return sessions if isinstance(sessions, list) else []
+
+    @classmethod
+    async def clear_last_sessions(cls) -> None:
+        """Remove a snapshot only after the caller confirms successful restoration."""
+        if cls._db is None:
+            raise ConnectionError("MongoDB is not initialized")
+        await cls._db["PlayerSessions"].delete_one(
+            {"_id": "last_session_snapshot"}
+        )
 
     @classmethod
     async def delete_user(cls, user_id: int) -> bool:
