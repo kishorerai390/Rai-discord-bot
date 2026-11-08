@@ -13,6 +13,7 @@ on:
       - "tests/test_node_connection_singleflight.py"
       - "tests/test_atlas_session_store.py"
       - "tests/test_atlas_backup_utility.py"
+      - "tests/test_resolver_memory_bounds.py"
       - "scripts/atlas_backup.py"
       - "docs/ATLAS_BACKUP_RESTORE.md"
       - ".github/workflows/bot-stability-regressions.yml"
@@ -44,4 +45,4 @@ jobs:
       - name: Compile bot modules
         run: python -m compileall -q cogs voicelink music_bot scripts
       - name: Run stability and persistence regressions
-        run: python -m pytest -q tests/test_node_connection_singleflight.py tests/test_atlas_session_store.py tests/test_autoplay_and_announcements.py tests/test_atlas_backup_utility.py
+        run: python -m pytest -q tests/test_node_connection_singleflight.py tests/test_atlas_session_store.py tests/test_autoplay_and_announcements.py tests/test_atlas_backup_utility.py tests/test_resolver_memory_bounds.py
