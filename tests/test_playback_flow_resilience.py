@@ -207,6 +207,39 @@ async def test_on_voicelink_track_exception_unsticks_and_advances():
     player.do_next.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_track_exception_keeps_successful_soundcloud_fallback_playing():
+    """A recovered SoundCloud track must not be cleared or advanced immediately."""
+    bot = MagicMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+
+    failed = MagicMock()
+    failed.title = "Blocked Song"
+    failed.author = "Singer"
+    failed._recovered = False
+    fallback = MagicMock()
+    fallback.title = "Blocked Song"
+    fallback.track_id = "soundcloud_track_1"
+
+    player.get_tracks = AsyncMock(return_value=[fallback])
+
+    async def start_fallback(track):
+        player._current = track
+
+    player.play = AsyncMock(side_effect=start_fallback)
+
+    await listeners.on_voicelink_track_exception(
+        player=player,
+        track=failed,
+        error={"message": "Sign in to confirm you're not a bot"}
+    )
+
+    player.play.assert_awaited_once_with(fallback)
+    assert player._current is fallback
+    player.do_next.assert_not_awaited()
+
+
 # =====================================================================
 # 5. Embed URL sanitization preventing scheme 'none'
 # =====================================================================

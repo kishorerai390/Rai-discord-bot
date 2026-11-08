@@ -312,42 +312,47 @@ class Listeners(commands.Cog):
 
     @commands.Cog.listener()
     async def on_voicelink_track_exception(self, player: voicelink.Player, track, error: dict):
-        try:
-            # Automatic fallback: if YouTube stream extraction fails due to datacenter IP blocks,
-            # seamlessly recover using SoundCloud so playback continues uninterrupted!
-            track_key = id(track) if track else None
-            if track and track_key not in self._recovery_attempted:
-                if len(self._recovery_attempted) > 2048:
-                    self._recovery_attempted.clear()
-                self._recovery_attempted.add(track_key)
-                clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
-                author = getattr(track, "author", "")
-                recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
-                func.logger.info(f"[Recovery] Attempting stream recovery for '{track.title}' via SoundCloud: {recovery_query}")
-                try:
-                    alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
-                    if alt_tracks:
-                        alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
-                        self._recovery_attempted.add(id(alt))
-                        func.logger.info(f"[Recovery] Succeeded! Playing recovered track: {alt.title}")
-                        await player.play(alt)
-                        return
-                except Exception as rec_err:
-                    func.logger.warning(f"[Recovery] Failed for '{track.title}': {rec_err}")
+        """Recover a failed track without immediately advancing past the fallback."""
+        import re
+        track_key = id(track) if track else None
+        recovered = False
 
-            if getattr(player, "context", None):
-                err_msg = error.get('message', 'Audio stream error') if isinstance(error, dict) else str(error)
-                try:
-                    await player.context.send(f"⚠️ {err_msg}. The next song will begin shortly.", delete_after=10)
-                except Exception:
-                    pass
-        except Exception as e:
-            func.logger.warning(f"Error handling track exception: {e}")
-        finally:
+        if track and track_key not in self._recovery_attempted:
+            if len(self._recovery_attempted) > 2048:
+                self._recovery_attempted.clear()
+            self._recovery_attempted.add(track_key)
+            clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
+            author = getattr(track, "author", "")
+            recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
+            func.logger.info(f"[Recovery] Attempting stream recovery for '{track.title}' via SoundCloud: {recovery_query}")
+            try:
+                alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
+                if alt_tracks:
+                    alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                    if alt and getattr(alt, "track_id", None) and alt is not track:
+                        await player.play(alt)
+                        recovered = True
+                        func.logger.info(f"[Recovery] Succeeded! Playing recovered track: {alt.title}")
+            except Exception as rec_err:
+                func.logger.warning(f"[Recovery] Failed for '{getattr(track, 'title', 'unknown track')}': {rec_err}")
+
+        # A successful fallback owns the player now. Do not clear its current track
+        # or call do_next(), otherwise the recovered song is immediately skipped.
+        if recovered:
             player._track_is_stuck = False
-            player._current = None
-            await asyncio.sleep(0.05)
-            await player.do_next()
+            return
+
+        if getattr(player, "context", None):
+            err_msg = error.get('message', 'Audio stream error') if isinstance(error, dict) else str(error)
+            try:
+                await player.context.send(f"⚠️ {err_msg}. The next song will begin shortly.", delete_after=10)
+            except Exception:
+                pass
+
+        player._track_is_stuck = False
+        player._current = None
+        await asyncio.sleep(0.05)
+        await player.do_next()
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
