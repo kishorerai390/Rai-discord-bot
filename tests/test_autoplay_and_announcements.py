@@ -45,7 +45,7 @@ async def test_queued_track_uses_up_next_without_preannouncement_marker():
 async def test_autoplay_adds_only_one_non_duplicate_recommendation():
     player = Player.__new__(Player)
     player.queue = SimpleNamespace(count=0, _queue=[])
-    player.guild = SimpleNamespace(id=123, name="Test Guild")
+    player._guild = SimpleNamespace(id=123, name="Test Guild")
     player._node = object()
     player._bot = None
     player._logger = Mock()
