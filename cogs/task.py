@@ -84,7 +84,7 @@ class Task(commands.Cog):
         except Exception as e:
             func.logger.error("Error occurred while changing the bot status!", exc_info=e)
 
-    @tasks.loop(seconds=Config().timer_settings.get("cache_cleanup", 43200))
+    @tasks.loop(seconds=Config().timer_settings.get("cache_cleanup", 300))
     async def cache_cleaner(self):
         await voicelink.MongoDBHandler.cleanup_cache()
 
