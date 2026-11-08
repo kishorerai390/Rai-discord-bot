@@ -77,7 +77,7 @@ def ensure_settings() -> dict:
         s["client_id"] = client_id
         changed = True
 
-    mongodb_url = os.getenv("MONGODB_URL") or s.get("mongodb_url") or "mongodb+srv://kishorerai390_db_user:MusicMaid1@musicmaid.8gj5cff.mongodb.net/?retryWrites=true&w=majority"
+    mongodb_url = os.getenv("MONGODB_URL", "").strip() or s.get("mongodb_url", "").strip()
     if s.get("mongodb_url") != mongodb_url:
         s["mongodb_url"] = mongodb_url
         changed = True
