@@ -1456,16 +1456,34 @@ class Player(VoiceProtocol):
             self._logger.debug(f"Autoplay queue in {self.guild.name} reached limit ({current_count}/{max_autoplay} tracks).")
             return False
 
-        tracks = await track.get_recommendations(self._node)
-        if tracks:
-            available_slots = max(0, max_autoplay - current_count)
-            allowed_tracks = tracks[:available_slots]
-            if allowed_tracks:
-                await self.add_track(allowed_tracks, duplicate=False)
-                self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) queued {len(allowed_tracks)} recommendations (limit: {max_autoplay}).")
-                return True
-        return False
-    
+        tracks = await track.get_recommendations(self._node)
+        if not tracks:
+            return False
+
+        # Autoplay adds one discovery track at a time and never duplicates the current song.
+        candidate = next(
+            (item for item in tracks if getattr(item, "uri", None) != getattr(track, "uri", None)),
+            None,
+        )
+        if candidate is None:
+            return False
+
+        try:
+            await self.add_track(candidate, duplicate=False)
+        except DuplicateTrack:
+            self._logger.debug(
+                "Skipping duplicate autoplay recommendation in guild %s",
+                self.guild.id,
+            )
+            return False
+
+        self._logger.info(
+            "Autoplay queued recommendation '%s' for guild %s",
+            candidate.title,
+            self.guild.id,
+        )
+        return True
+
     async def update_voice_status(self, remove_status: bool = False) -> None:
         """Updates the voice status of the channel based on the specified template."""
         template = self.settings.get("stage_announce_template", Config().voice_status_template)
