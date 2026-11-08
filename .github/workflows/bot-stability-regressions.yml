@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "voicelink/**"
+      - "music_bot/**"
       - "cogs/listeners.py"
       - "cogs/task.py"
       - "start_render.sh"
@@ -12,6 +13,7 @@ on:
       - "render.yaml"
       - "tests/test_node_connection_singleflight.py"
       - "tests/test_atlas_session_store.py"
+      - "tests/test_autoplay_and_announcements.py"
       - "tests/test_atlas_backup_utility.py"
       - "tests/test_resolver_memory_bounds.py"
       - "scripts/atlas_backup.py"
