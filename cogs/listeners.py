@@ -339,6 +339,7 @@ class Listeners(commands.Cog):
         # A successful fallback owns the player now. Do not clear its current track
         # or call do_next(), otherwise the recovered song is immediately skipped.
         if recovered:
+            player._track_is_stuck = False
             return
 
         if getattr(player, "context", None):
