@@ -12,6 +12,7 @@ on:
       - "render.yaml"
       - "tests/test_node_connection_singleflight.py"
       - "tests/test_atlas_session_store.py"
+      - "tests/test_autoplay_and_announcements.py"
       - ".github/workflows/bot-stability-regressions.yml"
   push:
     branches: [feature/bot-stability-atlas-storage]
@@ -41,4 +42,4 @@ jobs:
       - name: Compile bot modules
         run: python -m compileall -q cogs voicelink music_bot
       - name: Run stability and persistence regressions
-        run: python -m pytest -q tests/test_node_connection_singleflight.py tests/test_atlas_session_store.py
+        run: python -m pytest -q tests/test_node_connection_singleflight.py tests/test_atlas_session_store.py tests/test_autoplay_and_announcements.py
