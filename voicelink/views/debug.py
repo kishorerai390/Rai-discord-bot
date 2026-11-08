@@ -35,6 +35,7 @@ from discord.ext import commands
 
 from .utils import BaseModal
 from ..config import Config
+from ..mongodb import MongoDBHandler
 from ..utils import format_ms, format_bytes
 
 
@@ -382,7 +383,7 @@ class DebugView(discord.ui.View):
         player_data = []
         for identifier, node in voicelink.NodePool._nodes.items():
             for guild_id, player in node._players.copy().items():
-                if player.guild.me is None or player.guild.me.voice or not player.current:
+                if player.guild.me is None or not player.guild.me.voice or not player.current:
                     continue
 
                 player_data.append(player.data)
@@ -391,9 +392,13 @@ class DebugView(discord.ui.View):
                 except:
                     pass
 
-        if os.path.exists(Config.LAST_SESSION_FILE_DIR):
-            os.remove(Config.LAST_SESSION_FILE_DIR)    
-
-        with open(Config.LAST_SESSION_FILE_DIR, "w", encoding="utf8") as f:
-            json.dump(player_data, f, ensure_ascii=False, indent=4)
+        # Atlas is the durable store; retain a local fallback only if Atlas is unavailable.
+        try:
+            await MongoDBHandler.save_last_sessions(player_data)
+            if os.path.exists(Config.LAST_SESSION_FILE_DIR):
+                os.remove(Config.LAST_SESSION_FILE_DIR)
+        except Exception as atlas_err:
+            with open(Config.LAST_SESSION_FILE_DIR, "w", encoding="utf8") as f:
+                json.dump(player_data, f, ensure_ascii=False, indent=4)
+            print(f"[Atlas] Session snapshot fallback written locally ({type(atlas_err).__name__}).")
         await interaction.client.close()
