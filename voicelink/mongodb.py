@@ -156,26 +156,29 @@ class MongoDBHandler:
 
         async with cls._lock:
             try:
-                # Remove expired entries from settings cache
-                expired_settings = [
-                    guild_id for guild_id, last_access in cls._last_access.items()
-                    if current_time - last_access > cls._CACHE_TTL and guild_id in cls._settings_buffer
+                # Expire both settings and user caches; both share one access clock.
+                expired_ids = [
+                    cache_id for cache_id, last_access in list(cls._last_access.items())
+                    if current_time - last_access > cls._CACHE_TTL
                 ]
-                logger.debug("Found %d expired cache entries.", len(expired_settings))
+                for cache_id in expired_ids:
+                    cls._settings_buffer.pop(cache_id, None)
+                    cls._users_buffer.pop(cache_id, None)
+                    cls._last_access.pop(cache_id, None)
 
-                for guild_id in expired_settings:
-                    del cls._settings_buffer[guild_id]
-                    del cls._last_access[guild_id]
-                    logger.debug("Removed expired cache for guild_id: %s", guild_id)
+                # Bound each cache independently to keep memory predictable on small instances.
+                while len(cls._settings_buffer) > cls._MAX_CACHE_SIZE or len(cls._users_buffer) > cls._MAX_CACHE_SIZE:
+                    if not cls._last_access:
+                        break
+                    oldest_id = min(cls._last_access.items(), key=lambda item: item[1])[0]
+                    cls._settings_buffer.pop(oldest_id, None)
+                    cls._users_buffer.pop(oldest_id, None)
+                    cls._last_access.pop(oldest_id, None)
 
-                # If still too large, remove oldest entries
-                while len(cls._settings_buffer) > cls._MAX_CACHE_SIZE:
-                    oldest_id = min(cls._last_access.items(), key=lambda x: x[1])[0]
-                    del cls._settings_buffer[oldest_id]
-                    del cls._last_access[oldest_id]
-                    logger.warning("Cache size exceeded. Removed oldest entry: %s", oldest_id)
-
-                logger.info("Cache cleanup completed. Current cache size: %d", len(cls._settings_buffer))
+                logger.info(
+                    "Mongo cache cleanup complete: settings=%d users=%d",
+                    len(cls._settings_buffer), len(cls._users_buffer)
+                )
 
             except Exception as e:
                 logger.error("Cache cleanup failed: %s", str(e), exc_info=True)
