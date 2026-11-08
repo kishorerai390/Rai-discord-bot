@@ -16,7 +16,7 @@ except Exception:
 
 s['token'] = os.getenv('MUSIC_BOT_TOKEN') or os.getenv('TOKEN') or s.get('token', '')
 s['client_id'] = int(os.getenv('DISCORD_CLIENT_ID') or os.getenv('CLIENT_ID') or s.get('client_id') or 1556676516274905218)
-s['mongodb_url'] = os.getenv('MONGODB_URL') or s.get('mongodb_url', 'mongodb+srv://kishorerai390_db_user:MusicMaid1@musicmaid.8gj5cff.mongodb.net/?retryWrites=true&w=majority')
+s['mongodb_url'] = os.getenv('MONGODB_URL', '').strip()
 s['mongodb_name'] = os.getenv('MONGODB_NAME') or s.get('mongodb_name', 'MusicMaid')
 
 s['nodes'] = {
