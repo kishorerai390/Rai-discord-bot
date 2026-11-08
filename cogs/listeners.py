@@ -44,6 +44,7 @@ class Listeners(commands.Cog):
         self._jumpin_cooldowns: dict[tuple[int, int], float] = {}
         self._node_connect_locks: dict[str, asyncio.Lock] = {}
         self._node_auth_failed: set[str] = set()
+        self._last_atlas_snapshot: float = 0.0
 
         bot.loop.create_task(self.start_nodes())
         bot.loop.create_task(self.restore_last_session_players())
@@ -87,6 +88,27 @@ class Listeners(commands.Cog):
                     if not node.is_connected and getattr(node, "_websocket", None) and node._websocket.closed:
                         func.logger.info(f"[Watchdog] Attempting reconnection for offline node [{node._identifier}]...")
                         self.bot.loop.create_task(node.connect())
+
+                # Persist active queue/player state to Atlas every 60 seconds.
+                # Render's local filesystem is ephemeral, so JSON files are only a legacy fallback.
+                if time.monotonic() - self._last_atlas_snapshot >= 60:
+                    snapshots = []
+                    for active_node in list(self.voicelink._nodes.values()):
+                        for active_player in list(active_node._players.values()):
+                            if getattr(active_player, "current", None):
+                                try:
+                                    snapshots.append(active_player.data)
+                                except Exception as snapshot_err:
+                                    func.logger.warning(
+                                        f"[Atlas] Skipped player snapshot for guild "
+                                        f"{getattr(getattr(active_player, 'guild', None), 'id', 'unknown')}: "
+                                        f"{type(snapshot_err).__name__}"
+                                    )
+                    await MongoDBHandler.save_last_sessions(snapshots)
+                    self._last_atlas_snapshot = time.monotonic()
+                    func.logger.info(
+                        f"[Atlas] Persisted {len(snapshots)} active player session(s)."
+                    )
             except Exception as e:
                 func.logger.debug(f"[Watchdog] Monitor check error: {e}")
 
@@ -148,24 +170,39 @@ class Listeners(commands.Cog):
     async def restore_last_session_players(self) -> None:
         """Re-establish connections for players from the last session."""
         await self.bot.wait_until_ready()
-        players = func.open_json(Config.LAST_SESSION_FILE_DIR)
+        try:
+            players = await MongoDBHandler.get_last_sessions()
+        except Exception as atlas_err:
+            func.logger.error(
+                f"[Atlas] Could not load saved player sessions: {type(atlas_err).__name__}"
+            )
+            players = []
+
+        # Backward compatibility for a pre-Atlas snapshot created by an older version.
+        if not players:
+            players = func.open_json(Config.LAST_SESSION_FILE_DIR)
         if not players:
             return
 
+        restoration_complete = True
         for data in players:
             try:
                 channel_id = data.get("channel_id")
                 if not channel_id:
+                    restoration_complete = False
                     continue
 
                 channel = self.bot.get_channel(channel_id)
                 if not channel:
+                    restoration_complete = False
                     continue
                 elif not any(False if member.bot or member.voice.self_deaf else True for member in channel.members):
+                    restoration_complete = False
                     continue
-                    
+
                 dj_member = channel.guild.get_member(data.get("dj"))
                 if not dj_member:
+                    restoration_complete = False
                     continue
 
                 # Get the guild settings
@@ -215,15 +252,22 @@ class Listeners(commands.Cog):
                 await asyncio.sleep(5)
 
             except Exception as e:
+                restoration_complete = False
                 func.logger.error(f"Error encountered while restoring a player for channel ID {channel_id}.", exc_info=e)
 
-        # Delete the last session file if it exists.
-        try:
-            if os.path.exists(Config.LAST_SESSION_FILE_DIR):
-                os.remove(Config.LAST_SESSION_FILE_DIR)
-
-        except Exception as del_error:
-            func.logger.error("Failed to remove session file: %s", Config.LAST_SESSION_FILE_DIR, exc_info=del_error)
+        # Never discard the Atlas snapshot if even one guild could not be restored.
+        if restoration_complete:
+            try:
+                await MongoDBHandler.clear_last_sessions()
+                if os.path.exists(Config.LAST_SESSION_FILE_DIR):
+                    os.remove(Config.LAST_SESSION_FILE_DIR)
+                func.logger.info("[Atlas] Cleared saved sessions after successful restoration.")
+            except Exception as cleanup_err:
+                func.logger.warning(
+                    f"[Atlas] Session restore succeeded but snapshot cleanup failed: {type(cleanup_err).__name__}"
+                )
+        else:
+            func.logger.warning("[Atlas] Keeping the saved snapshot because restoration was incomplete.")
 
     @commands.Cog.listener()
     @commands.Cog.listener()
