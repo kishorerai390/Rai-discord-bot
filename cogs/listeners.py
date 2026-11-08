@@ -321,7 +321,7 @@ class Listeners(commands.Cog):
             if len(self._recovery_attempted) > 2048:
                 self._recovery_attempted.clear()
             self._recovery_attempted.add(track_key)
-            clean_title = re.sub(r'\\(.*?\\)|\\[.*?\\]', '', getattr(track, "title", "")).strip()
+            clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
             author = getattr(track, "author", "")
             recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
             func.logger.info(f"[Recovery] Attempting stream recovery for '{track.title}' via SoundCloud: {recovery_query}")
