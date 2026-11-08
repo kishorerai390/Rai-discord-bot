@@ -274,6 +274,23 @@ class Listeners(commands.Cog):
     async def on_voicelink_track_start(self, player: voicelink.Player, track, _=None):
         """Announce active track with interactive music player controller, and update bot & voice status."""
         try:
+            preannounced = bool(getattr(track, "_now_playing_announced", False)) if track else False
+            if preannounced:
+                try:
+                    delattr(track, "_now_playing_announced")
+                except AttributeError:
+                    pass
+            elif track and player.context:
+                await player.context.send(
+                    f"🎶 **Now Playing:** [{track.title}]({track.uri}) — **{track.author}** "
+                    f"(`{track.formatted_length}`)"
+                )
+        except Exception as announce_err:
+            func.logger.warning(
+                f"Could not announce track start in guild {player.guild.id}: {announce_err}"
+            )
+
+        try:
             # 1. Post/repost the interactive music controller with playback buttons and track card
             await player.invoke_controller(current_track=track, repost=True)
         except Exception as e:
