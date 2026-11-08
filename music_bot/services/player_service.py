@@ -69,11 +69,11 @@ class ValidatedAudioSource(discord.AudioSource):
     """
     Studio-grade buffered audio source wrapper.
     Decouples FFmpeg stream extraction from Discord's realtime 20ms voice loop using a 
-    pre-buffered jitter queue (up to 500 frames = 10 seconds).
+    pre-buffered jitter queue (up to 100 frames = 2 seconds).
     Completely eliminates audio stuttering, sticking, packet drops, and premature EOF.
     """
 
-    def __init__(self, original: discord.AudioSource, first_frame: Optional[bytes] = None, buffer_size: int = 500):
+    def __init__(self, original: discord.AudioSource, first_frame: Optional[bytes] = None, buffer_size: int = 100):
         self.original = original
         import queue
         import threading
