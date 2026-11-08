@@ -21,7 +21,7 @@ services:
       - key: DISCORD_TOKEN
         sync: false
       - key: MONGODB_URL
-        value: "mongodb+srv://kishorerai390_db_user:MusicMaid1@musicmaid.8gj5cff.mongodb.net/?retryWrites=true&w=majority"
+        sync: false
       - key: MONGODB_NAME
         value: "MusicMaid"
 

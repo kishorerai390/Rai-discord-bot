@@ -79,17 +79,25 @@ async def nowplay(ctx: commands.Context, player: voicelink.Player):
     return await dispatch_message(ctx, embed, view=LinkView(texts[2].format(track.source.title()), track.emoji, track.uri))
 
 async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
-    """Announce queued tracks or starting status with suppressed video previews to avoid chat spam."""
+    """Announce the first idle track before playback, or label a track already in the queue."""
     clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
-    if not queued:
-        return await dispatch_message(
-            ctx,
-            f"⏳ **Starting:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
-        )
-    return await dispatch_message(
+    if queued:
+        heading = "🎵 **Up Next:**"
+    else:
+        heading = "🎶 **Now Playing:**"
+
+    message = await dispatch_message(
         ctx,
-        f"⏳ **Queued:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
+        f"{heading} [{track.title}]({clean_uri}) — **{track.author}** "
+        f"(`{track.formatted_length}`)"
     )
+    if not queued:
+        # The track-start listener consumes this marker to avoid duplicate announcements.
+        try:
+            track._now_playing_announced = True
+        except Exception:
+            pass
+    return message
 
 
 class Basic(commands.Cog):

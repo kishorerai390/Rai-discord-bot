@@ -1,0 +1,50 @@
+name: Bot stability and Atlas persistence regressions
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "voicelink/**"
+      - "music_bot/**"
+      - "cogs/listeners.py"
+      - "cogs/task.py"
+      - "start_render.sh"
+      - "function.py"
+      - "render.yaml"
+      - "tests/test_node_connection_singleflight.py"
+      - "tests/test_atlas_session_store.py"
+      - "tests/test_autoplay_and_announcements.py"
+      - "tests/test_atlas_backup_utility.py"
+      - "tests/test_resolver_memory_bounds.py"
+      - "scripts/atlas_backup.py"
+      - "docs/ATLAS_BACKUP_RESTORE.md"
+      - ".github/workflows/bot-stability-regressions.yml"
+  push:
+    branches: [feature/bot-stability-atlas-storage]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bot-stability-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest pytest-asyncio
+      - name: Compile bot modules
+        run: python -m compileall -q cogs voicelink music_bot scripts
+      - name: Run stability and persistence regressions
+        run: python -m pytest -q tests/test_node_connection_singleflight.py tests/test_atlas_session_store.py tests/test_autoplay_and_announcements.py tests/test_atlas_backup_utility.py tests/test_resolver_memory_bounds.py

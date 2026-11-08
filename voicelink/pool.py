@@ -101,6 +101,9 @@ class Node:
         self._session: aiohttp.ClientSession = session or aiohttp.ClientSession()
         self._websocket: aiohttp.ClientWebSocketResponse = None
         self._task: asyncio.Task = None
+        # Serialize all connection attempts for this node. The watchdog and listener
+        # reconnect loop may both request recovery after the same disconnect.
+        self._connect_lock = asyncio.Lock()
 
         self.resume_key: str = resume_key or str(os.urandom(8).hex())
         self._session_id: str = None
@@ -198,43 +201,52 @@ class Node:
             if player:
                 await player.on_voice_state_update(data["d"])
             
-    async def _listen(self) -> None:
-        backoff = ExponentialBackoff(base=7)
+    async def _listen(self, websocket=None) -> None:
+        """Read exactly one WebSocket at a time and reconnect through the single-flight guard."""
+        websocket = websocket or self._websocket
+        if websocket is None:
+            return
 
-        while True:
+        backoff = ExponentialBackoff(base=7)
+        while self._websocket is websocket and not websocket.closed:
             try:
-                msg = await self._websocket.receive()
+                msg = await websocket.receive()
 
                 if msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSE):
-                    self._available = False
                     self._logger.warning(f"WebSocket closed for node [{self._identifier}]")
                     break
-
                 elif msg.type == aiohttp.WSMsgType.ERROR:
                     self._logger.error(f"WebSocket error for node [{self._identifier}]")
                     break
-                
                 elif msg.type == aiohttp.WSMsgType.TEXT:
                     self._bot.loop.create_task(self._handle_payload(msg.json()))
 
+            except asyncio.CancelledError:
+                raise
             except aiohttp.ClientConnectionError as e:
-                self._logger.error(f"Connection error: {e}")
-                self._available = False
+                self._logger.error(f"Connection error for node [{self._identifier}]: {e}")
                 break
-            
             except Exception as e:
                 self._logger.exception(f"Unexpected error: {e}")
-                self._available = False
                 break
 
-        while not self._available:
+        # Only mark the node unavailable if this listener still owns the active socket.
+        if self._websocket is websocket:
+            self._available = False
+
+        # A watchdog may already have replaced this socket while this task was unwinding.
+        while not self._available and self._websocket is websocket:
             retry = backoff.delay()
             self._logger.info(f"Trying to reconnect node [{self._identifier}] in {round(retry)}s")
             await asyncio.sleep(retry)
+            if self._websocket is not websocket:
+                return
             try:
                 await self.connect()
+            except asyncio.CancelledError:
+                raise
             except Exception as e:
-                self._logger.error(f"Reconnection failed: {e}")
+                self._logger.error(f"Reconnection failed for node [{self._identifier}]: {e}")
 
     async def _handle_payload(self, data: dict) -> None:
         op = data.get("op", None)
@@ -286,41 +298,81 @@ class Node:
             return await resp.json()
 
     async def connect(self) -> Node:
-        """Initiates a connection with a Lavalink node and adds it to the node pool."""
+        """Establish one WebSocket listener per node, even when recovery callers overlap."""
+        async with self._connect_lock:
+            current_task = asyncio.current_task()
+            active_ws = self._websocket
+            if self._available and active_ws is not None and not active_ws.closed:
+                self._logger.info(f"Node [{self._identifier}] already connected or connecting.")
+                return self
 
-        try:
-            if self._available:
-                self._logger.info(f"Node [{self._identifier}] already connected.")
-                return
-            
-            self._websocket = await self._session.ws_connect(
-                self._websocket_uri, headers=self._headers, heartbeat=self._heartbeat
-            )
+            # Retire the previous listener/socket before publishing a replacement.
+            old_task = self._task
+            if old_task and old_task is not current_task and not old_task.done():
+                old_task.cancel()
+            if active_ws is not None and not active_ws.closed:
+                try:
+                    await active_ws.close()
+                except Exception:
+                    pass
+            self._available = False
 
-            self._task = self._bot.loop.create_task(self._listen())
-            self._available = True
-            self._info = NodeInfo(await self.send(RequestMethod.GET, query="info"))
-            
+            websocket = None
+            try:
+                websocket = await self._session.ws_connect(
+                    self._websocket_uri, headers=self._headers, heartbeat=self._heartbeat
+                )
+                self._websocket = websocket
+                self._available = True
+                self._info = NodeInfo(await self.send(RequestMethod.GET, query="info"))
+            except aiohttp.ClientConnectorError as exc:
+                self._available = False
+                if websocket is not None:
+                    await websocket.close()
+                if self._websocket is websocket:
+                    self._websocket = None
+                raise NodeConnectionFailure(
+                    f"The connection to node '{self._identifier}' failed."
+                ) from exc
+            except aiohttp.WSServerHandshakeError as exc:
+                self._available = False
+                if websocket is not None:
+                    await websocket.close()
+                if self._websocket is websocket:
+                    self._websocket = None
+                raise NodeConnectionFailure(
+                    f"The password for node '{self._identifier}' is invalid."
+                ) from exc
+            except aiohttp.InvalidURL as exc:
+                self._available = False
+                if websocket is not None:
+                    await websocket.close()
+                if self._websocket is websocket:
+                    self._websocket = None
+                raise NodeConnectionFailure(
+                    f"The URI for node '{self._identifier}' is invalid."
+                ) from exc
+            except Exception:
+                self._available = False
+                if websocket is not None:
+                    try:
+                        await websocket.close()
+                    except Exception:
+                        pass
+                if self._websocket is websocket:
+                    self._websocket = None
+                raise
+
+            # The old listener is cancelled (unless it is this reconnecting task).
+            # A new listener captures this exact socket; it never reads a replaced socket.
+            self._task = self._bot.loop.create_task(self._listen(websocket))
             self._logger.info(f"Node [{self._identifier}] is connected!")
-        
-        except aiohttp.ClientConnectorError:
-            raise NodeConnectionFailure(
-                f"The connection to node '{self._identifier}' failed."
-            )
-        except aiohttp.WSServerHandshakeError:
-            raise NodeConnectionFailure(
-                f"The password for node '{self._identifier}' is invalid."
-            )
-        except aiohttp.InvalidURL:
-            raise NodeConnectionFailure(
-                f"The URI for node '{self._identifier}' is invalid."
-            )
-        
-        if self.players:
-            await self.reconnect()
 
-        return self
-              
+            if self.players:
+                await self.reconnect()
+
+            return self
+
     async def disconnect(self, remove_from_pool: bool = False) -> None:
         """Disconnects a connected Lavalink node and removes it from the node pool.
            This also destroys any players connected to the node.
@@ -577,6 +629,7 @@ class NodePool:
     """
 
     _nodes: Dict[str, Node] = {}
+    _node_creation_locks: Dict[str, asyncio.Lock] = {}
 
     def __repr__(self):
         return f"<Voicelink.NodePool node_count={self.node_count}>"
@@ -674,23 +727,23 @@ class NodePool:
         resume_key: Optional[str] = None,
         logger: Optional[logging.Logger] = None
     ) -> Node:
-        """Creates a Node object to be then added into the node pool.
-        """
-        if identifier in cls._nodes.keys():
-            existing = cls._nodes[identifier]
-            if not existing.is_connected:
-                await existing.connect()
-            return existing
-        
-        if not logger:
-            logger = logging.getLogger("musicmaid")
-            
-        node = Node(
-            pool=cls, bot=bot, host=host, port=port, password=password,
-            identifier=identifier, secure=secure, heartbeat=heartbeat, yt_ratelimit=yt_ratelimit,
-            session=session, resume_key=resume_key, logger=logger
-        )
+        """Create or reconnect one shared Node instance per identifier."""
+        lock = cls._node_creation_locks.setdefault(identifier, asyncio.Lock())
+        async with lock:
+            existing = cls._nodes.get(identifier)
+            if existing is not None:
+                if not existing.is_connected:
+                    await existing.connect()
+                return existing
 
-        await node.connect()
-        cls._nodes[node._identifier] = node
-        return node
+            if not logger:
+                logger = logging.getLogger("musicmaid")
+
+            node = Node(
+                pool=cls, bot=bot, host=host, port=port, password=password,
+                identifier=identifier, secure=secure, heartbeat=heartbeat, yt_ratelimit=yt_ratelimit,
+                session=session, resume_key=resume_key, logger=logger
+            )
+            await node.connect()
+            cls._nodes[node._identifier] = node
+            return node

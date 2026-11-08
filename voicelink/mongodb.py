@@ -25,6 +25,7 @@ import copy
 import time
 import asyncio
 import logging
+from datetime import datetime, timezone
 
 from typing import Any, Dict, Optional, Literal, TypedDict, List
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorCollection
@@ -68,13 +69,13 @@ class MongoDBHandler:
     _lock: asyncio.Lock = asyncio.Lock()
 
     # Cache with TTL (Time To Live in seconds)
-    _CACHE_TTL: int = 300  # 5 minutes
+    _CACHE_TTL: int = 180  # 3 minutes
     _settings_buffer: Dict[int, Dict[str, Any]] = {}
     _users_buffer: Dict[int, Dict[str, Any]] = {}
     _last_access: Dict[int, float] = {}  # Tracks last access time for cache entries
 
     # Maximum cache size to prevent memory issues
-    _MAX_CACHE_SIZE: int = 10000
+    _MAX_CACHE_SIZE: int = 2000
 
     # Default user template
     _user_base: UserData = {
@@ -155,26 +156,29 @@ class MongoDBHandler:
 
         async with cls._lock:
             try:
-                # Remove expired entries from settings cache
-                expired_settings = [
-                    guild_id for guild_id, last_access in cls._last_access.items()
-                    if current_time - last_access > cls._CACHE_TTL and guild_id in cls._settings_buffer
+                # Expire both settings and user caches; both share one access clock.
+                expired_ids = [
+                    cache_id for cache_id, last_access in list(cls._last_access.items())
+                    if current_time - last_access > cls._CACHE_TTL
                 ]
-                logger.debug("Found %d expired cache entries.", len(expired_settings))
+                for cache_id in expired_ids:
+                    cls._settings_buffer.pop(cache_id, None)
+                    cls._users_buffer.pop(cache_id, None)
+                    cls._last_access.pop(cache_id, None)
 
-                for guild_id in expired_settings:
-                    del cls._settings_buffer[guild_id]
-                    del cls._last_access[guild_id]
-                    logger.debug("Removed expired cache for guild_id: %s", guild_id)
+                # Bound each cache independently to keep memory predictable on small instances.
+                while len(cls._settings_buffer) > cls._MAX_CACHE_SIZE or len(cls._users_buffer) > cls._MAX_CACHE_SIZE:
+                    if not cls._last_access:
+                        break
+                    oldest_id = min(cls._last_access.items(), key=lambda item: item[1])[0]
+                    cls._settings_buffer.pop(oldest_id, None)
+                    cls._users_buffer.pop(oldest_id, None)
+                    cls._last_access.pop(oldest_id, None)
 
-                # If still too large, remove oldest entries
-                while len(cls._settings_buffer) > cls._MAX_CACHE_SIZE:
-                    oldest_id = min(cls._last_access.items(), key=lambda x: x[1])[0]
-                    del cls._settings_buffer[oldest_id]
-                    del cls._last_access[oldest_id]
-                    logger.warning("Cache size exceeded. Removed oldest entry: %s", oldest_id)
-
-                logger.info("Cache cleanup completed. Current cache size: %d", len(cls._settings_buffer))
+                logger.info(
+                    "Mongo cache cleanup complete: settings=%d users=%d",
+                    len(cls._settings_buffer), len(cls._users_buffer)
+                )
 
             except Exception as e:
                 logger.error("Cache cleanup failed: %s", str(e), exc_info=True)
@@ -474,6 +478,40 @@ class MongoDBHandler:
             
         except Exception as e:
             raise ConnectionError(f"Failed to update user: {str(e)}")
+
+    @classmethod
+    async def save_last_sessions(cls, sessions: List[Dict[str, Any]]) -> None:
+        """Persist the latest resumable player snapshots in MongoDB Atlas."""
+        if cls._db is None:
+            raise ConnectionError("MongoDB is not initialized")
+        payload = {
+            "_id": "last_session_snapshot",
+            "sessions": sessions,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        await cls._db["PlayerSessions"].replace_one(
+            {"_id": "last_session_snapshot"}, payload, upsert=True
+        )
+
+    @classmethod
+    async def get_last_sessions(cls) -> List[Dict[str, Any]]:
+        """Load the most recent resumable player snapshots from Atlas."""
+        if cls._db is None:
+            raise ConnectionError("MongoDB is not initialized")
+        document = await cls._db["PlayerSessions"].find_one(
+            {"_id": "last_session_snapshot"}
+        )
+        sessions = (document or {}).get("sessions", [])
+        return sessions if isinstance(sessions, list) else []
+
+    @classmethod
+    async def clear_last_sessions(cls) -> None:
+        """Remove a snapshot only after the caller confirms successful restoration."""
+        if cls._db is None:
+            raise ConnectionError("MongoDB is not initialized")
+        await cls._db["PlayerSessions"].delete_one(
+            {"_id": "last_session_snapshot"}
+        )
 
     @classmethod
     async def delete_user(cls, user_id: int) -> bool:
