@@ -42,6 +42,8 @@ class Listeners(commands.Cog):
         # Track objects may reject ad-hoc attributes; track recovery attempts externally.
         self._recovery_attempted: set[int] = set()
         self._jumpin_cooldowns: dict[tuple[int, int], float] = {}
+        self._node_connect_locks: dict[str, asyncio.Lock] = {}
+        self._node_auth_failed: set[str] = set()
 
         bot.loop.create_task(self.start_nodes())
         bot.loop.create_task(self.restore_last_session_players())
@@ -92,26 +94,50 @@ class Listeners(commands.Cog):
         
     async def _connect_node(self, n: dict) -> None:
         ident = n.get("identifier", "LAVALINK")
-        existing = self.voicelink._nodes.get(ident)
-        if existing and existing.is_connected:
+        if ident in self._node_auth_failed:
             return
 
-        for attempt in range(1, 11):
-            try:
-                await self.voicelink.create_node(bot=self.bot, **n)
-                func.logger.info(f'Node [{ident}] is connected!')
-                break
-            except Exception as e:
-                error_text = str(e).lower()
-                # Authentication failures are configuration errors, not transient outages.
-                # Stop retrying immediately so a bad password cannot hammer the node.
-                if any(marker in error_text for marker in ("invalid password", "unauthorized", "authentication failed", "http 401", "status code 401")):
-                    func.logger.error(f'Node [{ident}] authentication failed; stopping retries.')
-                    break
-                if attempt >= 10:
-                    func.logger.warning(f'Node [{ident}] connection failed (will retry in watchdog): {e}')
-                else:
-                    await asyncio.sleep(0.05)
+        lock = self._node_connect_locks.setdefault(ident, asyncio.Lock())
+        async with lock:
+            existing = self.voicelink._nodes.get(ident)
+            if existing and existing.is_connected:
+                return
+
+            for attempt in range(1, 11):
+                try:
+                    await self.voicelink.create_node(bot=self.bot, **n)
+                    func.logger.info(f'Node [{ident}] is connected!')
+                    return
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    error_text = str(e).casefold()
+                    # Lavalink reports this exact wording for a bad credential:
+                    # "The password for node 'X' is invalid." Do not retry it every watchdog tick.
+                    auth_failure = any(
+                        marker in error_text
+                        for marker in (
+                            "invalid password",
+                            "password for node",
+                            "password is invalid",
+                            "unauthorized",
+                            "authentication failed",
+                            "http 401",
+                            "status code 401",
+                        )
+                    )
+                    if auth_failure:
+                        self._node_auth_failed.add(ident)
+                        func.logger.error(
+                            f"Node [{ident}] authentication failed; retries paused until configuration/restart."
+                        )
+                        return
+                    if attempt >= 10:
+                        func.logger.warning(
+                            f'Node [{ident}] connection failed (watchdog will retry later): {e}'
+                        )
+                    else:
+                        await asyncio.sleep(min(2 ** (attempt - 1), 15))
 
     async def start_nodes(self) -> None:
         """Connect and initiate all nodes concurrently with retries after bot is ready."""
