@@ -833,7 +833,7 @@ async def get_redis_client() -> Any:
 
 
 # Global executor for thread-safe asynchronous yt-dlp operations
-_AUDIO_EXECUTOR_MAX_WORKERS = 20
+_AUDIO_EXECUTOR_MAX_WORKERS = 4
 _audio_executor = concurrent.futures.ThreadPoolExecutor(
     max_workers=_AUDIO_EXECUTOR_MAX_WORKERS, thread_name_prefix="AudioResolver"
 )
@@ -1544,6 +1544,30 @@ class AudioResolver:
     _track_cache: Dict[str, Tuple[QueuedTrack, float]] = {}  # cache_key -> (track, timestamp)
     _pending_tasks: Dict[str, asyncio.Task[Optional[QueuedTrack]]] = {}
     _pending_search_tasks: Dict[str, asyncio.Task[List[Dict[str, Any]]]] = {}
+    _MAX_SEARCH_CACHE_ENTRIES = 100
+    _MAX_TRACK_CACHE_ENTRIES = 200
+
+    @classmethod
+    def _store_search_cache(cls, key: str, results: List[Dict[str, Any]]) -> None:
+        if key not in cls._search_cache and len(cls._search_cache) >= cls._MAX_SEARCH_CACHE_ENTRIES:
+            cls._search_cache.pop(next(iter(cls._search_cache)), None)
+        cls._search_cache[key] = results
+
+    @classmethod
+    def _store_track_cache(
+        cls, key: str, track: QueuedTrack, timestamp: Optional[float] = None
+    ) -> None:
+        now = timestamp or time.time()
+        expired = [
+            cache_key for cache_key, (_, cached_at) in cls._track_cache.items()
+            if now - cached_at >= CACHE_TTL
+        ]
+        for cache_key in expired:
+            cls._track_cache.pop(cache_key, None)
+        if key not in cls._track_cache and len(cls._track_cache) >= cls._MAX_TRACK_CACHE_ENTRIES:
+            oldest_key = min(cls._track_cache, key=lambda item: cls._track_cache[item][1])
+            cls._track_cache.pop(oldest_key, None)
+        cls._track_cache[key] = (track, now)
 
     PROFILE_PRESETS: List[List[str]] = [
         ["android", "web"],
@@ -1928,7 +1952,7 @@ class AudioResolver:
                 for candidate, _, _ in scored_candidates[:limit]
             ]
             if search_results:
-                cls._search_cache[cache_key] = search_results
+                cls._store_search_cache(cache_key, search_results)
             return search_results
 
         search_task = asyncio.create_task(_execute_search())
@@ -2117,6 +2141,7 @@ class AudioResolver:
                 )
                 setattr(cached, "_correlation_id", correlation_id)
                 return cached
+            cls._track_cache.pop(cache_key, None)
 
         # 2. Check optional Redis cache if configured
         redis_c = await get_redis_client()
@@ -2136,7 +2161,7 @@ class AudioResolver:
                         thumbnail=data.get("thumbnail"),
                         http_headers=data.get("http_headers"),
                     )
-                    cls._track_cache[cache_key] = (restored_track, now)
+                    cls._store_track_cache(cache_key, restored_track, now)
                     setattr(restored_track, "_correlation_id", correlation_id)
                     logger.info(
                         "[Resolver] provider=youtube operation=resolve_cache correlation_id=%s outcome=redis_hit",
@@ -2196,7 +2221,7 @@ class AudioResolver:
             try:
                 res = f.result()
                 if res:
-                    cls._track_cache[cache_key] = (res, time.time())
+                    cls._store_track_cache(cache_key, res, time.time())
                     # Write-through to Redis asynchronously
                     if redis_c:
                         async def _write_redis(k: str, t: QueuedTrack):
