@@ -55,6 +55,7 @@ from .events import VoicelinkEvent, TrackEndEvent, TrackStartEvent, TrackExcepti
 from .exceptions import VoicelinkException, NodeException, FilterInvalidArgument, TrackInvalidPosition, FilterTagAlreadyInUse, DuplicateTrack
 from .placeholders import PlayerPlaceholder
 from .queue import Queue, QUEUE_TYPES
+from .duplicate import is_duplicate_track
 from .mongodb import MongoDBHandler
 from .language import LangHandler
 from .views import InteractiveController
@@ -1151,39 +1152,35 @@ class Player(VoiceProtocol):
 
         queue_limit = None if is_unlimited else -1
 
-        # Determine if duplicate prevention is strictly enabled for this guild
+        # The queue flag is the source of truth: True explicitly permits
+        # duplicates; False enables protection. VIP and explicit duplicate
+        # requests retain their existing bypass behaviour.
         allow_duplicates = getattr(self.queue, "_allow_duplicate", True) or duplicate or is_unlimited
-        duplicate_prevention = bool(self.settings.get("duplicate_track", False)) and not allow_duplicates and not duplicate
+        duplicate_prevention = not allow_duplicates
 
-        # If duplicate prevention is enabled and player is actively playing, track active URIs
-        duplicate_uris = set()
+        existing_tracks = []
         if duplicate_prevention:
-            duplicate_uris = {
-                track.uri
-                for track in ([self._current] if (self._current and self.is_playing) else []) + list(self.queue._queue)
-                if track and getattr(track, "uri", None)
-            }
+            if self._current and self.is_playing:
+                existing_tracks.append(self._current)
+            existing_tracks.extend(list(self.queue._queue))
 
         position = 0
         if is_list:
             for track in raw_tracks:
-                uri = getattr(track, "uri", None)
-                if uri and uri in duplicate_uris:
+                if duplicate_prevention and is_duplicate_track(track, existing_tracks):
                     continue
                 self._validate_time(track, start_time, end_time)
                 self.queue.put_at_front(track, max_size=queue_limit) if at_front else self.queue.put(track, max_size=queue_limit)
                 tracks.append(track)
-                if uri:
-                    duplicate_uris.add(uri)
+                if duplicate_prevention:
+                    existing_tracks.append(track)
         else:
-            uri = getattr(raw_tracks, "uri", None)
-            if uri and uri in duplicate_uris:
+            if duplicate_prevention and is_duplicate_track(raw_tracks, existing_tracks):
                 raise DuplicateTrack(self.get_msg("queue.errors.duplicateTrack"))
 
             self._validate_time(raw_tracks, start_time, end_time)
             position = self.queue.put_at_front(raw_tracks, max_size=queue_limit) if at_front else self.queue.put(raw_tracks, max_size=queue_limit)
             tracks.append(raw_tracks)
-
         if tracks:
             # If idle radio was playing in the background, smoothly transition to user's requested song
             if self._current and getattr(self._current, "_is_idle_radio", False):
