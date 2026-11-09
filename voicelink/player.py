@@ -1461,29 +1461,30 @@ class Player(VoiceProtocol):
             available_slots = max(0, max_autoplay - current_count)
             allowed_tracks = tracks[:available_slots]
             if allowed_tracks:
-                await self.add_track(allowed_tracks, duplicate=False)
-
-                # Tell the server which tracks Auto On actually added.
-                target_channel = getattr(self.controller, "channel", None) or getattr(self.context, "channel", None)
-                if target_channel and hasattr(target_channel, "send"):
-                    lines = [
-                        f"{index}. [{recommended.title}](<{recommended.uri}>) — {recommended.author}"
-                        if getattr(recommended, "uri", None)
-                        else f"{index}. **{recommended.title}** — {recommended.author}"
-                        for index, recommended in enumerate(allowed_tracks[:10], start=1)
-                    ]
-                    remaining = len(allowed_tracks) - len(lines)
-                    if remaining > 0:
-                        lines.append(f"…and {remaining} more track(s).")
-                    try:
-                        await target_channel.send("♾️ **Auto On added to the queue:**\\n" + "\\n".join(lines))
-                    except Exception as announce_error:
-                        self._logger.warning(
-                            "Autoplay added %s tracks in guild %s but could not announce them: %s",
-                            len(allowed_tracks), self.guild.id, announce_error
-                        )
-
-                self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) queued {len(allowed_tracks)} recommendations (limit: {max_autoplay}).")
+                await self.add_track(allowed_tracks, duplicate=False)
+                self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) queued {len(allowed_tracks)} recommendations (limit: {max_autoplay}).")
+
+                # Announce the exact recommendations added by Auto On.
+                try:
+                    announce_channel = (
+                        getattr(getattr(self, "controller", None), "channel", None)
+                        or getattr(getattr(self, "context", None), "channel", None)
+                    )
+                    if announce_channel and hasattr(announce_channel, "send"):
+                        lines = [
+                            f"• **{getattr(item, 'title', 'Unknown Track')}** — {getattr(item, 'author', 'Unknown Artist')}"
+                            for item in allowed_tracks
+                        ]
+                        message = (
+                            f"♾️ **Auto On added {len(allowed_tracks)} "
+                            f"{'song' if len(allowed_tracks) == 1 else 'songs'} to the queue:**\\n"
+                            + "\\n".join(lines)
+                        )
+                        await announce_channel.send(message)
+                except Exception as announce_error:
+                    self._logger.debug(
+                        f"Could not announce autoplay recommendations in guild {self.guild.id}: {announce_error}"
+                    )
                 return True
         return False
     
