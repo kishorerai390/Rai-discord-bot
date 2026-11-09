@@ -45,15 +45,20 @@ plugins:
     allowDirectPlaylistIds: true
     # Valid client identifiers supported by youtube-plugin 1.18.2.
     # Clients are attempted in order; failures fall through to the next client.
+    # Try token-capable web clients first. The PO token is supplied at
+    # runtime through Render environment variables; never commit live tokens.
     clients:
+      - WEB
+      - WEBEMBEDDED
+      - MWEB
       - ANDROID_VR
       - ANDROID_MUSIC
       - IOS
-      - MWEB
-      - WEB
-      - WEBEMBEDDED
       - TVHTML5_SIMPLY
       - MUSIC
+    pot:
+      token: "${YOUTUBE_PO_TOKEN:}"
+      visitorData: "${YOUTUBE_VISITOR_DATA:}"
     oauth:
       enabled: false
 
