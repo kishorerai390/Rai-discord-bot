@@ -42,6 +42,24 @@ s['nodes'] = {
         'identifier': 'LOCAL_LAVALINK'
     }
 }
+
+# Optional separately hosted private Lavalink node. Existing nodes remain configured.
+private_host = os.getenv('MUSICMAID_LAVALINK_HOST', '').strip()
+private_password = os.getenv('MUSICMAID_LAVALINK_PASSWORD', '').strip()
+if private_host and private_password:
+    try:
+        private_port = int(os.getenv('MUSICMAID_LAVALINK_PORT', '443'))
+    except ValueError:
+        private_port = 443
+    private_secure = os.getenv('MUSICMAID_LAVALINK_SECURE', 'true').lower() == 'true'
+    s['nodes']['MUSICMAID_PRIVATE_LAVALINK'] = {
+        'host': private_host,
+        'port': private_port,
+        'password': private_password,
+        'secure': private_secure,
+        'identifier': 'MUSICMAID_PRIVATE_LAVALINK'
+    }
+
 s['embed_color'] = '0xa855f7'
 s['activity'] = [
     {
