@@ -110,6 +110,24 @@ def ensure_settings() -> dict:
             "identifier": "LOCAL_LAVALINK"
         }
     }
+
+    # Optional separately hosted private Lavalink node. Keep existing nodes intact.
+    private_host = _clean_str(os.getenv("MUSICMAID_LAVALINK_HOST"))
+    private_password = _clean_str(os.getenv("MUSICMAID_LAVALINK_PASSWORD"))
+    if private_host and private_password:
+        try:
+            private_port = int(os.getenv("MUSICMAID_LAVALINK_PORT", "443"))
+        except ValueError:
+            private_port = 443
+        private_secure = os.getenv("MUSICMAID_LAVALINK_SECURE", "true").lower() == "true"
+        desired_nodes["MUSICMAID_PRIVATE_LAVALINK"] = {
+            "host": private_host,
+            "port": private_port,
+            "password": private_password,
+            "secure": private_secure,
+            "identifier": "MUSICMAID_PRIVATE_LAVALINK"
+        }
+
     if s.get("nodes") != desired_nodes:
         s["nodes"] = desired_nodes
         changed = True
