@@ -1,17 +1,20 @@
-// Synchronous SQLite wrapper used by the existing dashboard data helpers.
+// Synchronous SQLite wrapper retained for local development and legacy helpers.
+// Live dashboard requests are proxied to the Render bot backend by next.config.ts.
 import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
+
+type SqliteDatabase = Database.Database;
 
 // Resolve database paths relative to workspace root
 const ROOT_DIR = process.cwd();
 const MUSIC_DB_PATH = path.join(ROOT_DIR, "data", "music.db");
 const BOT_DB_PATH = path.join(ROOT_DIR, "data", "bot.db");
 
-let musicDbInstance: Database.Database | null = null;
-let botDbInstance: sqlite3.Database | null = null;
+let musicDbInstance: SqliteDatabase | null = null;
+let botDbInstance: SqliteDatabase | null = null;
 
-function initMusicSchema(db: sqlite3.Database): void {
+function initMusicSchema(db: SqliteDatabase): void {
   try {
     db.exec(`
       CREATE TABLE IF NOT EXISTS music_guild_settings (
@@ -108,7 +111,7 @@ function initMusicSchema(db: sqlite3.Database): void {
   }
 }
 
-function initBotSchema(db: sqlite3.Database): void {
+function initBotSchema(db: SqliteDatabase): void {
   try {
     db.exec(`
       CREATE TABLE IF NOT EXISTS web_sessions (
@@ -133,19 +136,17 @@ function initBotSchema(db: sqlite3.Database): void {
   } catch (err) {
     // ALTER TABLE throws if column already exists — this is expected and non-fatal
     if (String(err).includes("duplicate column")) {
-      // Schema already up‑to‑date
+      // Schema already up-to-date
     } else {
       console.warn("Bot schema init notice (non-fatal):", err);
     }
   }
 }
 
-export function getMusicDb(): sqlite3.Database {
+export function getMusicDb(): SqliteDatabase {
   if (!musicDbInstance) {
     const dir = path.dirname(MUSIC_DB_PATH);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     musicDbInstance = new Database(MUSIC_DB_PATH);
     musicDbInstance.exec("PRAGMA journal_mode = WAL");
     musicDbInstance.exec("PRAGMA busy_timeout = 5000");
@@ -154,13 +155,11 @@ export function getMusicDb(): sqlite3.Database {
   return musicDbInstance;
 }
 
-export function getBotDb(): sqlite3.Database {
+export function getBotDb(): SqliteDatabase {
   if (!botDbInstance) {
     const dir = path.dirname(BOT_DB_PATH);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    botDbInstance = new sqlite3.Database(BOT_DB_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    botDbInstance = new Database(BOT_DB_PATH);
     botDbInstance.exec("PRAGMA journal_mode = WAL");
     botDbInstance.exec("PRAGMA busy_timeout = 5000");
     initBotSchema(botDbInstance);
@@ -168,22 +167,16 @@ export function getBotDb(): sqlite3.Database {
   return botDbInstance;
 }
 
-// Helper utilities – retain original signatures (synchronous style)
 export function getWebSessionByToken(token: string) {
   try {
-    const db = getBotDb();
-    const row = db
-      .prepare(
-        "SELECT * FROM web_sessions WHERE session_id = ? AND is_active = 1"
-      )
+    const row = getBotDb()
+      .prepare("SELECT * FROM web_sessions WHERE session_id = ? AND is_active = 1")
       .get(token) as any;
     if (!row) return null;
     if (row.expires_at) {
       try {
         const expiry = new Date(row.expires_at);
-        if (!isNaN(expiry.getTime()) && expiry < new Date()) {
-          return null;
-        }
+        if (!isNaN(expiry.getTime()) && expiry < new Date()) return null;
       } catch {}
     }
     return row;
@@ -193,44 +186,39 @@ export function getWebSessionByToken(token: string) {
 }
 
 export function getGuildSettings(guildId: string) {
-  const db = getMusicDb();
-  const row = db
-    .prepare("SELECT * FROM music_guild_settings WHERE guild_id = ?")
-    .get(guildId) as any;
-  if (!row) return null;
-  return row;
+  return (
+    getMusicDb()
+      .prepare("SELECT * FROM music_guild_settings WHERE guild_id = ?")
+      .get(guildId) as any
+  ) || null;
 }
 
-
 /**
- * Read helpers retained for legacy dashboard routes during the API migration.
- * Vercel must not be treated as the source of truth for live playback state;
- * these helpers exist only to keep local development and legacy routes buildable.
+ * Legacy local helpers are retained for local development only.
+ * Vercel production requests use the Render backend as the source of truth.
  */
 export function getActiveSession(guildId: string) {
-  const db = getMusicDb();
-  return db
-    .prepare("SELECT * FROM music_sessions WHERE guild_id = ? LIMIT 1")
-    .get(guildId) as any || null;
+  return (
+    getMusicDb()
+      .prepare("SELECT * FROM music_sessions WHERE guild_id = ? LIMIT 1")
+      .get(guildId) as any
+  ) || null;
 }
 
 export function getQueue(guildId: string) {
-  const db = getMusicDb();
-  return db
+  return getMusicDb()
     .prepare("SELECT * FROM music_queues WHERE guild_id = ? ORDER BY position ASC, id ASC")
     .all(guildId) as any[];
 }
 
 export function getFavorites(userId: string) {
-  const db = getMusicDb();
-  return db
+  return getMusicDb()
     .prepare("SELECT * FROM music_favorites WHERE user_id = ? ORDER BY added_at DESC")
     .all(userId) as any[];
 }
 
 export function getPlaylists(guildId: string, userId: string) {
-  const db = getMusicDb();
-  return db
+  return getMusicDb()
     .prepare(
       "SELECT * FROM music_playlists WHERE (guild_id = ? OR guild_id IS NULL) AND user_id = ? ORDER BY created_at DESC"
     )
@@ -243,8 +231,7 @@ export function submitWebAction(
   payload: Record<string, unknown>,
   userId: string
 ): number {
-  const db = getMusicDb();
-  const result = db
+  const result = getMusicDb()
     .prepare(
       "INSERT INTO music_web_actions (guild_id, action, payload_json, user_id, status, created_at) VALUES (?, ?, ?, ?, 'PENDING', ?)"
     )
