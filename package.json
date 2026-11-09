@@ -1,5 +1,5 @@
 {
-  "name": "rem-music-bot",
+  "name": "rem-dashboard",
   "version": "2.2.0",
   "description": "Rem — Your Anime Music Companion (Rai Discord Bot Ecosystem)",
   "scripts": {
@@ -15,7 +15,7 @@
   "author": "Rem Team & Kishore",
   "license": "ISC",
   "dependencies": {
-    "sqlite3": "^5.1.6",
+    "better-sqlite3": "^13.0.3",
     "clsx": "^2.1.1",
     "lucide-react": "^1.59.0",
     "next": "^16.4.2",
