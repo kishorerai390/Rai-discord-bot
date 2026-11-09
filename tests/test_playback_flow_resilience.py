@@ -748,3 +748,48 @@ async def test_autoplay_recommendations_are_announced_in_controller_channel():
     assert "Song One" in announcement
     assert "Song Two" in announcement
     player.context.channel.send.assert_not_awaited()
+
+
+
+@pytest.mark.asyncio
+async def test_add_track_rejects_same_uri_already_in_queue():
+    player, _ = create_mock_player()
+    requester = MagicMock(id=111)
+    first = voicelink.Track(track_id="one", info={
+        "identifier": "song1", "title": "Kalyani", "author": "Singer",
+        "length": 180000, "isStream": False, "uri": "https://youtube.com/watch?v=song1",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    }, requester=requester)
+    duplicate_track = voicelink.Track(track_id="two", info={
+        "identifier": "song1", "title": "Kalyani", "author": "Singer",
+        "length": 180000, "isStream": False, "uri": "https://youtube.com/watch?v=song1",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    }, requester=requester)
+
+    await player.add_track(first)
+    added = await player.add_track([duplicate_track])
+
+    assert added == 0
+    assert player.queue.count == 1
+
+
+@pytest.mark.asyncio
+async def test_add_track_rejects_same_title_artist_from_different_source_url():
+    player, _ = create_mock_player()
+    requester = MagicMock(id=111)
+    first = voicelink.Track(track_id="one", info={
+        "identifier": "song1", "title": "Kalyani", "author": "Singer",
+        "length": 180000, "isStream": False, "uri": "https://youtube.com/watch?v=song1",
+        "artworkUrl": None, "sourceName": "youtube", "isSeekable": True, "position": 0
+    }, requester=requester)
+    alternate_source = voicelink.Track(track_id="two", info={
+        "identifier": "song2", "title": "  KALYANI ", "author": "Singer",
+        "length": 180000, "isStream": False, "uri": "https://soundcloud.com/singer/song2",
+        "artworkUrl": None, "sourceName": "soundcloud", "isSeekable": True, "position": 0
+    }, requester=requester)
+
+    await player.add_track(first)
+    added = await player.add_track([alternate_source])
+
+    assert added == 0
+    assert player.queue.count == 1
