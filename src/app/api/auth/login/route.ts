@@ -1,8 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getPublicBaseUrl, getDiscordAuthUrl } from "@/lib/auth";
+import { NextRequest } from "next/server";
+import { proxyRemBackend } from "@/lib/rem-backend";
 
 export async function GET(req: NextRequest) {
-  const baseUrl = getPublicBaseUrl(req);
-  const authUrl = getDiscordAuthUrl(baseUrl);
-  return NextResponse.redirect(authUrl);
+  return proxyRemBackend(req);
 }
