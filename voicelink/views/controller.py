@@ -391,6 +391,7 @@ class Forward(ControlButton):
 
         position = int(self.player.position + 10000)
 
+        await interaction.response.defer(ephemeral=True)
         await self.player.seek(position)
         await self.send(interaction, 'player.controls.forward', format_ms(position))
 
@@ -409,7 +410,8 @@ class Rewind(ControlButton):
             return await self.send(interaction, 'player.errors.noTrackPlaying', ephemeral=True)
 
         position = 0 if (value := int(self.player.position - 10000)) <= 0 else value
-        
+
+        await interaction.response.defer(ephemeral=True)
         await self.player.seek(position)
         await self.send(interaction, 'player.controls.rewind', format_ms(position))
 
