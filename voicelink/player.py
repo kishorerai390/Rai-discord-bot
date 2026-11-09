@@ -1477,7 +1477,7 @@ class Player(VoiceProtocol):
                         ]
                         message = (
                             f"♾️ **Auto On added {len(allowed_tracks)} "
-                            f"{'song' if len(allowed_tracks) == 1 else 'songs'} to the queue:**\\n"
+                            f"{'song' if len(allowed_tracks) == 1 else 'songs'} to the queue:**\n"
                             + "\\n".join(lines)
                         )
                         await announce_channel.send(message)
