@@ -1,5 +1,5 @@
-// Updated SQLite wrapper – replaces better-sqlite3 with pure JS sqlite3
-import sqlite3 from "sqlite3";
+// Synchronous SQLite wrapper used by the existing dashboard data helpers.
+import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
 
@@ -8,7 +8,7 @@ const ROOT_DIR = process.cwd();
 const MUSIC_DB_PATH = path.join(ROOT_DIR, "data", "music.db");
 const BOT_DB_PATH = path.join(ROOT_DIR, "data", "bot.db");
 
-let musicDbInstance: sqlite3.Database | null = null;
+let musicDbInstance: Database.Database | null = null;
 let botDbInstance: sqlite3.Database | null = null;
 
 function initMusicSchema(db: sqlite3.Database): void {
@@ -146,7 +146,7 @@ export function getMusicDb(): sqlite3.Database {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    musicDbInstance = new sqlite3.Database(MUSIC_DB_PATH);
+    musicDbInstance = new Database(MUSIC_DB_PATH);
     musicDbInstance.exec("PRAGMA journal_mode = WAL");
     musicDbInstance.exec("PRAGMA busy_timeout = 5000");
     initMusicSchema(musicDbInstance);
