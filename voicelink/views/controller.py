@@ -408,7 +408,7 @@ class Rewind(ControlButton):
         if not self.player.current:
             return await self.send(interaction, 'player.errors.noTrackPlaying', ephemeral=True)
 
-        position = 0 if (value := int(self.player.position - 30000)) <= 0 else value
+        position = 0 if (value := int(self.player.position - 10000)) <= 0 else value
         
         await self.player.seek(position)
         await self.send(interaction, 'player.controls.rewind', format_ms(position))
@@ -533,6 +533,10 @@ DEFAULT_BUTTONS = [
         "skip": {"emoji": "⏭️", "label": "Skip"},
         "stop": {"emoji": "⏹️", "label": "Stop"},
         "add-fav": {"emoji": "⭐", "label": "Fav"}
+    },
+    {
+        "rewind": {"emoji": "⏪", "label": "Rewind 10s"},
+        "forward": {"emoji": "⏩", "label": "Forward 10s"}
     },
     {
         "loop": {
