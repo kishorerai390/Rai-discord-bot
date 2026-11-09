@@ -88,6 +88,14 @@ async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
         f"{label} [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
     )
 
+async def enqueue_with_announcement(ctx, player: voicelink.Player, tracks, **kwargs):
+    """Announce the first track before add_track can auto-start an idle player."""
+    first_track = tracks[0] if isinstance(tracks, list) and tracks else tracks
+    if first_track is not None:
+        queue_has_track = player.current is not None or not player.queue.is_empty
+        await announce_track(ctx, first_track, queued=queue_has_track)
+    return await player.add_track(tracks, **kwargs)
+
 
 class Basic(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
@@ -264,12 +272,11 @@ class Basic(commands.Cog):
             is_vip = is_user_premium(ctx.author, self.bot)
 
             if isinstance(tracks, voicelink.Playlist):
-                index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
+                index = await enqueue_with_announcement(ctx, player, tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
                 await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index)
             else:
                 track_to_play = tracks[0]
-                position = await player.add_track(track_to_play, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
-                await announce_track(ctx, track_to_play, queued=position >= 1 and player.is_playing)
+                await enqueue_with_announcement(ctx, player, track_to_play, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
 
                 # Feature: Rem VIP Auto Add 100 Songs (Unlimited Queue)
                 if is_vip:
@@ -355,12 +362,11 @@ class Basic(commands.Cog):
             is_vip = is_user_premium(interaction.user, self.bot)
 
             if isinstance(tracks, voicelink.Playlist):
-                index = await player.add_track(tracks.tracks, is_unlimited=is_vip)
+                index = await enqueue_with_announcement(interaction, player, tracks.tracks, is_unlimited=is_vip)
                 await send_localized_message(interaction, "player.playback.playlistLoad", tracks.name, index)
             else:
                 track_to_play = tracks[0]
-                position = await player.add_track(track_to_play, is_unlimited=is_vip)
-                await announce_track(interaction, track_to_play, queued=position >= 1 and player.is_playing)
+                await enqueue_with_announcement(interaction, player, track_to_play, is_unlimited=is_vip)
 
                 # Feature: Rem VIP Auto Add 100 Songs (Unlimited Queue)
                 if is_vip:
@@ -411,11 +417,9 @@ class Basic(commands.Cog):
 
         await view.wait()
         if view.values is not None:
-            already_playing = player.is_playing
-            for index, value in enumerate(view.values):
+            for value in view.values:
                 track = tracks[int(value.split(". ")[0]) - 1]
-                position = await player.add_track(track)
-                await announce_track(ctx, track, queued=already_playing or index > 0 or (position >= 1 and player.is_playing))
+                await enqueue_with_announcement(ctx, player, track)
 
             if not player.is_playing and getattr(player, "current", None) is None:
                 await player.do_next()
@@ -453,11 +457,10 @@ class Basic(commands.Cog):
         
         try:
             if isinstance(tracks, voicelink.Playlist):
-                index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
+                index = await enqueue_with_announcement(ctx, player, tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
                 await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index)
             else:
-                position = await player.add_track(tracks[0], start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
-                await announce_track(ctx, tracks[0], queued=position >= 1 and player.is_playing)
+                await enqueue_with_announcement(ctx, player, tracks[0], start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
         finally:
             if not player.is_playing:
                 await player.do_next()
