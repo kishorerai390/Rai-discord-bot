@@ -119,6 +119,8 @@ class Node:
         
         self.yt_ratelimit: Optional[YTRatelimit] = STRATEGY.get(yt_ratelimit.get("strategy"))(self, yt_ratelimit) if yt_ratelimit and yt_ratelimit.get("tokens") else None
         self._last_error_time: float = 0.0
+        # Serialize node connection attempts so only one WebSocket listener is created.
+        self._connect_lock: asyncio.Lock = asyncio.Lock()
 
         self._bot.add_listener(self._update_handler, "on_socket_response")
 
@@ -288,34 +290,45 @@ class Node:
     async def connect(self) -> Node:
         """Initiates a connection with a Lavalink node and adds it to the node pool."""
 
-        try:
-            if self._available:
+        # Watchdogs and the listener's own recovery loop can request a reconnect
+        # at nearly the same time. Without this lock both calls can create a
+        # listener against the same self._websocket, causing concurrent receive().
+        async with self._connect_lock:
+            websocket = self._websocket
+            if (
+                self._available
+                and websocket is not None
+                and not websocket.closed
+            ):
                 self._logger.info(f"Node [{self._identifier}] already connected.")
-                return
-            
-            self._websocket = await self._session.ws_connect(
-                self._websocket_uri, headers=self._headers, heartbeat=self._heartbeat
-            )
+                return self
 
-            self._task = self._bot.loop.create_task(self._listen())
-            self._available = True
-            self._info = NodeInfo(await self.send(RequestMethod.GET, query="info"))
-            
-            self._logger.info(f"Node [{self._identifier}] is connected!")
-        
-        except aiohttp.ClientConnectorError:
-            raise NodeConnectionFailure(
-                f"The connection to node '{self._identifier}' failed."
-            )
-        except aiohttp.WSServerHandshakeError:
-            raise NodeConnectionFailure(
-                f"The password for node '{self._identifier}' is invalid."
-            )
-        except aiohttp.InvalidURL:
-            raise NodeConnectionFailure(
-                f"The URI for node '{self._identifier}' is invalid."
-            )
-        
+            try:
+                self._websocket = await self._session.ws_connect(
+                    self._websocket_uri, headers=self._headers, heartbeat=self._heartbeat
+                )
+                self._available = True
+                self._task = self._bot.loop.create_task(self._listen())
+                self._info = NodeInfo(await self.send(RequestMethod.GET, query="info"))
+
+                self._logger.info(f"Node [{self._identifier}] is connected!")
+
+            except aiohttp.ClientConnectorError:
+                self._available = False
+                raise NodeConnectionFailure(
+                    f"The connection to node '{self._identifier}' failed."
+                )
+            except aiohttp.WSServerHandshakeError:
+                self._available = False
+                raise NodeConnectionFailure(
+                    f"The password for node '{self._identifier}' is invalid."
+                )
+            except aiohttp.InvalidURL:
+                self._available = False
+                raise NodeConnectionFailure(
+                    f"The URI for node '{self._identifier}' is invalid."
+                )
+
         if self.players:
             await self.reconnect()
 
