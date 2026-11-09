@@ -200,3 +200,54 @@ export function getGuildSettings(guildId: string) {
   if (!row) return null;
   return row;
 }
+
+
+/**
+ * Read helpers retained for legacy dashboard routes during the API migration.
+ * Vercel must not be treated as the source of truth for live playback state;
+ * these helpers exist only to keep local development and legacy routes buildable.
+ */
+export function getActiveSession(guildId: string) {
+  const db = getMusicDb();
+  return db
+    .prepare("SELECT * FROM music_sessions WHERE guild_id = ? LIMIT 1")
+    .get(guildId) as any || null;
+}
+
+export function getQueue(guildId: string) {
+  const db = getMusicDb();
+  return db
+    .prepare("SELECT * FROM music_queues WHERE guild_id = ? ORDER BY position ASC, id ASC")
+    .all(guildId) as any[];
+}
+
+export function getFavorites(userId: string) {
+  const db = getMusicDb();
+  return db
+    .prepare("SELECT * FROM music_favorites WHERE user_id = ? ORDER BY added_at DESC")
+    .all(userId) as any[];
+}
+
+export function getPlaylists(guildId: string, userId: string) {
+  const db = getMusicDb();
+  return db
+    .prepare(
+      "SELECT * FROM music_playlists WHERE (guild_id = ? OR guild_id IS NULL) AND user_id = ? ORDER BY created_at DESC"
+    )
+    .all(guildId, userId) as any[];
+}
+
+export function submitWebAction(
+  guildId: string,
+  action: string,
+  payload: Record<string, unknown>,
+  userId: string
+): number {
+  const db = getMusicDb();
+  const result = db
+    .prepare(
+      "INSERT INTO music_web_actions (guild_id, action, payload_json, user_id, status, created_at) VALUES (?, ?, ?, ?, 'PENDING', ?)"
+    )
+    .run(guildId, action, JSON.stringify(payload ?? {}), userId, new Date().toISOString());
+  return Number(result.lastInsertRowid);
+}
