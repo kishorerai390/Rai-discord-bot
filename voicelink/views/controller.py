@@ -408,7 +408,7 @@ class Rewind(ControlButton):
         if not self.player.current:
             return await self.send(interaction, 'player.errors.noTrackPlaying', ephemeral=True)
 
-        position = 0 if (value := int(self.player.position - 30000)) <= 0 else value
+        position = 0 if (value := int(self.player.position - 10000)) <= 0 else value
         
         await self.player.seek(position)
         await self.send(interaction, 'player.controls.rewind', format_ms(position))
@@ -524,24 +524,28 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
 DEFAULT_BUTTONS = [
     {
         "back": {"emoji": "⏮️", "label": "Back"},
+        "rewind": {"emoji": "⏪", "label": "10s"},
         "play-pause": {
             "states": {
                 "pause": {"emoji": "⏸️", "label": "Pause"},
                 "resume": {"emoji": "▶️", "label": "Resume"}
             }
         },
-        "skip": {"emoji": "⏭️", "label": "Skip"},
-        "stop": {"emoji": "⏹️", "label": "Stop"},
-        "add-fav": {"emoji": "⭐", "label": "Fav"}
+        "forward": {"emoji": "⏩", "label": "10s"}
     },
     {
+        "skip": {"emoji": "⏭️", "label": "Skip"},
+        "stop": {"emoji": "⏹️", "label": "Stop"},
+        "add-fav": {"emoji": "⭐", "label": "Fav"},
         "loop": {
             "states": {
                 "off": {"emoji": "🔁", "label": "Off"},
                 "track": {"emoji": "🔂", "label": "Track"},
                 "queue": {"emoji": "🔁", "label": "Queue"}
             }
-        },
+        }
+    },
+    {
         "shuffle": {"emoji": "🔀", "label": "Shuffle"},
         "autoplay": {
             "states": {
@@ -604,11 +608,19 @@ class InteractiveController(discord.ui.View):
             return False
 
     async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item) -> None:
+        # A callback may already have acknowledged/deferred before raising.
+        # Use a follow-up in that case to avoid a second-response failure.
+        async def report(message: str) -> None:
+            if interaction.response.is_done():
+                await interaction.followup.send(message, ephemeral=True)
+            else:
+                await interaction.response.send_message(message, ephemeral=True)
+
         if isinstance(error, ButtonOnCooldown):
             sec = int(error.retry_after)
-            return await interaction.response.send_message(f"You're on cooldown for {sec} second{'' if sec == 1 else 's'}!", ephemeral=True)
+            return await report(f"You're on cooldown for {sec} second{'' if sec == 1 else 's'}!")
         
         if isinstance(error, voicelink.VoicelinkException):
-            return await interaction.response.send_message(error, ephemeral=True)
+            return await report(str(error))
         
         await super().on_error(interaction, error, item)
