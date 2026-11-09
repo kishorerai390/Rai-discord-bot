@@ -709,3 +709,42 @@ async def test_reaction_and_vote_skip_and_dsp_filters_backend():
     req_filter.json = AsyncMock(return_value={"guild_id": "12345", "action": "FILTER", "preset": "bassboost_low"})
     res_filter = await router.dispatch_control(req_filter)
     assert res_filter.status == 200
+
+
+def test_basic_module_imports_os_for_vip_queue_config():
+    """The play command reads PREMIUM_AUTO_ADD_COUNT for VIP queue expansion."""
+    import cogs.basic as basic
+
+    assert hasattr(basic, "os")
+
+
+@pytest.mark.asyncio
+async def test_autoplay_recommendations_are_announced_in_controller_channel():
+    """Auto On reports the exact recommended tracks added to the queue."""
+    player, _ = create_mock_player()
+    player.queue.count = 0
+    player.controller = MagicMock()
+    player.controller.channel = MagicMock()
+    player.controller.channel.send = AsyncMock()
+    player.context.channel = MagicMock()
+    player.context.channel.send = AsyncMock()
+
+    source = MagicMock()
+    source.requester = MagicMock(id=111)
+    source.get_recommendations = AsyncMock(return_value=[
+        MagicMock(title="Song One", author="Artist One", uri="https://example.com/one"),
+        MagicMock(title="Song Two", author="Artist Two", uri="https://example.com/two"),
+    ])
+    player.add_track = AsyncMock()
+
+    with patch("music_bot.config.is_bot_owner", return_value=False):
+        added = await player.get_recommendations(track=source)
+
+    assert added is True
+    player.add_track.assert_awaited_once()
+    player.controller.channel.send.assert_awaited_once()
+    announcement = player.controller.channel.send.await_args.args[0]
+    assert "Auto On added to the queue" in announcement
+    assert "Song One" in announcement
+    assert "Song Two" in announcement
+    player.context.channel.send.assert_not_awaited()
