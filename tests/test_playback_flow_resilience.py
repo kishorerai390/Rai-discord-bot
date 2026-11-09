@@ -709,3 +709,11 @@ async def test_reaction_and_vote_skip_and_dsp_filters_backend():
     req_filter.json = AsyncMock(return_value={"guild_id": "12345", "action": "FILTER", "preset": "bassboost_low"})
     res_filter = await router.dispatch_control(req_filter)
     assert res_filter.status == 200
+
+
+
+def test_basic_module_imports_os_for_vip_queue_config():
+    """The play command reads PREMIUM_AUTO_ADD_COUNT for VIP queue expansion."""
+    import cogs.basic as basic
+
+    assert hasattr(basic, "os")
