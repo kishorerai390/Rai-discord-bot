@@ -329,7 +329,18 @@ class VolumeMute(ControlButton):
         value = 0 if is_muted else self.player.settings.get("volume", 100)
         self.change_states("muted" if value else "mute")
         await self.player.set_volume(value, interaction.user)
-        await interaction.response.edit_message(view=self.view)
+
+        # Acknowledge this component interaction only once and keep the same controller.
+        if not interaction.response.is_done():
+            await interaction.response.edit_message(
+                embed=self.player.build_embed(self.player.current),
+                view=self.view
+            )
+        elif interaction.message:
+            await interaction.message.edit(
+                embed=self.player.build_embed(self.player.current),
+                view=self.view
+            )
 
 class AutoPlay(ControlButton):
     def __init__(self, **kwargs):

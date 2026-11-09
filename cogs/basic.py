@@ -80,16 +80,12 @@ async def nowplay(ctx: commands.Context, player: voicelink.Player):
     return await dispatch_message(ctx, embed, view=LinkView(texts[2].format(track.source.title()), track.emoji, track.uri))
 
 async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
-    """Announce queued tracks or starting status with suppressed video previews to avoid chat spam."""
+    """Announce the selected track before playback or while it waits in the queue."""
     clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
-    if not queued:
-        return await dispatch_message(
-            ctx,
-            f"⏳ **Starting:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
-        )
+    label = "🎵 **Up Next:**" if queued else "🎶 **Now Playing:**"
     return await dispatch_message(
         ctx,
-        f"⏳ **Queued:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
+        f"{label} [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
     )
 
 
