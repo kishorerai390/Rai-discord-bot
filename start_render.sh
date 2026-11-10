@@ -68,7 +68,7 @@ if private_host and private_password:
     }
 
 s['embed_color'] = '0xa855f7'
-s['default_search_platform'] = 'soundcloud'
+s['default_search_platform'] = 'youtubemusic'
 s['activity'] = [
     {
         'type': 'listening',

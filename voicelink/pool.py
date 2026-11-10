@@ -476,7 +476,38 @@ class Node:
             return Playlist(playlist_info=data.get("info", {}), tracks=raw_tracks, requester=requester)
 
         elif load_type == "search":
-            return [Track(track_id=track["encoded"], info=track["info"], requester=requester) for track in data]
+            tracks = [Track(track_id=track["encoded"], info=track["info"], requester=requester) for track in data]
+            # Smart Original Preference: If user didn't ask for a remix or DJ edit,
+            # prioritize original official releases over amateur DJ bootlegs/remixes.
+            clean_q = query.split(":", 1)[1] if ":" in query else query
+            q_lower = clean_q.lower()
+            wants_remix = any(k in q_lower for k in ("remix", "dj ", "mashup", "slowed", "sped up", "reverb", "bootleg"))
+            if not wants_remix and len(tracks) > 0:
+                remix_keywords = ("remix", "dj ", "mashup", "slowed", "sped up", "reverb", "bass boosted", "bootleg")
+                def is_remix(t: Track) -> bool:
+                    t_title = getattr(t, "title", "").lower()
+                    t_author = getattr(t, "author", "").lower()
+                    return any(rk in t_title or rk in t_author for rk in remix_keywords)
+
+                originals = [t for t in tracks if not is_remix(t)]
+                remixes = [t for t in tracks if is_remix(t)]
+                if originals:
+                    return originals + remixes
+
+                # If all primary results were DJ remixes, query YouTube Music for the original studio master
+                if not URL_REGEX.match(query):
+                    try:
+                        ytm_query = f"ytmsearch:{clean_q}"
+                        ytm_resp = await self.send(RequestMethod.GET, f"loadtracks?identifier={quote(ytm_query)}")
+                        if ytm_resp.get("loadType") == "search" and ytm_resp.get("data"):
+                            ytm_tracks = [Track(track_id=t["encoded"], info=t["info"], requester=requester) for t in ytm_resp["data"]]
+                            ytm_originals = [t for t in ytm_tracks if not is_remix(t)]
+                            if ytm_originals:
+                                return ytm_originals + [t for t in ytm_tracks if is_remix(t)]
+                    except Exception:
+                        pass
+
+            return tracks
 
         elif load_type == "track":
             return [Track(track_id=data["encoded"], info=data["info"], requester=requester)]

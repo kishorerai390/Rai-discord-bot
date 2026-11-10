@@ -145,3 +145,63 @@ async def test_autodj_prompt_view_enables_autoplay():
     player.do_next.assert_awaited_once()
     interaction.response.edit_message.assert_awaited()
 
+@pytest.mark.asyncio
+async def test_smart_original_preference_filters_dj_remixes():
+    from voicelink.pool import Node
+    from voicelink.objects import Track
+
+    node = Node(
+        pool=MagicMock(),
+        bot=MagicMock(),
+        host="127.0.0.1",
+        port=2333,
+        password="pass",
+        identifier="TEST_NODE"
+    )
+    fake_tracks_data = [
+        {
+            "encoded": "remix_id",
+            "info": {
+                "title": "Kalyani ft.Shreya Ghoshal (DJ Z Remix)",
+                "author": "DJ Z",
+                "length": 221000,
+                "identifier": "remix_id",
+                "isSeekable": True,
+                "isStream": False,
+                "uri": "https://soundcloud.com/dj-z/kalyani-remix",
+                "artworkUrl": None,
+                "isrc": None,
+                "sourceName": "soundcloud"
+            }
+        },
+        {
+            "encoded": "official_id",
+            "info": {
+                "title": "Kalyani [From 'Think Indie'] (feat. Sai Smriti)",
+                "author": "Sai Abhyankkar",
+                "length": 240000,
+                "identifier": "official_id",
+                "isSeekable": True,
+                "isStream": False,
+                "uri": "https://soundcloud.com/sai-abhyankkar/kalyani",
+                "artworkUrl": None,
+                "isrc": None,
+                "sourceName": "soundcloud"
+            }
+        }
+    ]
+
+    node.send = AsyncMock(return_value={"loadType": "search", "data": fake_tracks_data})
+
+    # Search query without "remix" or "dj" -> Should prioritize the official version first!
+    results = await node.get_tracks("Kalyani Shreya Ghoshal")
+    assert len(results) == 2
+    assert results[0].title == "Kalyani [From 'Think Indie'] (feat. Sai Smriti)"
+    assert results[0].author == "Sai Abhyankkar"
+    assert results[1].title == "Kalyani ft.Shreya Ghoshal (DJ Z Remix)"
+
+    # If user explicitly requests a remix -> Keep the remix first!
+    results_remix = await node.get_tracks("Kalyani remix")
+    assert results_remix[0].title == "Kalyani ft.Shreya Ghoshal (DJ Z Remix)"
+
+

@@ -2950,6 +2950,14 @@ class Player(VoiceProtocol):
         tracks = await track.get_recommendations(self._node)
 
         if tracks:
+            # Filter out amateur DJ remixes and bootlegs from autoplay recommendations
+            remix_keywords = ("remix", "dj ", "mashup", "slowed", "sped up", "reverb", "bass boosted", "bootleg")
+            clean_tracks = [
+                t for t in tracks
+                if not any(rk in getattr(t, "title", "").lower() or rk in getattr(t, "author", "").lower() for rk in remix_keywords)
+            ]
+            if clean_tracks:
+                tracks = clean_tracks
 
             available_slots = max(0, max_autoplay - current_count)
 
