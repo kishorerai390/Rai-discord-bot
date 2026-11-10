@@ -85,6 +85,7 @@ class Filters:
     @classmethod
     def get_available_filters(cls) -> Dict[str, Filter]:
         return {
+            "bassboost": Equalizer.boost,
             "karaoke": Karaoke,
             "tremolo": Tremolo,
             "vibrato": Vibrato,

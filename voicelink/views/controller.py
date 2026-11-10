@@ -504,6 +504,72 @@ class Effects(ControlSelect):
             await self.player.add_filter(selected_filter, requester=interaction.user)
             await self.send(interaction, "effects.added", selected_filter.tag)
 
+class BassBoostButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not self.player.is_privileged(interaction.user):
+            return await self.send(interaction, "permissions.missingFunction", ephemeral=True)
+        await interaction.response.defer()
+        from voicelink.filters import Equalizer
+        if self.player.filters.has_filter(filter_tag="boost"):
+            await self.player.remove_filter(filter_tag="boost", requester=interaction.user)
+            await self.send(interaction, "effects.cleared")
+        else:
+            await self.player.add_filter(Equalizer.boost(), requester=interaction.user)
+            await self.send(interaction, "effects.added", "Bass Boost")
+
+class NightcoreButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not self.player.is_privileged(interaction.user):
+            return await self.send(interaction, "permissions.missingFunction", ephemeral=True)
+        await interaction.response.defer()
+        from voicelink.filters import Timescale
+        if self.player.filters.has_filter(filter_tag="nightcore"):
+            await self.player.remove_filter(filter_tag="nightcore", requester=interaction.user)
+            await self.send(interaction, "effects.cleared")
+        else:
+            await self.player.add_filter(Timescale.nightcore(), requester=interaction.user)
+            await self.send(interaction, "effects.added", "Nightcore")
+
+class Spatial8DButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not self.player.is_privileged(interaction.user):
+            return await self.send(interaction, "permissions.missingFunction", ephemeral=True)
+        await interaction.response.defer()
+        from voicelink.filters import Rotation
+        if self.player.filters.has_filter(filter_tag="8d"):
+            await self.player.remove_filter(filter_tag="8d", requester=interaction.user)
+            await self.send(interaction, "effects.cleared")
+        else:
+            await self.player.add_filter(Rotation.nightD(), requester=interaction.user)
+            await self.send(interaction, "effects.added", "8D Audio")
+
+class IdleRadioButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not self.player.is_privileged(interaction.user):
+            return await self.send(interaction, "permissions.missingFunction", ephemeral=True)
+        await interaction.response.defer()
+        new_val = not self.player.settings.get("24/7", False)
+        self.player.settings["24/7"] = new_val
+        if new_val and getattr(self.player.queue, "is_empty", True) and not getattr(self.player, "is_playing", False):
+            await self.player._play_idle_radio()
+            await dispatch_message(interaction, "📻 **24/7 Lo-Fi Radio Activated!** Playing continuous ambient beats.")
+        elif new_val:
+            await dispatch_message(interaction, "📻 **24/7 Voice Stay Enabled!** Rem will stay in voice and stream lo-fi when queue finishes.")
+        else:
+            await dispatch_message(interaction, "📻 **24/7 Idle Radio Disabled.**")
+
 BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "back": Back,
     "play-pause": PlayPause,
@@ -520,7 +586,11 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "rewind": Rewind,
     "lyrics": Lyrics,
     "tracks": Tracks,
-    "effects": Effects
+    "effects": Effects,
+    "bassboost": BassBoostButton,
+    "nightcore": NightcoreButton,
+    "spatial8d": Spatial8DButton,
+    "idleradio": IdleRadioButton,
 }
 
 DEFAULT_BUTTONS = [
@@ -557,6 +627,12 @@ DEFAULT_BUTTONS = [
         },
         "volumedown": {"emoji": "🔉", "label": "Vol -"},
         "volumeup": {"emoji": "🔊", "label": "Vol +"}
+    },
+    {
+        "bassboost": {"emoji": "⚡", "label": "Bass Boost"},
+        "nightcore": {"emoji": "🌙", "label": "Nightcore"},
+        "spatial8d": {"emoji": "🎧", "label": "8D Audio"},
+        "idleradio": {"emoji": "📻", "label": "24/7 Lo-Fi"}
     }
 ]
 

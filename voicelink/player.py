@@ -819,7 +819,26 @@ class Player(VoiceProtocol):
 
             embed.url = None
 
+        # Distinct Paused State Indicator
+        if current_track and getattr(self, "is_paused", False):
+            ch_name = getattr(getattr(self, "channel", None), "name", "Voice")
+            embed.title = f"⏸️ Playback Paused in #{ch_name}"
 
+        # Interactive Audio Progress Bar
+        if current_track and embed.description:
+            pos = getattr(self, "position", 0) or 0
+            dur = getattr(current_track, "length", 0) or 0
+            pos_sec = max(0, int(pos / 1000))
+            dur_sec = max(1, int(dur / 1000))
+            progress_ratio = min(1.0, max(0.0, pos_sec / dur_sec))
+            bar_len = 10
+            filled = int(progress_ratio * bar_len)
+            bar = "".join("━" if i < filled else ("🔘" if i == filled else "─") for i in range(bar_len + 1))
+            pos_str = f"{pos_sec // 60}:{pos_sec % 60:02d}"
+            dur_str = f"{dur_sec // 60}:{dur_sec % 60:02d}"
+            progress_line = f"\n`{bar}` `{pos_str} / {dur_str}`"
+            if bar not in embed.description and " / " not in embed.description:
+                embed.description += progress_line
 
         return embed
 
@@ -3113,15 +3132,15 @@ class Player(VoiceProtocol):
 
         radio_queries = {
 
-            "lofi": "https://www.youtube.com/watch?v=jfKfPfyJRdk",
+            "lofi": "scsearch:lofi hip hop radio beats to relax",
 
-            "citypop": "japanese city pop 80s radio live stream",
+            "citypop": "scsearch:japanese 80s city pop stream",
 
-            "anime": "anime openings radio live 24/7",
+            "anime": "scsearch:anime lofi chill mix",
 
-            "synthwave": "synthwave radio live 24/7",
+            "synthwave": "scsearch:synthwave chill radio",
 
-            "piano": "ghibli piano relaxing music live 24/7"
+            "piano": "scsearch:ghibli piano relaxing music"
 
         }
 
