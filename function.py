@@ -146,7 +146,7 @@ def ensure_settings() -> dict:
         "bot_access_user": [],
         "embed_color": "0xa855f7",
         "default_max_queue": 1000,
-        "default_search_platform": "youtube",
+        "default_search_platform": "soundcloud",
         "lyrics_platform": "lrclib",
         "ipc_client": {"host": "127.0.0.1", "port": 8000, "password": "YOUR_PASSWORD", "secure": False, "enable": False},
         "timer_settings": {"bot_activity_update": 600, "inactive_player_cleanup": 600, "cache_cleanup": 43200},
