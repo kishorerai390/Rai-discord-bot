@@ -580,7 +580,7 @@ class InteractiveController(discord.ui.View):
                 except ValueError:
                     pass
                 
-        self.cooldown = commands.CooldownMapping.from_cooldown(2.0, 10.0, key)
+        self.cooldown = commands.CooldownMapping.from_cooldown(5.0, 5.0, key)
             
     async def interaction_check(self, interaction: discord.Interaction):
         if not getattr(self.player.node, "_available", False):

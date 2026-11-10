@@ -271,7 +271,8 @@ class Node:
             method=method.value,
             url=uri,
             headers={"Authorization": self._password},
-            json=data
+            json=data,
+            timeout=aiohttp.ClientTimeout(total=4.5)
         ) as resp:
             if resp.status >= 300:
                 err_text = await resp.text()

@@ -260,7 +260,7 @@ class Listeners(commands.Cog):
         if reason == "replaced":
             return
 
-        if getattr(track, "_recovered", False):
+        if getattr(track, "_recovered", False) and reason in ("loadFailed", "replaced", "stopped"):
             return
 
         if reason == "loadFailed":

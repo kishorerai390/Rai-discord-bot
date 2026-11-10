@@ -41,6 +41,28 @@ async def test_on_voicelink_track_end_ignores_recovered_track_without_skipping()
 
 
 @pytest.mark.asyncio
+async def test_on_voicelink_track_end_advances_queue_when_recovered_track_finishes():
+    """Verify that when a recovered track finishes playing normally, do_next() IS called so queue progresses."""
+    mock_bot = MagicMock()
+    cog = Listeners(mock_bot)
+
+    mock_player = MagicMock(spec=Player)
+    mock_player.do_next = AsyncMock()
+    mock_player.queue = MagicMock()
+    mock_player.queue.is_empty = False
+    mock_player.queue.history = MagicMock()
+    mock_player.queue.history.put = MagicMock()
+    mock_player.queue.repeat = "off"
+
+    track = MagicMock(spec=Track)
+    track._recovered = True
+
+    await cog.on_voicelink_track_end(mock_player, track, reason="finished")
+
+    mock_player.do_next.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_do_next_circuit_breaker_stops_rapid_skip_loop():
     """Verify that do_next circuit breaker stops consecutive failures from purging the whole queue."""
     mock_node = MagicMock(spec=Node)

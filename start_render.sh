@@ -20,19 +20,19 @@ s['mongodb_url'] = os.getenv('MONGODB_URL') or s.get('mongodb_url', 'mongodb+srv
 s['mongodb_name'] = os.getenv('MONGODB_NAME') or s.get('mongodb_name', 'MusicMaid')
 
 s['nodes'] = {
-    'MILLOHOST_V4': {
-        'host': 'lava-v4.millohost.my.id',
-        'port': 443,
-        'password': 'https://discord.gg/mjS5J2K3ep',
-        'secure': True,
-        'identifier': 'MILLOHOST_V4'
-    },
     'NODELINK_V4': {
         'host': 'nodelink.gdjkhp.com',
         'port': 443,
         'password': 'youshallnotpass',
         'secure': True,
         'identifier': 'NODELINK_V4'
+    },
+    'MILLOHOST_V4': {
+        'host': 'lava-v4.millohost.my.id',
+        'port': 443,
+        'password': 'https://discord.gg/mjS5J2K3ep',
+        'secure': True,
+        'identifier': 'MILLOHOST_V4'
     },
     'NAZHA_V4': {
         'host': 'lavalink.nazha.online',
