@@ -59,7 +59,9 @@ class Track:
         "position",
         "end_time",
         "_is_idle_radio",
-        "_recovered"
+        "_recovered",
+        "_node_failover_tried",
+        "_sc_fallback_tried"
     )
 
     def __init__(
@@ -95,6 +97,8 @@ class Track:
         self.end_time: Optional[int] = None
         self._is_idle_radio: bool = False
         self._recovered: bool = False
+        self._node_failover_tried: bool = False
+        self._sc_fallback_tried: bool = False
 
     def __eq__(self, other) -> bool:
         """Checks equality between two tracks."""

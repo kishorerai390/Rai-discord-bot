@@ -2090,118 +2090,81 @@ class Player(VoiceProtocol):
 
             err_str = str(e).lower()
 
-            if "decode" in err_str or "mismatch" in err_str or "version" in err_str or "plugin" in err_str:
-
-                self._logger.warning(f"Track decode mismatch for '{track.title}' on node [{self._node._identifier}]. Re-resolving track on current node...")
-
+            if "decode" in err_str or "mismatch" in err_str or "version" in err_str or "plugin" in err_str or "resolving" in err_str or "something went wrong" in err_str:
+                self._logger.warning(f"Track decode or resolution issue for '{track.title}' on node [{getattr(self._node, '_identifier', '')}]: {e}. Re-resolving track on current node...")
                 search_q = track.uri if (track.uri and "spotify" not in track.uri) else f"{track.title} {track.author}"
-
                 try:
-
                     resolved = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
-
                     if resolved:
-
                         new_track = resolved[0] if isinstance(resolved, list) else (resolved.tracks[0] if hasattr(resolved, "tracks") and resolved.tracks else None)
-
                         if new_track:
-
                             data["encodedTrack"] = new_track.track_id
-
                             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
-
                             track.track_id = new_track.track_id
-
                             self._current = track
-
                             return self._current
-
                 except Exception as res_err:
-
                     self._logger.warning(f"Re-resolution failed for '{track.title}': {res_err}")
 
-            elif "allclientsfailedexception" in err_str or "requires login" in err_str or "sign in to confirm" in err_str or "confirm you're not a bot" in err_str:
-
-                self._logger.warning(f"YouTube plugin login required error for '{track.title}': {e}. Attempting SoundCloud fallback...")
-
+            elif "allclientsfailedexception" in err_str or "requires login" in err_str or "sign in to confirm" in err_str or "confirm you're not a bot" in err_str or "403" in err_str:
+                self._logger.warning(f"Audio stream restricted for '{track.title}': {e}. Attempting SoundCloud fallback...")
                 import re
-
                 clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
-
                 author = getattr(track, "author", "")
-
                 recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
-
                 try:
-
                     alt_tracks = await self.get_tracks(recovery_query, requester=getattr(track, "requester", None))
-
                     if alt_tracks:
-
                         alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
-
-                        self._logger.info(f"Seamlessly playing SoundCloud fallback for YouTube-blocked track: {alt.title}")
-
+                        self._logger.info(f"Seamlessly playing SoundCloud fallback for blocked track: {alt.title}")
                         return await self.play(alt, start=start, end=end)
-
                 except Exception as fb_err:
-
                     self._logger.warning(f"SoundCloud fallback search failed: {fb_err}")
 
             else:
-
                 # 3. Node failover if node has failed or disconnected
-
                 alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node]
-
-                if alt_nodes and not getattr(track, "_node_failover_tried", False):
-
-                    track._node_failover_tried = True
-
-                    best_alt = alt_nodes[0]
-
-                    self._logger.warning(f"Node [{getattr(self._node, '_identifier', '')}] failed. Auto-failing over player in guild {self.guild.id} to healthy node [{best_alt._identifier}]...")
-
+                failover_tried = getattr(track, "_node_failover_tried", False)
+                if alt_nodes and not failover_tried:
                     try:
-
+                        track._node_failover_tried = True
+                    except Exception:
+                        pass
+                    best_alt = alt_nodes[0]
+                    self._logger.warning(f"Node [{getattr(self._node, '_identifier', '')}] failed. Auto-failing over player in guild {self.guild.id} to healthy node [{best_alt._identifier}]...")
+                    try:
                         await self.change_node(best_alt._identifier)
-
-                        return await self.play(track, start=start, end=end)
-
+                        # Re-resolve track on the new node to avoid incompatible track encode
+                        re_res = None
+                        try:
+                            search_term = track.uri if (track.uri and "spotify" not in track.uri) else f"{track.title} {track.author}"
+                            cands = await self._node.get_tracks(search_term, requester=getattr(track, "requester", None))
+                            if cands:
+                                re_res = cands[0] if isinstance(cands, list) else (cands.tracks[0] if hasattr(cands, "tracks") and cands.tracks else None)
+                        except Exception:
+                            pass
+                        return await self.play(re_res or track, start=start, end=end)
                     except Exception as failover_err:
-
                         self._logger.warning(f"Node failover attempt failed: {failover_err}")
 
-
-
                 # 4. Universal SoundCloud fallback for any unhandled playback exception
-
-                if not getattr(track, "_sc_fallback_tried", False):
-
-                    track._sc_fallback_tried = True
-
-                    import re
-
-                    clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
-
-                    author = getattr(track, "author", "")
-
-                    recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
-
+                sc_tried = getattr(track, "_sc_fallback_tried", False)
+                if not sc_tried:
                     try:
-
-                        alt_tracks = await self.get_tracks(recovery_query, requester=getattr(track, "requester", None))
-
-                        if alt_tracks:
-
-                            alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
-
-                            self._logger.info(f"Playing SoundCloud fallback for error: {alt.title}")
-
-                            return await self.play(alt, start=start, end=end)
-
+                        track._sc_fallback_tried = True
                     except Exception:
-
+                        pass
+                    import re
+                    clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
+                    author = getattr(track, "author", "")
+                    recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
+                    try:
+                        alt_tracks = await self.get_tracks(recovery_query, requester=getattr(track, "requester", None))
+                        if alt_tracks:
+                            alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                            self._logger.info(f"Playing SoundCloud fallback for error: {alt.title}")
+                            return await self.play(alt, start=start, end=end)
+                    except Exception:
                         pass
 
             raise
