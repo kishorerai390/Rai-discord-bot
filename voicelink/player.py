@@ -2083,31 +2083,58 @@ class Player(VoiceProtocol):
         
 
         try:
-
             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
-
+            self._current = track
+            return self._current
         except Exception as e:
-
             err_str = str(e).lower()
+            self._logger.warning(f"Playback initiation issue for '{track.title}' on node [{getattr(self._node, '_identifier', '')}]: {e}. Attempting seamless audio recovery...")
 
-            if "decode" in err_str or "mismatch" in err_str or "version" in err_str or "plugin" in err_str or "resolving" in err_str or "something went wrong" in err_str:
-                self._logger.warning(f"Track decode or resolution issue for '{track.title}' on node [{getattr(self._node, '_identifier', '')}]: {e}. Re-resolving track on current node...")
-                search_q = track.uri if (track.uri and "spotify" not in track.uri) else f"{track.title} {track.author}"
+            # Tier 1: Immediate re-resolution on current node (e.g. for Spotify or foreign encoded tracks)
+            search_q = track.uri if (track.uri and "spotify" not in track.uri) else f"{track.title} {track.author}"
+            try:
+                resolved = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
+                if resolved:
+                    new_track = resolved[0] if isinstance(resolved, list) else (resolved.tracks[0] if hasattr(resolved, "tracks") and resolved.tracks else None)
+                    if new_track and new_track.track_id != track.track_id:
+                        data["encodedTrack"] = new_track.track_id
+                        await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
+                        track.track_id = new_track.track_id
+                        self._current = track
+                        return self._current
+            except Exception as res_err:
+                self._logger.debug(f"Tier 1 re-resolution failed for '{track.title}': {res_err}")
+
+            # Tier 2: Seamless Node Failover to healthy alternate node
+            alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node]
+            failover_tried = getattr(track, "_node_failover_tried", False)
+            if alt_nodes and not failover_tried:
                 try:
-                    resolved = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
-                    if resolved:
-                        new_track = resolved[0] if isinstance(resolved, list) else (resolved.tracks[0] if hasattr(resolved, "tracks") and resolved.tracks else None)
-                        if new_track:
-                            data["encodedTrack"] = new_track.track_id
-                            await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
-                            track.track_id = new_track.track_id
-                            self._current = track
-                            return self._current
-                except Exception as res_err:
-                    self._logger.warning(f"Re-resolution failed for '{track.title}': {res_err}")
+                    track._node_failover_tried = True
+                except Exception:
+                    pass
+                best_alt = alt_nodes[0]
+                self._logger.warning(f"Failing over player in guild {self.guild.id} to healthy node [{best_alt._identifier}] for '{track.title}'...")
+                try:
+                    await self.change_node(best_alt._identifier)
+                    re_res = None
+                    try:
+                        cands = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
+                        if cands:
+                            re_res = cands[0] if isinstance(cands, list) else (cands.tracks[0] if hasattr(cands, "tracks") and cands.tracks else None)
+                    except Exception:
+                        pass
+                    return await self.play(re_res or track, start=start, end=end)
+                except Exception as failover_err:
+                    self._logger.warning(f"Tier 2 node failover failed: {failover_err}")
 
-            elif "allclientsfailedexception" in err_str or "requires login" in err_str or "sign in to confirm" in err_str or "confirm you're not a bot" in err_str or "403" in err_str:
-                self._logger.warning(f"Audio stream restricted for '{track.title}': {e}. Attempting SoundCloud fallback...")
+            # Tier 3: Universal SoundCloud fallback (SoundCloud never requires sign-in and bypasses YouTube blocks)
+            sc_tried = getattr(track, "_sc_fallback_tried", False)
+            if not sc_tried:
+                try:
+                    track._sc_fallback_tried = True
+                except Exception:
+                    pass
                 import re
                 clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
                 author = getattr(track, "author", "")
@@ -2116,56 +2143,27 @@ class Player(VoiceProtocol):
                     alt_tracks = await self.get_tracks(recovery_query, requester=getattr(track, "requester", None))
                     if alt_tracks:
                         alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
-                        self._logger.info(f"Seamlessly playing SoundCloud fallback for blocked track: {alt.title}")
+                        alt._recovered = True
+                        self._logger.info(f"Playing Tier 3 SoundCloud fallback for '{track.title}': {alt.title}")
                         return await self.play(alt, start=start, end=end)
                 except Exception as fb_err:
-                    self._logger.warning(f"SoundCloud fallback search failed: {fb_err}")
+                    self._logger.warning(f"Tier 3 SoundCloud fallback search failed: {fb_err}")
 
-            else:
-                # 3. Node failover if node has failed or disconnected
-                alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node]
-                failover_tried = getattr(track, "_node_failover_tried", False)
-                if alt_nodes and not failover_tried:
-                    try:
-                        track._node_failover_tried = True
-                    except Exception:
-                        pass
-                    best_alt = alt_nodes[0]
-                    self._logger.warning(f"Node [{getattr(self._node, '_identifier', '')}] failed. Auto-failing over player in guild {self.guild.id} to healthy node [{best_alt._identifier}]...")
-                    try:
-                        await self.change_node(best_alt._identifier)
-                        # Re-resolve track on the new node to avoid incompatible track encode
-                        re_res = None
-                        try:
-                            search_term = track.uri if (track.uri and "spotify" not in track.uri) else f"{track.title} {track.author}"
-                            cands = await self._node.get_tracks(search_term, requester=getattr(track, "requester", None))
-                            if cands:
-                                re_res = cands[0] if isinstance(cands, list) else (cands.tracks[0] if hasattr(cands, "tracks") and cands.tracks else None)
-                        except Exception:
-                            pass
-                        return await self.play(re_res or track, start=start, end=end)
-                    except Exception as failover_err:
-                        self._logger.warning(f"Node failover attempt failed: {failover_err}")
+            # Tier 4: Direct AudioResolver fallback
+            try:
+                from music_bot.services.resolver_service import AudioResolver
+                res_list = await AudioResolver.search(f"{track.title} {track.author}", limit=1)
+                if res_list and res_list[0].get("url"):
+                    direct_url = res_list[0]["url"]
+                    direct_tracks = await self.get_tracks(direct_url, requester=getattr(track, "requester", None))
+                    if direct_tracks:
+                        d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
+                        d_trk._recovered = True
+                        return await self.play(d_trk, start=start, end=end)
+            except Exception as d_err:
+                self._logger.debug(f"Tier 4 AudioResolver fallback failed: {d_err}")
 
-                # 4. Universal SoundCloud fallback for any unhandled playback exception
-                sc_tried = getattr(track, "_sc_fallback_tried", False)
-                if not sc_tried:
-                    try:
-                        track._sc_fallback_tried = True
-                    except Exception:
-                        pass
-                    import re
-                    clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
-                    author = getattr(track, "author", "")
-                    recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
-                    try:
-                        alt_tracks = await self.get_tracks(recovery_query, requester=getattr(track, "requester", None))
-                        if alt_tracks:
-                            alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
-                            self._logger.info(f"Playing SoundCloud fallback for error: {alt.title}")
-                            return await self.play(alt, start=start, end=end)
-                    except Exception:
-                        pass
+            raise
 
             raise
 
