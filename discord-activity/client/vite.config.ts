@@ -15,6 +15,13 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:3001',
         changeOrigin: true,
+        ws: true,
+      },
+      // Direct proxy to Python Rai Community OS / Owner API (port 8080)
+      '/bot-api': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/bot-api/, ''),
       },
     },
     // Allow Discord Activity proxy hosts

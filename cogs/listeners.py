@@ -200,7 +200,6 @@ class Listeners(commands.Cog):
             func.logger.error("Failed to remove session file: %s", Config.LAST_SESSION_FILE_DIR, exc_info=del_error)
 
     @commands.Cog.listener()
-    @commands.Cog.listener()
     async def on_voicelink_track_start(self, player: voicelink.Player, track, _=None):
         """Announce active track with interactive music player controller, and update bot & voice status."""
         try:
@@ -247,6 +246,7 @@ class Listeners(commands.Cog):
         except Exception as rec_err:
             func.logger.debug(f"[Analytics] Failed to record track history: {rec_err}")
 
+    @commands.Cog.listener()
     async def on_voicelink_track_end(self, player: voicelink.Player, track, reason: str = ""):
         import re
         if reason == "replaced":
@@ -270,6 +270,8 @@ class Listeners(commands.Cog):
                     if alt_tracks:
                         alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
                         self._recovery_attempted.add(id(alt))
+                        if track:
+                            track._recovered = True
                         func.logger.info(f"[Playback Recovery] Seamlessly playing SoundCloud fallback: {alt.title}")
                         await player.play(alt)
                         return
@@ -330,6 +332,8 @@ class Listeners(commands.Cog):
                 if alt_tracks:
                     alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
                     if alt and getattr(alt, "track_id", None) and alt is not track:
+                        if track:
+                            track._recovered = True
                         await player.play(alt)
                         recovered = True
                         func.logger.info(f"[Recovery] Succeeded! Playing recovered track: {alt.title}")

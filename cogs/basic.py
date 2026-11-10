@@ -211,7 +211,10 @@ class Basic(commands.Cog):
     async def play(self, ctx: commands.Context, *, query: str, start: str = "0", end: str = "0") -> None:
         "Loads your input into the queue."
         if ctx.interaction and not ctx.interaction.response.is_done():
-            await ctx.defer()
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
             
         guild = ctx.guild
         bot_member = guild.me
@@ -390,7 +393,10 @@ class Basic(commands.Cog):
     async def search(self, ctx: commands.Context, *, query: str, platform: str = Config().search_platform.name):
         "Searches your query and displays the results."
         if ctx.interaction and not ctx.interaction.response.is_done():
-            await ctx.defer()
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
             
         player: voicelink.Player = ctx.guild.voice_client
         if not player:
@@ -434,7 +440,10 @@ class Basic(commands.Cog):
     async def playtop(self, ctx: commands.Context, *, query: str, start: str = "0", end: str = "0"):
         "Adds a song with the given url or query on the top of the queue."
         if ctx.interaction and not ctx.interaction.response.is_done():
-            await ctx.defer()
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
         
         player: voicelink.Player = ctx.guild.voice_client
         if not player:
@@ -476,7 +485,10 @@ class Basic(commands.Cog):
     async def forceplay(self, ctx: commands.Context, *, query: str, start: str = "0", end: str = "0"):
         "Enforce playback using the given URL or query."
         if ctx.interaction and not ctx.interaction.response.is_done():
-            await ctx.defer()
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
         player: voicelink.Player = ctx.guild.voice_client
         if not player:
             player = await voicelink.connect_channel(ctx)
@@ -700,7 +712,11 @@ class Basic(commands.Cog):
         if player.queue.is_empty and not player.current:
             return await send_localized_message(ctx, "player.errors.noTrackPlaying", ephemeral=True)
 
-        await ctx.defer()
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
 
         tracks = player.queue.tracks(True)
         temp = ""
@@ -988,7 +1004,11 @@ class Basic(commands.Cog):
             title = player.current.title
             artist = player.current.author
         
-        await ctx.defer()
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
         lyrics_platform = voicelink.LYRICS_PLATFORMS.get(Config().lyrics_platform)
         if lyrics_platform:
             lyrics = await lyrics_platform().get_lyrics(title, artist)
@@ -1022,13 +1042,16 @@ class Basic(commands.Cog):
         player.dj = member
         await send_localized_message(ctx, "permissions.djSwapped", member)
 
-    @commands.hybrid_command(name="autoplay", aliases=["auto", "autodj", *get_aliases("autoplay")])
+    @commands.hybrid_command(name="autoplay", aliases=list(dict.fromkeys(["auto", "autodj", *get_aliases("autoplay")])))
     @app_commands.describe(mode="Optional: 'on' or 'off' to enable or disable autoplay.")
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def autoplay(self, ctx: commands.Context, mode: str = None):
         "Toggles or sets autoplay mode, it will automatically queue the best songs to play."
         if ctx.interaction and not ctx.interaction.response.is_done():
-            await ctx.defer()
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
 
         player: voicelink.Player = ctx.guild.voice_client
         if not player:
@@ -1092,13 +1115,16 @@ class Basic(commands.Cog):
         if player.is_ipc_connected:
             await player.send_ws({"op": "toggleAutoplay", "status": check})
 
-    @commands.hybrid_command(name="volume", aliases=["vol", "v", *get_aliases("volume")])
+    @commands.hybrid_command(name="volume", aliases=list(dict.fromkeys(["vol", "v", *get_aliases("volume")])))
     @app_commands.describe(value="Input a volume percentage between 1 and 150 (leave empty to view current volume).")
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def volume(self, ctx: commands.Context, value: commands.Range[int, 1, 150] = None) -> None:
         "View or set the player volume (1-150%)."
         if ctx.interaction and not ctx.interaction.response.is_done():
-            await ctx.defer()
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
 
         player: voicelink.Player = ctx.guild.voice_client
         if not player:
@@ -1220,7 +1246,7 @@ class Basic(commands.Cog):
         if not tracks:
             return await dispatch_message(ctx, f"⚠️ Could not load sound effect `{info[0]}`.")
 
-        track = tracks[0] if isinstance(tracks, list) else tracks
+        track = tracks.tracks[0] if hasattr(tracks, "tracks") and tracks.tracks else (tracks[0] if isinstance(tracks, list) and tracks else tracks)
         await player.add_track(track, at_front=True)
         if not player.is_playing:
             await player.do_next()
@@ -1345,7 +1371,7 @@ class Basic(commands.Cog):
         if not tracks:
             return await dispatch_message(ctx, f"⚠️ Unable to connect to radio station `{info[0]}`.")
 
-        track = tracks[0] if isinstance(tracks, list) else tracks
+        track = tracks.tracks[0] if hasattr(tracks, "tracks") and tracks.tracks else (tracks[0] if isinstance(tracks, list) and tracks else tracks)
         await player.add_track(track, at_front=True)
         if not player.is_playing:
             await player.do_next()
@@ -1461,13 +1487,13 @@ class Basic(commands.Cog):
         if not tracks:
             return await dispatch_message(ctx, f"⚠️ Could not find tracks for vibe `{mood}`.")
 
-        if isinstance(tracks, list):
-            for t in tracks[:10]:
-                await player.add_track(t)
-            added_count = min(10, len(tracks))
-        else:
-            await player.add_track(tracks)
-            added_count = 1
+        track_list = tracks.tracks if hasattr(tracks, "tracks") else (tracks if isinstance(tracks, list) else [tracks])
+        if not track_list:
+            return await dispatch_message(ctx, f"⚠️ Could not find tracks for vibe `{mood}`.")
+
+        for t in track_list[:10]:
+            await player.add_track(t)
+        added_count = min(10, len(track_list))
 
         if not player.is_playing:
             await player.do_next()

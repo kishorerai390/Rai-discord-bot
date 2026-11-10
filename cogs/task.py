@@ -38,13 +38,13 @@ def is_late_night() -> bool:
 class Task(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.current_act = 0
+        self.placeholder = voicelink.BotPlaceholder(bot)
+
         self.activity_update.start()
         self.cache_cleaner.start()
         self.late_night_check.start()
         self.bond_check.start()
-
-        self.current_act = 0
-        self.placeholder = voicelink.BotPlaceholder(bot)
 
     def cog_unload(self):
         self.activity_update.cancel()
@@ -74,7 +74,7 @@ class Task(commands.Cog):
 
             status_type = getattr(discord.Status, act_data.get("status", "").lower(), None)
 
-            if act_original.type != act_type or act_original.name != act_name:
+            if not act_original or act_original.type != act_type or act_original.name != act_name:
                 self.bot.activity = discord.Activity(type=act_type, name=act_name)
                 await self.bot.change_presence(activity=self.bot.activity, status=status_type)
                 self.current_act = (self.current_act + 1) % len(Config().activity)

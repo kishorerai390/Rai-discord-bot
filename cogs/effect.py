@@ -63,7 +63,7 @@ class Effect(commands.Cog):
     @commands.hybrid_command(name="speed", aliases=get_aliases("speed"))
     @app_commands.describe(value="The value to set the speed to. Default is `1.0`")
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
-    async def speed(self, ctx: commands.Context, value: commands.Range[float, 0, 2]):
+    async def speed(self, ctx: commands.Context, value: commands.Range[float, 0.1, 2.0]):
         "Sets the player's playback speed"
         player = await check_access(ctx)
 

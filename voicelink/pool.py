@@ -259,7 +259,12 @@ class Node:
 
     async def send(self, method: RequestMethod, query: str, data: Union[dict, str] = {}) -> dict:
         if not self._available:
-            raise NodeNotAvailable(f"The node '{self._identifier}' is unavailable.")
+            for _ in range(4):
+                await asyncio.sleep(0.5)
+                if self._available:
+                    break
+            if not self._available:
+                raise NodeNotAvailable(f"The node '{self._identifier}' is unavailable.")
         
         uri: str = f"{self._rest_uri}/{NODE_VERSION}/{query}"
         async with self._session.request(
@@ -636,9 +641,17 @@ class NodePool:
            If no identifier is provided, it will choose a node at random.
         """
 
-        available_nodes = { node
-            for _, node in cls._nodes.items() if node.is_connected
+        available_nodes = {
+            node
+            for _, node in cls._nodes.items()
+            if node.is_connected and getattr(node, "_available", False)
         }
+        if not available_nodes:
+            available_nodes = {
+                node
+                for _, node in cls._nodes.items()
+                if node.is_connected
+            }
 
         if identifier:
             available_nodes = { node for node in available_nodes if node._identifier == identifier }

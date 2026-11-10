@@ -46,7 +46,10 @@ class JumpInSearchModal(ui.Modal, title="🔍 Search for song"):
 
     async def on_submit(self, interaction: discord.Interaction):
         if not interaction.response.is_done():
-            await interaction.response.defer(ephemeral=True)
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except Exception:
+                pass
 
         user_voice = getattr(getattr(interaction.user, "voice", None), "channel", None)
         if not user_voice:
@@ -97,7 +100,10 @@ class JumpInView(ui.View):
             return await interaction.response.send_message(f"❌ This Jump In menu is for {self.member.mention}", ephemeral=True)
 
         if not interaction.response.is_done():
-            await interaction.response.defer(ephemeral=True)
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except Exception:
+                pass
 
         user_voice = getattr(getattr(interaction.user, "voice", None), "channel", None)
         if not user_voice:

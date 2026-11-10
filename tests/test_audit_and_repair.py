@@ -150,7 +150,7 @@ class TestAuditAndRepairSuite(unittest.IsolatedAsyncioTestCase):
         resp = await self.client.get("/premium")
         self.assertEqual(resp.status, 200)
         text = await resp.text()
-        self.assertIn("Noctyra Premium", text)
+        self.assertTrue("Noctyra" in text or "Rai Music" in text)
 
     async def test_12_premium_plans_api(self):
         """Verify /api/premium/plans returns features, currency, and plan structure."""

@@ -27,12 +27,19 @@ s['nodes'] = {
         'secure': True,
         'identifier': 'MILLOHOST_V4'
     },
-    'TRINIUM_NONSSL': {
-        'host': 'lavalink.triniumhost.com',
-        'port': 4333,
-        'password': 'free',
-        'secure': False,
-        'identifier': 'TRINIUM_NONSSL'
+    'NODELINK_V4': {
+        'host': 'nodelink.gdjkhp.com',
+        'port': 443,
+        'password': 'youshallnotpass',
+        'secure': True,
+        'identifier': 'NODELINK_V4'
+    },
+    'NAZHA_V4': {
+        'host': 'lavalink.nazha.online',
+        'port': 443,
+        'password': 'nazhafreelava',
+        'secure': True,
+        'identifier': 'NAZHA_V4'
     },
     'LOCAL_LAVALINK': {
         'host': '127.0.0.1',

@@ -26,12 +26,23 @@ const nextConfig: NextConfig = {
     const backendOrigin = (
       process.env.REM_BACKEND_URL ||
       process.env.DISCORD_BOT_API_URL ||
-      "https://rai-discord-bot.onrender.com"
+      (process.env.NODE_ENV === "development"
+        ? "http://127.0.0.1:8080"
+        : "https://rai-discord-bot.onrender.com")
+    ).replace(/\/+$/, "");
+
+    const activityOrigin = (
+      process.env.DISCORD_ACTIVITY_URL ||
+      "http://localhost:3001"
     ).replace(/\/+$/, "");
 
     return {
       beforeFiles: [
-        // Render remains the only source of truth for Discord sessions and music state.
+        // Discord Activity Server endpoints
+        { source: "/api/token", destination: `${activityOrigin}/api/token` },
+        { source: "/api/activity/:path*", destination: `${activityOrigin}/api/activity/:path*` },
+
+        // Python Bot Core & Rai Community OS endpoints (Owner, Music, System)
         { source: "/api/auth/:path*", destination: `${backendOrigin}/api/auth/:path*` },
         { source: "/api/music/:path*", destination: `${backendOrigin}/api/music/:path*` },
         { source: "/api/owner/:path*", destination: `${backendOrigin}/api/owner/:path*` },

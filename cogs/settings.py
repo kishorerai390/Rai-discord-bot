@@ -417,8 +417,10 @@ class Settings(commands.Cog, name="settings"):
         available_memory, total_memory = memory.available, memory.total
         used_disk_space, total_disk_space = disk.used, disk.total
         embed = discord.Embed(title="📄 Debug Panel", color=voicelink.Config().embed_color)
+        cpu_freq = psutil.cpu_freq()
+        cpu_freq_str = f"{cpu_freq.current:.0f}Mhz" if cpu_freq else "N/A"
         embed.description = "```==    System Info    ==\n" \
-                            f"• CPU:     {psutil.cpu_freq().current}Mhz ({psutil.cpu_percent()}%)\n" \
+                            f"• CPU:     {cpu_freq_str} ({psutil.cpu_percent()}%)\n" \
                             f"• RAM:     {format_bytes(total_memory - available_memory)}/{format_bytes(total_memory, True)} ({memory.percent}%)\n" \
                             f"• DISK:    {format_bytes(total_disk_space - used_disk_space)}/{format_bytes(total_disk_space, True)} ({disk.percent}%)```"
 
@@ -434,16 +436,17 @@ class Settings(commands.Cog, name="settings"):
 
         node: voicelink.Node
         for name, node in voicelink.NodePool._nodes.items():
-            if node._available:
-                total_memory = node.stats.used + node.stats.free
+            if node._available and getattr(node, "stats", None):
+                total_memory = (getattr(node.stats, "used", 0) or 0) + (getattr(node.stats, "free", 0) or 0)
+                mem_pct = (node.stats.free / total_memory * 100) if total_memory else 0
                 embed.add_field(
                     name=f"{name} Node - 🟢 Connected",
                     value=f"```• ADDRESS: {node._host}:{node._port}\n" \
                         f"• PLAYERS: {len(node._players)}\n" \
-                        f"• CPU:     {node.stats.cpu_process_load:.1f}%\n" \
-                        f"• RAM:     {format_bytes(node.stats.free)}/{format_bytes(total_memory, True)} ({(node.stats.free/total_memory) * 100:.1f}%)\n"
-                        f"• LATENCY: {node.latency:.2f}ms\n" \
-                        f"• UPTIME:  {format_ms(node.stats.uptime)}```"
+                        f"• CPU:     {getattr(node.stats, 'cpu_process_load', 0):.1f}%\n" \
+                        f"• RAM:     {format_bytes(node.stats.free)}/{format_bytes(total_memory, True)} ({mem_pct:.1f}%)\n" \
+                        f"• LATENCY: {getattr(node, 'latency', 0):.2f}ms\n" \
+                        f"• UPTIME:  {format_ms(getattr(node.stats, 'uptime', 0))}```"
                 )
             else:
                 embed.add_field(

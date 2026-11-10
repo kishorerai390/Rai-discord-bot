@@ -139,6 +139,9 @@ class Config:
         """
         if not isinstance(source, str) or not isinstance(type, str):
             return None
+
+        if cls._instance is None:
+            cls()
             
         normalized_source: str = source.lower().strip().replace(" ", "")
         source_settings: dict[str, str] = cls._instance.sources_settings.get(
@@ -150,5 +153,7 @@ class Config:
     
     @classmethod
     def get_playlist_config(cls) -> tuple[int, int, str]:
+        if cls._instance is None:
+            cls()
         config = cls._instance.playlist_settings
         return config.get("max_playlists", 5), config.get("max_tracks_per_playlist", 500), config.get("default_playlist_name", "Favourite")

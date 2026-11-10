@@ -722,7 +722,7 @@ def test_basic_module_imports_os_for_vip_queue_config():
 async def test_autoplay_recommendations_are_announced_in_controller_channel():
     """Auto On reports the exact recommended tracks added to the queue."""
     player, _ = create_mock_player()
-    player.queue.count = 0
+    player.queue.clear()
     player.controller = MagicMock()
     player.controller.channel = MagicMock()
     player.controller.channel.send = AsyncMock()
