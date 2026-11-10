@@ -2258,6 +2258,14 @@ class MusicApiRouter:
                         if not q_str:
                             return json_error("EMPTY_QUERY", "Please enter a song title or URL to stream.", status=400)
 
+                        try:
+                            from music_bot.services.spotify_service import SpotifyService
+                            sp_match = SpotifyService.match_spotify_link(q_str)
+                            if sp_match:
+                                q_str = SpotifyService.get_canonical_url(sp_match[0], sp_match[1])
+                        except Exception:
+                            pass
+
                         if not vl_player or not getattr(vl_player, "channel", None):
                             return json_error("NOT_IN_VOICE", "Rem is not connected to a voice channel. Select a voice channel and click 'Join VC' first! 🔊", status=400)
 

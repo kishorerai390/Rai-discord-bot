@@ -139,8 +139,9 @@ class SpotifyService:
             return None
 
     @classmethod
-    def get_canonical_url(cls, item_type: SpotifyItemType, item_id: str) -> str:
-        return f"https://open.spotify.com/{item_type.value}/{item_id}"
+    def get_canonical_url(cls, item_type: Union[SpotifyItemType, str], item_id: str) -> str:
+        type_str = item_type.value if hasattr(item_type, "value") else str(item_type)
+        return f"https://open.spotify.com/{type_str}/{item_id}"
 
     # ---------------------------------------------------------
     # Authentication & Token Management (Client Credentials)

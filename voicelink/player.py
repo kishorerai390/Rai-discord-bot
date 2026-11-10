@@ -1615,9 +1615,16 @@ class Player(VoiceProtocol):
 
         from .exceptions import NodeException, NodeNotAvailable, TrackLoadError, NoNodesAvailable
 
-        from music_bot.services.spotify_service import SPOTIFY_URL_REGEX
+        from music_bot.services.spotify_service import SPOTIFY_URL_REGEX, SpotifyService
 
         is_spotify = bool(SPOTIFY_URL_REGEX.search(query)) if query else False
+        if is_spotify:
+            try:
+                sp_match = SpotifyService.match_spotify_link(query)
+                if sp_match:
+                    query = SpotifyService.get_canonical_url(sp_match[0], sp_match[1])
+            except Exception:
+                pass
 
 
 
