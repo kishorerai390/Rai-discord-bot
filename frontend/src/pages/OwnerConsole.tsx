@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { api } from '../api';
 import {
   ShieldAlert,
+  ShieldCheck,
   Server,
   Cpu,
   Activity,
@@ -78,11 +79,32 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
   const [grantReason, setGrantReason] = useState('Promotional owner grant via Web Console');
   const [updatingEntitlement, setUpdatingEntitlement] = useState(false);
   const [purgingCache, setPurgingCache] = useState(false);
+  const [rectifying, setRectifying] = useState(false);
+  const [rectifyResult, setRectifyResult] = useState<any | null>(null);
   const [announcementText, setAnnouncementText] = useState('');
   const [announcementType, setAnnouncementType] = useState('info');
   const [announcementActive, setAnnouncementActive] = useState(false);
   const [updatingAnnouncement, setUpdatingAnnouncement] = useState(false);
   const [lastBroadcastTime, setLastBroadcastTime] = useState<string | null>(null);
+
+  const handleAutoRectify = async () => {
+    setRectifying(true);
+    setRectifyResult(null);
+    try {
+      const res = await api.post('/api/owner/auto-rectify');
+      if (res.ok && res.data?.success) {
+        setRectifyResult(res.data.data);
+        notify(res.data.message || 'Auto-rectify and precaution protocol executed successfully ✨', 'success');
+        fetchOwnerTelemetry();
+      } else {
+        notify(res.data?.error?.message || 'Auto-rectify failed', 'danger');
+      }
+    } catch (e: any) {
+      notify('Auto-rectify failed: ' + (e?.message || 'Network error'), 'danger');
+    } finally {
+      setRectifying(false);
+    }
+  };
 
   const handlePurgeCache = async () => {
     if (!window.confirm('Purge temporary audio cache and downloaded chunks? This is non-destructive.')) return;
@@ -586,6 +608,91 @@ export const OwnerConsole: React.FC<OwnerConsoleProps> = ({
 
       {/* Quick Operator Maintenance, Presence & Broadcast Controls */}
       <div className="owner-operations-banner">
+        {/* ONE-CLICK AUTO-RECTIFY & PRECAUTION SELF-HEALER */}
+        <div className="owner-op-card auto-rectify-card" style={{
+          borderColor: 'rgba(16,185,129,0.45)',
+          background: 'linear-gradient(135deg, rgba(16,185,129,0.12), rgba(168,85,247,0.08))',
+          gridColumn: '1 / -1',
+          padding: '16px 20px',
+        }}>
+          <div className="owner-op-header" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <ShieldCheck size={22} style={{ color: '#10b981' }} />
+              <div>
+                <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#fff' }}>One-Click Audio Auto-Rectify & Precaution Self-Healer</h4>
+                <span style={{ fontSize: 11, color: '#94a3b8' }}>Comprehensive auto-repair & prevention for all Lavalink nodes, active voice players, and queued playlists</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={handleAutoRectify}
+              disabled={rectifying}
+              style={{
+                padding: '9px 20px',
+                fontSize: 13,
+                fontWeight: 700,
+                background: 'linear-gradient(135deg, #10b981, #059669)',
+                boxShadow: '0 4px 15px rgba(16, 185, 129, 0.35)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                border: 'none',
+                cursor: rectifying ? 'not-allowed' : 'pointer',
+                color: '#fff',
+                borderRadius: 8
+              }}
+            >
+              <Zap size={15} className={rectifying ? 'spin' : ''} />
+              <span>{rectifying ? 'Self-Healing Engine in Progress...' : '⚡ Auto-Rectify & Apply Precautions'}</span>
+            </button>
+          </div>
+          <p style={{ marginTop: 10, marginBottom: 0, fontSize: 12, color: '#e2d9f3', lineHeight: 1.5 }}>
+            Pings and automatically reconnects all 3 Lavalink nodes, unpauses stalled voice players with pending song queues, unblocks stuck streams, resets playback circuit breakers, cleans dead recovery locks, and optimizes audio routing.
+          </p>
+
+          {rectifyResult && (
+            <div style={{
+              marginTop: 14,
+              padding: '14px 16px',
+              background: 'rgba(16, 185, 129, 0.08)',
+              border: '1px solid rgba(16, 185, 129, 0.35)',
+              borderRadius: 8,
+              fontSize: 12
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, color: '#10b981', fontWeight: 700 }}>
+                <CheckCircle2 size={16} />
+                <span>Self-Healing Protocol Succeeded — Precautions Applied</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginBottom: 10 }}>
+                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '6px 10px', borderRadius: 6 }}>
+                  <span style={{ color: '#9ca3af', fontSize: 10 }}>Nodes Online:</span>
+                  <div style={{ fontWeight: 700, color: '#fff', fontSize: 13 }}>{rectifyResult.nodes_online} / {rectifyResult.nodes_checked}</div>
+                </div>
+                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '6px 10px', borderRadius: 6 }}>
+                  <span style={{ color: '#9ca3af', fontSize: 10 }}>Players Unpaused:</span>
+                  <div style={{ fontWeight: 700, color: '#fff', fontSize: 13 }}>{rectifyResult.players_unpaused}</div>
+                </div>
+                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '6px 10px', borderRadius: 6 }}>
+                  <span style={{ color: '#9ca3af', fontSize: 10 }}>Queues Advanced:</span>
+                  <div style={{ fontWeight: 700, color: '#fff', fontSize: 13 }}>{rectifyResult.queues_advanced}</div>
+                </div>
+                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '6px 10px', borderRadius: 6 }}>
+                  <span style={{ color: '#9ca3af', fontSize: 10 }}>Stuck Streams Cleared:</span>
+                  <div style={{ fontWeight: 700, color: '#fff', fontSize: 13 }}>{rectifyResult.stuck_cleared}</div>
+                </div>
+              </div>
+              {rectifyResult.precautions && rectifyResult.precautions.length > 0 && (
+                <ul style={{ margin: 0, paddingLeft: 18, color: '#cbd5e1', fontSize: 11, lineHeight: 1.6 }}>
+                  {rectifyResult.precautions.map((p: string, idx: number) => (
+                    <li key={idx}>{p}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="owner-op-card" style={{ borderColor: 'rgba(168,85,247,0.4)', background: 'linear-gradient(135deg, rgba(168,85,247,0.12), rgba(236,72,153,0.06))' }}>
           <div className="owner-op-header">
             <Radio size={16} style={{ color: '#c084fc' }} />

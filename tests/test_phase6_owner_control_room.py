@@ -221,3 +221,43 @@ async def test_create_and_list_backups(owner_router, tmp_path):
     data = json.loads(resp.text)
     assert data["success"] is True
     assert "filename" in data["data"]
+
+
+@pytest.mark.asyncio
+async def test_owner_auto_rectify_heals_nodes_and_stalled_players(owner_router):
+    """Verify auto_rectify endpoint audits nodes, unpauses stalled players with pending queues, and advances tracks."""
+    from voicelink.pool import NodePool
+
+    mock_node = MagicMock()
+    mock_node._available = True
+    mock_node.is_connected = True
+    mock_node.connect = AsyncMock()
+
+    mock_player = MagicMock()
+    mock_player._track_is_stuck = True
+    mock_player.is_paused = True
+    mock_player.is_playing = False
+    mock_player.current = None
+    mock_player.queue = MagicMock()
+    mock_player.queue.is_empty = False
+    mock_player.set_pause = AsyncMock()
+    mock_player.do_next = AsyncMock()
+    mock_player.invoke_controller = AsyncMock()
+
+    mock_node.players = {12345: mock_player}
+
+    with patch.object(NodePool, "_nodes", {"TEST_NODE": mock_node}):
+        req = _create_mock_req("POST", "/api/owner/auto-rectify")
+        resp = await owner_router.auto_rectify(req)
+        assert resp.status == 200
+        data = json.loads(resp.text)
+        assert data["success"] is True
+        assert data["data"]["nodes_checked"] == 1
+        assert data["data"]["players_inspected"] == 1
+        assert data["data"]["players_unpaused"] == 1
+        assert data["data"]["queues_advanced"] == 1
+        assert data["data"]["stuck_cleared"] == 1
+        assert len(data["data"]["precautions"]) > 0
+
+        mock_player.set_pause.assert_awaited_once_with(False)
+        mock_player.do_next.assert_awaited_once()
