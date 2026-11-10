@@ -870,3 +870,38 @@ class InteractiveController(discord.ui.View):
             return await report(str(error))
         
         await super().on_error(interaction, error, item)
+
+class AutoDJPromptView(discord.ui.View):
+    def __init__(self, player: "voicelink.Player"):
+        super().__init__(timeout=120)
+        self.player = player
+
+    @discord.ui.button(label="Start Auto DJ", style=discord.ButtonStyle.primary, emoji="♾️")
+    async def start_autodj(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self.player.is_privileged(interaction.user):
+            return await interaction.response.send_message("❌ Missing permission to control playback.", ephemeral=True)
+        self.player.settings["autoplay"] = True
+        try:
+            from voicelink import MongoDBHandler
+            await MongoDBHandler.update_settings(interaction.guild_id, {"$set": {"autoplay": True}})
+        except Exception:
+            pass
+        await interaction.response.edit_message(content=f"♾️ **Auto DJ Activated by {interaction.user.mention}!** Rem is finding and queuing similar songs... ✨", embed=None, view=None)
+        await self.player.get_recommendations()
+        if not self.player.is_playing:
+            await self.player.do_next()
+
+    @discord.ui.button(label="24/7 Lo-Fi Radio", style=discord.ButtonStyle.secondary, emoji="📻")
+    async def start_lofi(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self.player.is_privileged(interaction.user):
+            return await interaction.response.send_message("❌ Missing permission to control playback.", ephemeral=True)
+        self.player.settings["24/7"] = True
+        await interaction.response.edit_message(content=f"📻 **24/7 Lo-Fi Radio Activated by {interaction.user.mention}!** Streaming soothing beats... 🌙", embed=None, view=None)
+        await self.player._play_idle_radio()
+
+    @discord.ui.button(label="Leave Voice", style=discord.ButtonStyle.danger, emoji="⏹️")
+    async def stop_leave(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self.player.is_privileged(interaction.user):
+            return await interaction.response.send_message("❌ Missing permission to control playback.", ephemeral=True)
+        await interaction.response.edit_message(content=f"⏹️ **Session ended by {interaction.user.mention}. See you next time! 🌸**", embed=None, view=None)
+        await self.player.teardown()

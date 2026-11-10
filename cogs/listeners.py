@@ -364,20 +364,31 @@ class Listeners(commands.Cog):
             self._recovery_attempted.add(track_key)
             clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
             author = getattr(track, "author", "")
-            recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
-            func.logger.info(f"[Recovery] Attempting stream recovery for '{track.title}' via SoundCloud: {recovery_query}")
-            try:
-                alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
-                if alt_tracks:
-                    alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
-                    if alt and getattr(alt, "track_id", None) and alt is not track:
-                        if track:
-                            track._recovered = True
-                        await player.play(alt)
-                        recovered = True
-                        func.logger.info(f"[Recovery] Succeeded! Playing recovered track: {alt.title}")
-            except Exception as rec_err:
-                func.logger.warning(f"[Recovery] Failed for '{getattr(track, 'title', 'unknown track')}': {rec_err}")
+            base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
+            err_str = str(error).lower() if error else ""
+            source = str(getattr(track, "source", "")).lower()
+
+            # If SoundCloud stream had no format, failover to YouTube Music first, then SoundCloud fallback
+            if "soundcloud" in err_str or source == "soundcloud":
+                queries = [f"ytmsearch:{base_q}", f"ytsearch:{base_q}"]
+            else:
+                queries = [f"scsearch:{base_q}", f"ytmsearch:{base_q}"]
+
+            for recovery_query in queries:
+                func.logger.info(f"[Recovery] Attempting stream recovery for '{getattr(track, 'title', '')}' via {recovery_query}")
+                try:
+                    alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
+                    if alt_tracks:
+                        alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                        if alt and getattr(alt, "track_id", None) and alt is not track:
+                            if track:
+                                track._recovered = True
+                            await player.play(alt)
+                            recovered = True
+                            func.logger.info(f"[Recovery] Succeeded! Playing recovered track: {alt.title}")
+                            break
+                except Exception as rec_err:
+                    func.logger.warning(f"[Recovery] Failed for '{getattr(track, 'title', 'unknown track')}' on {recovery_query}: {rec_err}")
 
         # A successful fallback owns the player now. Do not clear its current track
         # or call do_next(), otherwise the recovered song is immediately skipped.

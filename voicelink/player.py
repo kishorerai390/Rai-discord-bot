@@ -1209,6 +1209,7 @@ class Player(VoiceProtocol):
                         else:
 
                             self._schedule_inactive_cleanup_timer()
+                            asyncio.create_task(self.prompt_auto_dj())
 
                     return
 
@@ -3227,6 +3228,35 @@ class Player(VoiceProtocol):
         except Exception as e:
 
             self._logger.warning(f"Transition from idle radio error in guild {self.guild.id}: {e}")
+
+    async def prompt_auto_dj(self) -> None:
+        """Prompts channel members whether they want Rem to start Auto DJ when the queue ends."""
+        try:
+            import time
+            now = time.time()
+            if now - getattr(self, "_last_autodj_prompt_time", 0) < 180:
+                return
+            self._last_autodj_prompt_time = now
+
+            target = getattr(getattr(self, "controller", None), "channel", None) or getattr(getattr(self, "context", None), "channel", None)
+            if not target or not hasattr(target, "send"):
+                return
+
+            embed = discord.Embed(
+                title="🎵 Queue Finished — Continue with Auto DJ?",
+                description=(
+                    "The queue has ended! Would you like Rem to start **Auto DJ** and automatically find similar songs based on your taste?\n\n"
+                    "• **Start Auto DJ ♾️**: Curates 25 fresh tracks and keeps playing\n"
+                    "• **24/7 Lo-Fi Radio 📻**: Streams continuous ambient relaxation beats\n"
+                    "• **Leave Voice ⏹️**: Disconnects Rem gracefully"
+                ),
+                color=0xA855F7
+            )
+            embed.set_footer(text="Rem 🎧💜 • Interactive Auto DJ Prompt", icon_url="https://rai-discord-bot.onrender.com/public/rem_avatar_static.png")
+            from voicelink.views.controller import AutoDJPromptView
+            await target.send(embed=embed, view=AutoDJPromptView(self))
+        except Exception as e:
+            self._logger.debug(f"[Auto DJ Prompt] Skipped: {e}")
 
 
 

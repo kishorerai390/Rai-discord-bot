@@ -119,3 +119,26 @@ async def test_soundboard_airhorn_and_rem_cheer_callback(monkeypatch):
     await cheer.callback(interaction)
     cheer_content = interaction.followup.send.call_args[1].get("content", "")
     assert "Rem Cheers" in cheer_content
+
+@pytest.mark.asyncio
+async def test_autodj_prompt_view_enables_autoplay():
+    from voicelink.views.controller import AutoDJPromptView
+    player = MagicMock()
+    player.settings = {}
+    player.is_privileged.return_value = True
+    player.is_playing = False
+    player.get_recommendations = AsyncMock(return_value=True)
+    player.do_next = AsyncMock()
+
+    view = AutoDJPromptView(player)
+    interaction = MagicMock(spec=discord.Interaction)
+    interaction.guild_id = 999
+    interaction.user.mention = "<@123>"
+    interaction.response.edit_message = AsyncMock()
+
+    await view.start_autodj.callback(interaction)
+    assert player.settings.get("autoplay") is True
+    player.get_recommendations.assert_awaited_once()
+    player.do_next.assert_awaited_once()
+    interaction.response.edit_message.assert_awaited()
+
