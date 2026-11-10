@@ -1781,33 +1781,42 @@ class Player(VoiceProtocol):
 
 
 
-        if not candidates:
-
-            from .pool import NodePool
-
-            candidates = [self._node] if (getattr(self, "_node", None) and getattr(self._node, "is_connected", False)) else [n for n in NodePool._nodes.values() if getattr(n, "is_connected", False)]
-
-            if not candidates:
-
-                candidates = [n for n in NodePool._nodes.values() if getattr(n, "_available", False)]
-
-
+        from .pool import NodePool
+        active_nodes = []
+        if candidates:
+            active_nodes.extend([n for n in candidates if getattr(n, "is_connected", False) and getattr(n, "_available", False)])
+        for n in NodePool._nodes.values():
+            if getattr(n, "is_connected", False) and getattr(n, "_available", False) and n not in active_nodes:
+                active_nodes.append(n)
+        if not active_nodes:
+            active_nodes = [n for n in NodePool._nodes.values() if getattr(n, "is_connected", False)]
+        if not active_nodes:
+            active_nodes = list(NodePool._nodes.values())
 
         async def _search_candidates(raw_query: str) -> Optional[List[Track]]:
-
-            for n in candidates:
-
+            for n in active_nodes:
                 try:
-
                     res = await n.get_tracks(raw_query, requester=requester)
-
                     if res:
-
                         return res if isinstance(res, list) else (res.tracks if hasattr(res, "tracks") else [res])
-
                 except Exception:
-
                     continue
+
+            # Fallback to AudioResolver to locate direct stream URL across providers
+            try:
+                from music_bot.services.resolver_service import AudioResolver
+                clean_q = raw_query.split(":", 1)[1] if ":" in raw_query else raw_query
+                res_list = await AudioResolver.search(clean_q, limit=1)
+                if res_list and res_list[0].get("url"):
+                    for n in active_nodes:
+                        try:
+                            direct_res = await n.get_tracks(res_list[0]["url"], requester=requester)
+                            if direct_res:
+                                return direct_res if isinstance(direct_res, list) else (direct_res.tracks if hasattr(direct_res, "tracks") else [direct_res])
+                        except Exception:
+                            continue
+            except Exception:
+                pass
 
             return None
 

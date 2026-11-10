@@ -172,11 +172,21 @@ async def check_playlist(
 async def search_playlist(url: str, requester: discord.Member, time_needed: bool = True) -> dict:
     """Search for playlist tracks from a URL."""
     try:
-        tracks = await voicelink.NodePool.get_node().get_tracks(url, requester=requester)
-        result = {"name": tracks.name, "tracks": tracks.tracks}
+        from music_bot.services.spotify_service import SpotifyService
+        sp_match = SpotifyService.match_spotify_link(url)
+        if sp_match:
+            url = SpotifyService.get_canonical_url(sp_match[0], sp_match[1])
+    except Exception:
+        pass
+
+    try:
+        node = voicelink.NodePool.get_node()
+        tracks = await node.get_tracks(url, requester=requester)
+        raw_tracks = getattr(tracks, "tracks", tracks if isinstance(tracks, list) else [tracks])
+        result = {"name": getattr(tracks, "name", "Playlist"), "tracks": raw_tracks}
         
         if time_needed:
-            result["time"] = format_ms(sum(track.length for track in tracks.tracks))
+            result["time"] = format_ms(sum(track.length for track in raw_tracks))
         
         return result
     except Exception:

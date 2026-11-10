@@ -204,9 +204,17 @@ class Listeners(commands.Cog):
         """Announce active track with interactive music player controller, and update bot & voice status."""
         try:
             # 1. Post/repost the interactive music controller with playback buttons and track card
-            await player.invoke_controller(current_track=track, repost=True)
+            if hasattr(player, "invoke_controller"):
+                res = player.invoke_controller(current_track=track, repost=True)
+                if inspect.isawaitable(res):
+                    await res
         except Exception as e:
             func.logger.warning(f"Could not post active controller on track start in guild {player.guild.id}: {e}")
+            if hasattr(player, "context") and hasattr(player.context, "send"):
+                try:
+                    await player.context.send(f"🎵 **Now Playing:** {track.title}")
+                except Exception:
+                    pass
 
         # 2. Auto-update Bot Presence status to show current song
         try:

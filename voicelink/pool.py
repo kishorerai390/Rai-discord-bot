@@ -392,8 +392,15 @@ class Node:
         if not search_type:
             search_type = Config().search_platform
 
-        from music_bot.services.spotify_service import SPOTIFY_URL_REGEX
+        from music_bot.services.spotify_service import SPOTIFY_URL_REGEX, SpotifyService
         is_spotify = bool(SPOTIFY_URL_REGEX.search(query)) if query else False
+        if is_spotify:
+            try:
+                sp_match = SpotifyService.match_spotify_link(query)
+                if sp_match:
+                    query = SpotifyService.get_canonical_url(sp_match[0], sp_match[1])
+            except Exception:
+                pass
 
         if not URL_REGEX.match(query) and ':' not in query:
             query = f"{search_type}:{query}"
@@ -462,7 +469,10 @@ class Node:
             raise TrackLoadError(f"{err_msg} [{err_sev}]")
 
         elif load_type in ("playlist", "recommendations"):
-            return Playlist(playlist_info=data["info"], tracks=data["tracks"], requester=requester)
+            raw_tracks = data.get("tracks", []) if isinstance(data, dict) else []
+            if not raw_tracks and is_spotify:
+                return await self._resolve_spotify_tracks(query, requester=requester)
+            return Playlist(playlist_info=data.get("info", {}), tracks=raw_tracks, requester=requester)
 
         elif load_type == "search":
             return [Track(track_id=track["encoded"], info=track["info"], requester=requester) for track in data]
@@ -512,33 +522,65 @@ class Node:
 
         elif isinstance(meta, SpotifyCollection):
             sem = asyncio.Semaphore(5)
+            nodes_pool = [self] + [n for n in NodePool._nodes.values() if n != self and getattr(n, "is_connected", False) and getattr(n, "_available", False)]
 
             async def _resolve_one(sp_t: SpotifyTrack) -> Optional[Track]:
                 async with sem:
                     for prefix in ("ytsearch:", "scsearch:"):
-                        try:
-                            q = f"{prefix}{sp_t.search_query}"
-                            response = await self.send(RequestMethod.GET, f"loadtracks?identifier={quote(q)}")
-                            ltype = response.get("loadType")
-                            ldata = response.get("data")
-                            cand = None
-                            if ltype == "search" and ldata:
-                                cand = Track(track_id=ldata[0]["encoded"], info=ldata[0]["info"], requester=requester)
-                            elif ltype == "track" and ldata:
-                                cand = Track(track_id=ldata["encoded"], info=ldata["info"], requester=requester)
-                            
-                            if cand:
-                                cand.title = sp_t.title
-                                cand.author = sp_t.artist
-                                cand.uri = sp_t.url or cand.uri
-                                if sp_t.thumbnail_url:
-                                    cand.thumbnail = sp_t.thumbnail_url
-                                if requester:
-                                    cand.requester = requester
-                                return cand
-                        except Exception as err:
-                            self._logger.debug(f"[SpotifyCollection] Error resolving '{sp_t.title}': {err}")
-                            continue
+                        q = f"{prefix}{sp_t.search_query}"
+                        for target_node in nodes_pool:
+                            try:
+                                response = await target_node.send(RequestMethod.GET, f"loadtracks?identifier={quote(q)}")
+                                ltype = response.get("loadType")
+                                ldata = response.get("data")
+                                cand = None
+                                if ltype == "search" and ldata:
+                                    cand = Track(track_id=ldata[0]["encoded"], info=ldata[0]["info"], requester=requester)
+                                elif ltype == "track" and ldata:
+                                    cand = Track(track_id=ldata["encoded"], info=ldata["info"], requester=requester)
+                                
+                                if cand:
+                                    cand.title = sp_t.title
+                                    cand.author = sp_t.artist
+                                    cand.uri = sp_t.url or cand.uri
+                                    if sp_t.thumbnail_url:
+                                        cand.thumbnail = sp_t.thumbnail_url
+                                    if requester:
+                                        cand.requester = requester
+                                    return cand
+                            except Exception as err:
+                                self._logger.debug(f"[SpotifyCollection] Error on node [{target_node._identifier}] for '{sp_t.title}': {err}")
+                                continue
+
+                    # Fallback to AudioResolver to locate direct stream URL across providers
+                    try:
+                        from music_bot.services.resolver_service import AudioResolver
+                        res_list = await AudioResolver.search(sp_t.search_query, limit=1)
+                        if res_list and res_list[0].get("url"):
+                            direct_q = res_list[0]["url"]
+                            for target_node in nodes_pool:
+                                try:
+                                    d_resp = await target_node.send(RequestMethod.GET, f"loadtracks?identifier={quote(direct_q)}")
+                                    d_type = d_resp.get("loadType")
+                                    d_data = d_resp.get("data")
+                                    cand = None
+                                    if d_type == "search" and d_data:
+                                        cand = Track(track_id=d_data[0]["encoded"], info=d_data[0]["info"], requester=requester)
+                                    elif d_type == "track" and d_data:
+                                        cand = Track(track_id=d_data["encoded"], info=d_data["info"], requester=requester)
+                                    if cand:
+                                        cand.title = sp_t.title
+                                        cand.author = sp_t.artist
+                                        cand.uri = sp_t.url or cand.uri
+                                        if sp_t.thumbnail_url:
+                                            cand.thumbnail = sp_t.thumbnail_url
+                                        if requester:
+                                            cand.requester = requester
+                                        return cand
+                                except Exception:
+                                    continue
+                    except Exception:
+                        pass
 
                     self._logger.warning(
                         f"[SpotifyCollection] Skipping unresolvable playlist track '{sp_t.title}' by '{sp_t.artist}' (ID: {sp_t.id}): no playable audio stream found."
