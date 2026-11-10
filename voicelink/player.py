@@ -2091,19 +2091,22 @@ class Player(VoiceProtocol):
             self._logger.warning(f"Playback initiation issue for '{track.title}' on node [{getattr(self._node, '_identifier', '')}]: {e}. Attempting seamless audio recovery...")
 
             # Tier 1: Immediate re-resolution on current node (e.g. for Spotify or foreign encoded tracks)
+            # Skip if node threw a client/login/bot-detection block, since re-resolving on the same node will fail with the same error.
+            can_re_resolve = not any(k in err_str for k in ("login", "sign in", "not a bot", "allclientsfailed", "restricted"))
             search_q = track.uri if (track.uri and "spotify" not in track.uri) else f"{track.title} {track.author}"
-            try:
-                resolved = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
-                if resolved:
-                    new_track = resolved[0] if isinstance(resolved, list) else (resolved.tracks[0] if hasattr(resolved, "tracks") and resolved.tracks else None)
-                    if new_track and new_track.track_id != track.track_id:
-                        data["encodedTrack"] = new_track.track_id
-                        await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
-                        track.track_id = new_track.track_id
-                        self._current = track
-                        return self._current
-            except Exception as res_err:
-                self._logger.debug(f"Tier 1 re-resolution failed for '{track.title}': {res_err}")
+            if can_re_resolve:
+                try:
+                    resolved = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
+                    if resolved:
+                        new_track = resolved[0] if isinstance(resolved, list) else (resolved.tracks[0] if hasattr(resolved, "tracks") and resolved.tracks else None)
+                        if new_track and new_track.track_id != track.track_id:
+                            data["encodedTrack"] = new_track.track_id
+                            await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
+                            track.track_id = new_track.track_id
+                            self._current = track
+                            return self._current
+                except Exception as res_err:
+                    self._logger.debug(f"Tier 1 re-resolution failed for '{track.title}': {res_err}")
 
             # Tier 2: Seamless Node Failover to healthy alternate node
             alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node]
@@ -2915,16 +2918,24 @@ class Player(VoiceProtocol):
                         or getattr(getattr(self, "context", None), "channel", None)
                     )
                     if announce_channel and hasattr(announce_channel, "send"):
+                        header = (
+                            f"♾️ **Auto On added {len(allowed_tracks)} "
+                            f"{'song' if len(allowed_tracks) == 1 else 'songs'} to the queue:**\n"
+                        )
                         lines = [
                             f"• **{getattr(item, 'title', 'Unknown Track')}** — {getattr(item, 'author', 'Unknown Artist')}"
                             for item in allowed_tracks
                         ]
-                        message = (
-                            f"♾️ **Auto On added {len(allowed_tracks)} "
-                            f"{'song' if len(allowed_tracks) == 1 else 'songs'} to the queue:**\n"
-                            + "\\n".join(lines)
-                        )
-                        await announce_channel.send(message)
+                        # Post tracks separately line-by-line, chunking if length exceeds Discord's 2000-char limit
+                        current_chunk = header
+                        for line in lines:
+                            if len(current_chunk) + len(line) + 1 > 1900:
+                                await announce_channel.send(current_chunk.rstrip("\n"))
+                                current_chunk = line + "\n"
+                            else:
+                                current_chunk += line + "\n"
+                        if current_chunk.strip():
+                            await announce_channel.send(current_chunk.rstrip("\n"))
                 except Exception as announce_error:
                     self._logger.debug(
                         f"Could not announce autoplay recommendations in guild {self.guild.id}: {announce_error}"
