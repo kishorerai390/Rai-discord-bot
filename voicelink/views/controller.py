@@ -770,37 +770,36 @@ DEFAULT_BUTTONS = [
             }
         },
         "forward": {"emoji": "⏩", "label": "15s"},
-        "skip": {"emoji": "⏭️", "label": "Skip"},
-        "vibeshift": {"emoji": "🎲", "label": "Vibe Shift"}
+        "skip": {"emoji": "⏭️", "label": "Skip"}
     },
     {
-        "remvoicedj": {"emoji": "🎙️", "label": "Rem DJ Voice"},
-        "roomhype": {"emoji": "💖", "label": "Room Hype"},
-        "lyrics": {"emoji": "📜", "label": "Live Lyrics"},
-        "dspstudio": {"emoji": "🎛️", "label": "DSP Studio"}
+        "vibeshift": {"emoji": "🎲", "label": "Vibe"},
+        "remvoicedj": {"emoji": "🎙️", "label": "DJ"},
+        "roomhype": {"emoji": "💖", "label": "Hype"},
+        "dspstudio": {"emoji": "🎛️", "label": "DSP"}
     },
     {
-        "airhorn": {"emoji": "💥", "label": "Airhorn"},
-        "applause": {"emoji": "👏", "label": "Crowd Cheers"},
-        "badumtss": {"emoji": "🥁", "label": "Ba-Dum-Tss"},
-        "remcheer": {"emoji": "🌸", "label": "Rem Cheer"}
-    },
-    {
-        "shuffle": {"emoji": "🔀", "label": "Shuffle"},
+        "autoplay": {
+            "states": {
+                "on": {"emoji": "♾️", "label": "Auto"},
+                "off": {"emoji": "♾️", "label": "Auto"}
+            }
+        },
+        "shuffle": {"emoji": "🔀", "label": "Mix"},
         "loop": {
             "states": {
-                "off": {"emoji": "🔁", "label": "Off"},
+                "off": {"emoji": "🔁", "label": "Loop"},
                 "track": {"emoji": "🔂", "label": "Track"},
                 "queue": {"emoji": "🔁", "label": "Queue"}
             }
         },
-        "autoplay": {
-            "states": {
-                "on": {"emoji": "♾️", "label": "Auto On"},
-                "off": {"emoji": "♾️", "label": "Auto Off"}
-            }
-        },
-        "idleradio": {"emoji": "📻", "label": "24/7 Lo-Fi"}
+        "idleradio": {"emoji": "📻", "label": "24/7"}
+    },
+    {
+        "airhorn": {"emoji": "💥", "label": "Horn"},
+        "applause": {"emoji": "👏", "label": "Clap"},
+        "badumtss": {"emoji": "🥁", "label": "Drum"},
+        "remcheer": {"emoji": "🌸", "label": "Cheer"}
     }
 ]
 

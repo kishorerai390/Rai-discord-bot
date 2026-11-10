@@ -837,7 +837,7 @@ class Player(VoiceProtocol):
             pos_sec = max(0, int(pos / 1000))
             dur_sec = max(1, int(dur / 1000))
             progress_ratio = min(1.0, max(0.0, pos_sec / dur_sec))
-            bar_len = 10
+            bar_len = 8
             filled = int(progress_ratio * bar_len)
             bar = "".join("━" if i < filled else ("🔘" if i == filled else "─") for i in range(bar_len + 1))
             pos_str = f"{pos_sec // 60}:{pos_sec % 60:02d}"
@@ -849,29 +849,25 @@ class Player(VoiceProtocol):
             req_mention = f"<@{current_track.requester.id}>" if getattr(current_track, "requester", None) else "@User"
 
             hype = getattr(self, "hype_count", 0)
-            next_tracks = self.queue.tracks() if hasattr(self.queue, "tracks") else []
-            next_name = next_tracks[0].title if next_tracks else "Rem AI Dynamic Vibe Auto-Mix"
-            if len(next_name) > 28:
-                next_name = next_name[:25] + "..."
-
+            auto_state = "On" if getattr(self, "autoplay", False) else "Off"
             personality = getattr(self, "maid_personality", "maid")
             quotes = {
-                "maid": f"\"Master, let the rhythm soothe your soul nya~ I have {next_name} lined up next for you! ✨\"",
-                "tsundere": f"\"B-Baka! It's not like I queued {track_title[:20]} just for you... you better enjoy it! 💢\"",
-                "hype": f"\"Turn up the bass! Dropping beats in #{ch_name}! Let's GOOO! 🔥🎧\"",
-                "chill": f"\"Midnight vibes activated. Sink in and let the warm melodies carry you away... 🌙🕯️\"",
+                "maid": "\"Master, let the rhythm soothe your soul nya~ Rem is by your side! ✨\"",
+                "tsundere": "\"B-Baka! It's not like Rem queued this just for you... enjoy it! 💢\"",
+                "hype": "\"Turn up the volume! The vibe in here is electric! Let's GOOO! 🔥🎧\"",
+                "chill": "\"Midnight vibes. Sink in and let the warm melodies carry you away... 🌙🕯️\"",
             }
             quote = quotes.get(personality, quotes["maid"])
-            p_display = {"maid": "Devoted Maid", "tsundere": "Tsundere Maid", "hype": "Hype DJ Maid", "chill": "Chill Lo-Fi Maid"}.get(personality, "Rem")
+            p_display = {"maid": "Maid", "tsundere": "Tsundere", "hype": "Hype DJ", "chill": "Lo-Fi"}.get(personality, "Rem")
 
             embed.description = (
                 f"### [{track_title}](<{track_url}>)\n" if track_url else f"### **{track_title}**\n"
             ) + (
-                f"> 👤 **Artist:** `{author}` • 🎧 **Requester:** {req_mention}\n"
-                f"> 🎚️ **Engine:** `320kbps Master Opus Lossless` • 📻 **Mode:** `24/7 Voice Stay Ambient`\n\n"
-                f" ▂▃▅▆▇ `{pos_str}` `{bar}` `{dur_str}` ▇▆▅▃▂ \n"
-                f"💖 **Room Hype:** `{hype} Vibes` 🔥 • 🔮 **AI Vibe Match:** `98%` *(Next: {next_name})*\n\n"
-                f"💬 **Rem says ({p_display}):**\n> {quote}"
+                f"> 👤 **Artist:** `{author}`\n"
+                f"> 🎧 **Requester:** {req_mention} • 🎚️ `320kbps Lossless`\n\n"
+                f"`{pos_str}` {bar} `{dur_str}`\n"
+                f"💖 **Hype:** `{hype}` • ♾️ **Auto DJ:** `{auto_state}` • 📻 `24/7`\n\n"
+                f"💬 **Rem ({p_display}):**\n> *{quote}*"
             )
 
         return embed
