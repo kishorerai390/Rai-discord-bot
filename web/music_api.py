@@ -2287,9 +2287,11 @@ class MusicApiRouter:
                                     pass
 
                             if tracks:
-                                is_playing = vl_player.is_playing() if callable(vl_player.is_playing) else bool(vl_player.is_playing)
-                                has_current = getattr(vl_player, "current", None) is not None
-                                is_active = is_playing or has_current
+                                is_paused = getattr(vl_player, "is_paused", False)
+                                curr_trk = getattr(vl_player, "current", None)
+                                curr_ended = bool(curr_trk and getattr(curr_trk, "length", 0) > 0 and getattr(vl_player, "position", 0) >= getattr(curr_trk, "length", 0))
+                                is_actively_streaming = (getattr(vl_player, "is_playing", False) and not is_paused and not curr_ended)
+                                is_active = bool(is_actively_streaming and curr_trk is not None)
 
                                 # When a song is playing or active, always append to the queue without interrupting!
                                 at_front = False
@@ -2301,10 +2303,12 @@ class MusicApiRouter:
                                     await vl_player.add_track(trk, at_front=at_front, duplicate=True)
                                     title = getattr(trk, "title", q_str)
 
-                                # Only trigger next track if the player is completely idle / stopped
+                                # Only trigger next track if the player is completely idle / stopped or current track has ended
                                 if not is_active:
                                     if hasattr(vl_player, "do_next"):
                                         await vl_player.do_next()
+                                elif is_paused and hasattr(vl_player, "set_pause"):
+                                    await vl_player.set_pause(False)
 
                                 if hasattr(vl_player, "invoke_controller"):
                                     asyncio.create_task(vl_player.invoke_controller(repost=True))

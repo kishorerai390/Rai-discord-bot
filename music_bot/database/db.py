@@ -1756,6 +1756,18 @@ class MusicDatabase:
             columns = [c[0] for c in cur.description]
             return dict(zip(columns, row))
 
+    async def get_user_entitlement(self, user_id: int) -> Dict[str, Any]:
+        """Verify whether a user by Discord Snowflake ID has active Premium/VIP status."""
+        try:
+            from music_bot.services.entitlement_service import EntitlementService
+            ent = await EntitlementService.get_user_entitlement(int(user_id), self)
+            d = ent.to_dict() if hasattr(ent, "to_dict") else dict(getattr(ent, "__dict__", {}))
+            d["is_premium"] = bool(d.get("is_premium", False))
+            d["tier"] = str(d.get("plan", "free"))
+            return d
+        except Exception:
+            return {"user_id": str(user_id), "is_premium": False, "tier": "free", "plan": "free"}
+
     async def upsert_user_subscription(
         self,
         user_id: int,

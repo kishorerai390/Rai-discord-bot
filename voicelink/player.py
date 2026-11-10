@@ -1053,8 +1053,7 @@ class Player(VoiceProtocol):
                 self._logger.warning(f"TrackEndEvent loadFailed on node {getattr(self._node, '_identifier', '')}; marked node for failover.")
 
             if event.reason != "replaced":
-                if not getattr(self._ending_track, "_recovered", False):
-                    self._current = None
+                self._current = None
 
         
 
