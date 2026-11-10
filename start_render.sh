@@ -133,6 +133,9 @@ if not s.get('default_controller'):
         }
     }
 
+if 'default_controller' in s and 'buttons' in s['default_controller']:
+    del s['default_controller']['buttons']
+
 if 'logging' not in s:
     s['logging'] = {}
 if 'level' not in s['logging']:

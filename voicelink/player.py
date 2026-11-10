@@ -387,6 +387,10 @@ class Player(VoiceProtocol):
 
         self._track_is_stuck = False
 
+        self.hype_count: int = 0
+
+        self.maid_personality: str = "maid"
+
 
 
         self._position: int = 0
@@ -819,12 +823,14 @@ class Player(VoiceProtocol):
 
             embed.url = None
 
-        # Distinct Paused State Indicator
+        # Distinct Paused State Indicator & Sound Studio Title
+        ch_name = getattr(getattr(self, "channel", None), "name", "Voice")
         if current_track and getattr(self, "is_paused", False):
-            ch_name = getattr(getattr(self, "channel", None), "name", "Voice")
             embed.title = f"⏸️ Playback Paused in #{ch_name}"
+        elif current_track:
+            embed.title = f"✦ REM SOUND STUDIO | HI-FI 320KBPS"
 
-        # Interactive Audio Progress Bar
+        # Rem Sound Stage Description & Spectrum Scrubber
         if current_track and embed.description:
             pos = getattr(self, "position", 0) or 0
             dur = getattr(current_track, "length", 0) or 0
@@ -836,9 +842,37 @@ class Player(VoiceProtocol):
             bar = "".join("━" if i < filled else ("🔘" if i == filled else "─") for i in range(bar_len + 1))
             pos_str = f"{pos_sec // 60}:{pos_sec % 60:02d}"
             dur_str = f"{dur_sec // 60}:{dur_sec % 60:02d}"
-            progress_line = f"\n`{bar}` `{pos_str} / {dur_str}`"
-            if bar not in embed.description and " / " not in embed.description:
-                embed.description += progress_line
+
+            track_url = getattr(current_track, "uri", "") or ""
+            track_title = getattr(current_track, "title", "Unknown Track")
+            author = getattr(current_track, "author", "Unknown Artist")
+            req_mention = f"<@{current_track.requester.id}>" if getattr(current_track, "requester", None) else "@User"
+
+            hype = getattr(self, "hype_count", 0)
+            next_tracks = self.queue.tracks() if hasattr(self.queue, "tracks") else []
+            next_name = next_tracks[0].title if next_tracks else "Rem AI Dynamic Vibe Auto-Mix"
+            if len(next_name) > 28:
+                next_name = next_name[:25] + "..."
+
+            personality = getattr(self, "maid_personality", "maid")
+            quotes = {
+                "maid": f"\"Master, let the rhythm soothe your soul nya~ I have {next_name} lined up next for you! ✨\"",
+                "tsundere": f"\"B-Baka! It's not like I queued {track_title[:20]} just for you... you better enjoy it! 💢\"",
+                "hype": f"\"Turn up the bass! Dropping beats in #{ch_name}! Let's GOOO! 🔥🎧\"",
+                "chill": f"\"Midnight vibes activated. Sink in and let the warm melodies carry you away... 🌙🕯️\"",
+            }
+            quote = quotes.get(personality, quotes["maid"])
+            p_display = {"maid": "Devoted Maid", "tsundere": "Tsundere Maid", "hype": "Hype DJ Maid", "chill": "Chill Lo-Fi Maid"}.get(personality, "Rem")
+
+            embed.description = (
+                f"### [{track_title}](<{track_url}>)\n" if track_url else f"### **{track_title}**\n"
+            ) + (
+                f"> 👤 **Artist:** `{author}` • 🎧 **Requester:** {req_mention}\n"
+                f"> 🎚️ **Engine:** `320kbps Master Opus Lossless` • 📻 **Mode:** `24/7 Voice Stay Ambient`\n\n"
+                f" ▂▃▅▆▇ `{pos_str}` `{bar}` `{dur_str}` ▇▆▅▃▂ \n"
+                f"💖 **Room Hype:** `{hype} Vibes` 🔥 • 🔮 **AI Vibe Match:** `98%` *(Next: {next_name})*\n\n"
+                f"💬 **Rem says ({p_display}):**\n> {quote}"
+            )
 
         return embed
 

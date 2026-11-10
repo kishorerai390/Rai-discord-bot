@@ -570,6 +570,165 @@ class IdleRadioButton(ControlButton):
         else:
             await dispatch_message(interaction, "📻 **24/7 Idle Radio Disabled.**")
 
+class VibeShiftButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not self.player.is_privileged(interaction.user):
+            return await self.send(interaction, "permissions.missingFunction", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        curr = self.player.current
+        if not curr:
+            return await dispatch_message(interaction, "⚠️ No song is currently playing to shift vibe from!", ephemeral=True)
+        try:
+            recs = await curr.get_recommendations(self.player.node)
+            if recs:
+                vibe_track = recs[0]
+                vibe_track.requester = interaction.user
+                await self.player.add_track(vibe_track, at_front=True)
+                await self.player.stop()
+                await dispatch_message(interaction, f"🎲 **Vibe Shift Activated!** Shifting mood to **{vibe_track.title}** ✨", ephemeral=True)
+            else:
+                await dispatch_message(interaction, "🎲 Rem could not discover a vibe match. Playing next in queue!", ephemeral=True)
+                await self.player.stop()
+        except Exception:
+            await self.player.stop()
+
+class RemVoiceDJButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not self.player.is_privileged(interaction.user):
+            return await self.send(interaction, "permissions.missingFunction", ephemeral=True)
+        order = ["maid", "tsundere", "hype", "chill"]
+        curr_p = getattr(self.player, "maid_personality", "maid")
+        idx = (order.index(curr_p) + 1) % len(order) if curr_p in order else 0
+        new_p = order[idx]
+        self.player.maid_personality = new_p
+
+        p_names = {
+            "maid": "🌸 Devoted Maid (Sweet & Polite)",
+            "tsundere": "💢 Tsundere Maid (Sassy & Playful)",
+            "hype": "🔥 Festival DJ Maid (High Energy)",
+            "chill": "🌙 Lo-Fi Night Maid (Midnight Chill)"
+        }
+        await interaction.response.defer(ephemeral=True)
+        if hasattr(self.player, "invoke_controller"):
+            await self.player.invoke_controller(repost=False)
+        await dispatch_message(interaction, f"🎙️ **Rem Voice DJ Personality Changed:** {p_names.get(new_p, new_p)} ✨", ephemeral=True)
+
+class RoomHypeButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        self.player.hype_count = getattr(self.player, "hype_count", 0) + 1
+        await interaction.response.defer(ephemeral=True)
+        if hasattr(self.player, "invoke_controller"):
+            await self.player.invoke_controller(repost=False)
+        import random
+        cheers = [
+            f"💖 **{interaction.user.display_name}** hyped the track! (Total: {self.player.hype_count} Vibes 🔥)",
+            f"🔥 **{interaction.user.display_name}** says the room is on fire! (Total: {self.player.hype_count} Vibes 💖)",
+            f"✨ **{interaction.user.display_name}** is vibing hard! (Total: {self.player.hype_count} Vibes 🎶)",
+        ]
+        await dispatch_message(interaction, random.choice(cheers), ephemeral=True)
+
+class DSPStudioButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not self.player.is_privileged(interaction.user):
+            return await self.send(interaction, "permissions.missingFunction", ephemeral=True)
+        
+        class DSPOptionsView(discord.ui.View):
+            def __init__(self, player):
+                super().__init__(timeout=60)
+                self.player = player
+
+            @discord.ui.button(label="⚡ Bass Boost", style=discord.ButtonStyle.primary)
+            async def toggle_bass(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
+                from voicelink.filters import Equalizer
+                if self.player.filters.has_filter(filter_tag="boost"):
+                    await self.player.remove_filter(filter_tag="boost", requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("⚡ Bass Boost disabled.", ephemeral=True)
+                else:
+                    await self.player.add_filter(Equalizer.boost(), requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("⚡ Deep Bass Boost activated!", ephemeral=True)
+
+            @discord.ui.button(label="🌙 Nightcore", style=discord.ButtonStyle.secondary)
+            async def toggle_nc(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
+                from voicelink.filters import Timescale
+                if self.player.filters.has_filter(filter_tag="nightcore"):
+                    await self.player.remove_filter(filter_tag="nightcore", requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🌙 Nightcore disabled.", ephemeral=True)
+                else:
+                    await self.player.add_filter(Timescale.nightcore(), requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🌙 Anime Nightcore speed activated!", ephemeral=True)
+
+            @discord.ui.button(label="🎧 8D Spatial", style=discord.ButtonStyle.success)
+            async def toggle_8d(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
+                from voicelink.filters import Rotation
+                if self.player.filters.has_filter(filter_tag="8d"):
+                    await self.player.remove_filter(filter_tag="8d", requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🎧 8D Audio disabled.", ephemeral=True)
+                else:
+                    await self.player.add_filter(Rotation.nightD(), requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🎧 8D 360-Degree Audio activated!", ephemeral=True)
+
+            @discord.ui.button(label="🧹 Reset Audio", style=discord.ButtonStyle.danger)
+            async def reset_all(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
+                await self.player.reset_filter(requester=btn_interaction.user)
+                await btn_interaction.response.send_message("🧹 All DSP filters cleared to flat master audio.", ephemeral=True)
+
+        embed = discord.Embed(
+            title="🎛️ Rem DSP Audio Studio Rack",
+            description="Toggle studio-grade DSP audio filters live in your voice channel:",
+            color=0x0D9488
+        )
+        await interaction.response.send_message(embed=embed, view=DSPOptionsView(self.player), ephemeral=True)
+
+class AirhornDropButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        await dispatch_message(interaction, f"💥 **AIRHORN DROP!** 📢 *BZZZ-BZZZ-BZZZZZZ!* (Dropped by {interaction.user.display_name})")
+
+class CrowdCheersButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        await dispatch_message(interaction, f"👏 **CROWD CHEERS!** 🎉 *WOOOOOO!* (Triggered by {interaction.user.display_name})")
+
+class BaDumTssButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        await dispatch_message(interaction, f"🥁 **BA-DUM-TSS!** 🥁 *Punchline landed!* (Triggered by {interaction.user.display_name})")
+
+class RemCheerButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        cheers = [
+            f"🌸 **Rem Cheers:** *\"Ganbare, Master {interaction.user.display_name}! Rem is cheering for you! (•ᴗ•) 💖\"*",
+            f"✨ **Rem Cheers:** *\"Master {interaction.user.display_name}, you have Rem's full devotion nya~ 🎀\"*",
+            f"🌟 **Rem Cheers:** *\"Subarashii! Master {interaction.user.display_name} has elite music taste! 💫\"*"
+        ]
+        import random
+        await dispatch_message(interaction, random.choice(cheers))
+
 BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "back": Back,
     "play-pause": PlayPause,
@@ -591,47 +750,56 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "nightcore": NightcoreButton,
     "spatial8d": Spatial8DButton,
     "idleradio": IdleRadioButton,
+    "vibeshift": VibeShiftButton,
+    "remvoicedj": RemVoiceDJButton,
+    "roomhype": RoomHypeButton,
+    "dspstudio": DSPStudioButton,
+    "airhorn": AirhornDropButton,
+    "applause": CrowdCheersButton,
+    "badumtss": BaDumTssButton,
+    "remcheer": RemCheerButton,
 }
 
 DEFAULT_BUTTONS = [
     {
-        "back": {"emoji": "⏮️", "label": "Back"},
-        "rewind": {"emoji": "⏪", "label": "10s"},
+        "rewind": {"emoji": "⏪", "label": "15s"},
         "play-pause": {
             "states": {
                 "pause": {"emoji": "⏸️", "label": "Pause"},
                 "resume": {"emoji": "▶️", "label": "Resume"}
             }
         },
-        "forward": {"emoji": "⏩", "label": "10s"}
+        "forward": {"emoji": "⏩", "label": "15s"},
+        "skip": {"emoji": "⏭️", "label": "Skip"},
+        "vibeshift": {"emoji": "🎲", "label": "Vibe Shift"}
     },
     {
-        "skip": {"emoji": "⏭️", "label": "Skip"},
-        "stop": {"emoji": "⏹️", "label": "Stop"},
-        "add-fav": {"emoji": "⭐", "label": "Fav"},
+        "remvoicedj": {"emoji": "🎙️", "label": "Rem DJ Voice"},
+        "roomhype": {"emoji": "💖", "label": "Room Hype"},
+        "lyrics": {"emoji": "📜", "label": "Live Lyrics"},
+        "dspstudio": {"emoji": "🎛️", "label": "DSP Studio"}
+    },
+    {
+        "airhorn": {"emoji": "💥", "label": "Airhorn"},
+        "applause": {"emoji": "👏", "label": "Crowd Cheers"},
+        "badumtss": {"emoji": "🥁", "label": "Ba-Dum-Tss"},
+        "remcheer": {"emoji": "🌸", "label": "Rem Cheer"}
+    },
+    {
+        "shuffle": {"emoji": "🔀", "label": "Shuffle"},
         "loop": {
             "states": {
                 "off": {"emoji": "🔁", "label": "Off"},
                 "track": {"emoji": "🔂", "label": "Track"},
                 "queue": {"emoji": "🔁", "label": "Queue"}
             }
-        }
-    },
-    {
-        "shuffle": {"emoji": "🔀", "label": "Shuffle"},
+        },
         "autoplay": {
             "states": {
                 "on": {"emoji": "♾️", "label": "Auto On"},
                 "off": {"emoji": "♾️", "label": "Auto Off"}
             }
         },
-        "volumedown": {"emoji": "🔉", "label": "Vol -"},
-        "volumeup": {"emoji": "🔊", "label": "Vol +"}
-    },
-    {
-        "bassboost": {"emoji": "⚡", "label": "Bass Boost"},
-        "nightcore": {"emoji": "🌙", "label": "Nightcore"},
-        "spatial8d": {"emoji": "🎧", "label": "8D Audio"},
         "idleradio": {"emoji": "📻", "label": "24/7 Lo-Fi"}
     }
 ]
@@ -642,7 +810,7 @@ class InteractiveController(discord.ui.View):
 
         self.player: voicelink.Player = player
         buttons_config = Config().controller.get("buttons") if isinstance(Config().controller, dict) else None
-        if not buttons_config:
+        if not buttons_config or len(buttons_config) < 3:
             buttons_config = DEFAULT_BUTTONS
 
         for row_num, btn_row in enumerate(buttons_config):

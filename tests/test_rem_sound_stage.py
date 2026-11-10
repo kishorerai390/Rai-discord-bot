@@ -1,0 +1,121 @@
+"""
+Tests for Rem Sound Stage controller deck and interactive buttons.
+"""
+
+import pytest
+import discord
+from unittest.mock import AsyncMock, MagicMock, patch
+from voicelink.mongodb import MongoDBHandler
+from voicelink.views.controller import (
+    DEFAULT_BUTTONS,
+    BUTTON_TYPE,
+    VibeShiftButton,
+    RemVoiceDJButton,
+    RoomHypeButton,
+    DSPStudioButton,
+    AirhornDropButton,
+    CrowdCheersButton,
+    BaDumTssButton,
+    RemCheerButton,
+    InteractiveController,
+)
+
+def test_default_buttons_has_four_rows_and_sound_stage_items():
+    assert len(DEFAULT_BUTTONS) == 4
+    # Row 0: Playback + Vibe Shift
+    assert "vibeshift" in DEFAULT_BUTTONS[0]
+    assert "rewind" in DEFAULT_BUTTONS[0]
+    assert "play-pause" in DEFAULT_BUTTONS[0]
+    assert "forward" in DEFAULT_BUTTONS[0]
+    assert "skip" in DEFAULT_BUTTONS[0]
+
+    # Row 1: Maid DJ + Hype + Lyrics + DSP Studio
+    assert "remvoicedj" in DEFAULT_BUTTONS[1]
+    assert "roomhype" in DEFAULT_BUTTONS[1]
+    assert "lyrics" in DEFAULT_BUTTONS[1]
+    assert "dspstudio" in DEFAULT_BUTTONS[1]
+
+    # Row 2: Soundboard Drops
+    assert "airhorn" in DEFAULT_BUTTONS[2]
+    assert "applause" in DEFAULT_BUTTONS[2]
+    assert "badumtss" in DEFAULT_BUTTONS[2]
+    assert "remcheer" in DEFAULT_BUTTONS[2]
+
+    # Row 3: Modes
+    assert "shuffle" in DEFAULT_BUTTONS[3]
+    assert "loop" in DEFAULT_BUTTONS[3]
+    assert "autoplay" in DEFAULT_BUTTONS[3]
+    assert "idleradio" in DEFAULT_BUTTONS[3]
+
+@pytest.mark.asyncio
+async def test_room_hype_button_increments_vibe_counter(monkeypatch):
+    monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={"controller_msg": True}))
+    player = MagicMock()
+    player.hype_count = 5
+    player.invoke_controller = AsyncMock()
+
+    btn = RoomHypeButton(player=player, btn_data={"emoji": "💖", "label": "Room Hype"})
+    interaction = MagicMock(spec=discord.Interaction)
+    interaction.guild.id = 12345
+    interaction.user.display_name = "Kishore"
+    interaction.response.defer = AsyncMock()
+    interaction.response.is_done.return_value = True
+    interaction.followup.send = AsyncMock()
+
+    await btn.callback(interaction)
+    assert player.hype_count == 6
+    player.invoke_controller.assert_awaited_once_with(repost=False)
+
+@pytest.mark.asyncio
+async def test_rem_voice_dj_personality_cycling(monkeypatch):
+    monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={"controller_msg": True}))
+    player = MagicMock()
+    player.maid_personality = "maid"
+    player.is_privileged.return_value = True
+    player.invoke_controller = AsyncMock()
+
+    btn = RemVoiceDJButton(player=player, btn_data={"emoji": "🎙️", "label": "Rem DJ Voice"})
+    interaction = MagicMock(spec=discord.Interaction)
+    interaction.guild.id = 12345
+    interaction.response.defer = AsyncMock()
+    interaction.response.is_done.return_value = True
+    interaction.followup.send = AsyncMock()
+
+    # Cycles from maid -> tsundere
+    await btn.callback(interaction)
+    assert player.maid_personality == "tsundere"
+
+    # Cycles from tsundere -> hype
+    await btn.callback(interaction)
+    assert player.maid_personality == "hype"
+
+    # Cycles from hype -> chill
+    await btn.callback(interaction)
+    assert player.maid_personality == "chill"
+
+    # Cycles from chill -> maid
+    await btn.callback(interaction)
+    assert player.maid_personality == "maid"
+
+@pytest.mark.asyncio
+async def test_soundboard_airhorn_and_rem_cheer_callback(monkeypatch):
+    monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={"controller_msg": True}))
+    player = MagicMock()
+    airhorn = AirhornDropButton(player=player, btn_data={"emoji": "💥", "label": "Airhorn"})
+    cheer = RemCheerButton(player=player, btn_data={"emoji": "🌸", "label": "Rem Cheer"})
+
+    interaction = MagicMock(spec=discord.Interaction)
+    interaction.guild.id = 12345
+    interaction.user.display_name = "Master"
+    interaction.response.defer = AsyncMock()
+    interaction.response.is_done.return_value = True
+    interaction.followup.send = AsyncMock()
+
+    await airhorn.callback(interaction)
+    interaction.followup.send.assert_awaited()
+    airhorn_content = interaction.followup.send.call_args[1].get("content", "")
+    assert "AIRHORN DROP" in airhorn_content
+
+    await cheer.callback(interaction)
+    cheer_content = interaction.followup.send.call_args[1].get("content", "")
+    assert "Rem Cheers" in cheer_content
