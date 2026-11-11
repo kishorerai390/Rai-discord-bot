@@ -204,4 +204,79 @@ async def test_smart_original_preference_filters_dj_remixes():
     results_remix = await node.get_tracks("Kalyani remix")
     assert results_remix[0].title == "Kalyani ft.Shreya Ghoshal (DJ Z Remix)"
 
+@pytest.mark.asyncio
+async def test_progress_ticker_lifecycle_and_auto_updates():
+    from voicelink.player import Player
+    from voicelink.objects import Track
+
+    player = MagicMock()
+    player._progress_updater_task = None
+    player.is_playing = True
+    player.is_paused = False
+    player._is_dead = False
+    player._updating = False
+    player.controller = AsyncMock()
+    player.current = MagicMock(spec=Track)
+    player.build_embed = MagicMock()
+    embed_mock = MagicMock()
+    embed_mock.color = 0xa855f7
+    player.build_embed.return_value = embed_mock
+
+    # Test ticker loop body manually
+    player._logger = MagicMock()
+    player._progress_ticker_loop = Player._progress_ticker_loop.__get__(player, Player)
+    player.start_progress_ticker = Player.start_progress_ticker.__get__(player, Player)
+    player.stop_progress_ticker = Player.stop_progress_ticker.__get__(player, Player)
+
+    # Start ticker creates a task on loop
+    loop = MagicMock()
+    loop.is_running.return_value = True
+    loop.create_task = MagicMock(return_value=MagicMock(done=MagicMock(return_value=False)))
+    player.bot = MagicMock(loop=loop)
+
+    player.start_progress_ticker()
+    assert player._progress_updater_task is not None
+    loop.create_task.assert_called_once()
+
+    # Calling start again while running should be idempotent
+    player.start_progress_ticker()
+    assert loop.create_task.call_count == 1
+
+    # Stopping ticker cancels task
+    task = player._progress_updater_task
+    player.stop_progress_ticker()
+    task.cancel.assert_called_once()
+    assert player._progress_updater_task is None
+
+def test_sound_stage_description_layout_no_wrap():
+    from voicelink.player import Player
+    from voicelink.objects import Track
+
+    player = MagicMock()
+    player.settings = {}
+    player.hype_count = 0
+    player.autoplay = True
+    player.is_paused = False
+    player.maid_personality = "maid"
+    player.position = 1000
+    player.bot = MagicMock()
+    player.bot.user.display_avatar.url = "https://example.com/avatar.png"
+    player._ph = MagicMock()
+
+    track = MagicMock(spec=Track)
+    track.title = "Radhimaa [From 'Think Indie']"
+    track.author = "Sai Abhyankkar"
+    track.length = 259000
+    track.uri = "https://music.youtube.com/watch?v=123"
+    track.requester = MagicMock(id=98765)
+
+    embed = Player.build_embed(player, current_track=track)
+    assert embed.description is not None
+    # Verify 24/7 is on requester line and not causing Hype/Auto DJ to break
+    assert "• 📻 `24/7`" in embed.description
+    assert "💖 **Hype:** `0` • ♾️ **Auto DJ:** `On`" in embed.description
+    assert "`0:01`" in embed.description
+    assert "`4:19`" in embed.description
+
+
 

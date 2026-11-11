@@ -208,6 +208,8 @@ class Listeners(commands.Cog):
                 res = player.invoke_controller(current_track=track, repost=True)
                 if inspect.isawaitable(res):
                     await res
+            if hasattr(player, "start_progress_ticker"):
+                player.start_progress_ticker()
         except Exception as e:
             func.logger.warning(f"Could not post active controller on track start in guild {player.guild.id}: {e}")
             if hasattr(player, "context") and hasattr(player.context, "send"):
@@ -257,6 +259,9 @@ class Listeners(commands.Cog):
     @commands.Cog.listener()
     async def on_voicelink_track_end(self, player: voicelink.Player, track, reason: str = ""):
         import re
+        if hasattr(player, "stop_progress_ticker"):
+            player.stop_progress_ticker()
+
         if reason == "replaced":
             return
 
@@ -264,7 +269,7 @@ class Listeners(commands.Cog):
             return
 
         if reason == "loadFailed":
-            func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting SoundCloud stream recovery.")
+            func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting YouTube Music stream recovery.")
             track_key = id(track) if track else None
             if track and track_key not in self._recovery_attempted:
                 if len(self._recovery_attempted) > 2048:
@@ -272,19 +277,20 @@ class Listeners(commands.Cog):
                 self._recovery_attempted.add(track_key)
                 clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
                 author = getattr(track, "author", "")
-                recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
-                try:
-                    alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
-                    if alt_tracks:
-                        alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
-                        self._recovery_attempted.add(id(alt))
-                        if track:
-                            track._recovered = True
-                        func.logger.info(f"[Playback Recovery] Seamlessly playing SoundCloud fallback: {alt.title}")
-                        await player.play(alt)
-                        return
-                except Exception as rec_err:
-                    func.logger.warning(f"[Playback Recovery] Fallback failed: {rec_err}")
+                base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
+                for recovery_query in [f"ytmsearch:{base_q}", f"ytsearch:{base_q}", f"scsearch:{base_q}"]:
+                    try:
+                        alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
+                        if alt_tracks:
+                            alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                            self._recovery_attempted.add(id(alt))
+                            if track:
+                                track._recovered = True
+                            func.logger.info(f"[Playback Recovery] Seamlessly playing fallback ({recovery_query}): {alt.title}")
+                            await player.play(alt)
+                            return
+                    except Exception as rec_err:
+                        func.logger.warning(f"[Playback Recovery] Fallback failed on {recovery_query}: {rec_err}")
             await asyncio.sleep(0.05)
 
         # Feature 4: Clear Voice Channel Status and reset bot presence when queue finishes
@@ -326,21 +332,23 @@ class Listeners(commands.Cog):
             self._recovery_attempted.add(track_key)
             clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
             author = getattr(track, "author", "")
-            recovery_query = f"scsearch:{clean_title} {author}".strip() if clean_title else f"scsearch:{track.title}"
-            func.logger.info(f"[Stuck Recovery] Track '{getattr(track, 'title', '')}' got stuck at {getattr(player, 'position', 0)}ms. Attempting SoundCloud recovery: {recovery_query}")
-            try:
-                alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
-                if alt_tracks:
-                    alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
-                    if alt and getattr(alt, "track_id", None) and alt is not track:
-                        alt._recovered = True
-                        if track:
-                            track._recovered = True
-                        func.logger.info(f"[Stuck Recovery] Succeeded! Playing recovered track: {alt.title}")
-                        await player.play(alt, start=getattr(player, "position", 0))
-                        recovered = True
-            except Exception as rec_err:
-                func.logger.warning(f"[Stuck Recovery] Failed for '{getattr(track, 'title', '')}': {rec_err}")
+            base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
+            for recovery_query in [f"ytmsearch:{base_q}", f"ytsearch:{base_q}", f"scsearch:{base_q}"]:
+                func.logger.info(f"[Stuck Recovery] Track '{getattr(track, 'title', '')}' got stuck at {getattr(player, 'position', 0)}ms. Attempting recovery: {recovery_query}")
+                try:
+                    alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
+                    if alt_tracks:
+                        alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                        if alt and getattr(alt, "track_id", None) and alt is not track:
+                            alt._recovered = True
+                            if track:
+                                track._recovered = True
+                            func.logger.info(f"[Stuck Recovery] Succeeded! Playing recovered track: {alt.title}")
+                            await player.play(alt, start=getattr(player, "position", 0))
+                            recovered = True
+                            break
+                except Exception as rec_err:
+                    func.logger.warning(f"[Stuck Recovery] Failed for '{getattr(track, 'title', '')}' on {recovery_query}: {rec_err}")
 
         if recovered:
             player._track_is_stuck = False

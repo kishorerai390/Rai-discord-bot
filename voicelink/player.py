@@ -436,6 +436,7 @@ class Player(VoiceProtocol):
         self._logger: Optional[logging.Logger] = getattr(self._node, "_logger", None) or logging.getLogger("Voicelink")
 
         self._inactive_cleanup_task: Optional[asyncio.Task[None]] = None
+        self._progress_updater_task: Optional[asyncio.Task[None]] = None
 
 
 
@@ -864,9 +865,9 @@ class Player(VoiceProtocol):
                 f"### [{track_title}](<{track_url}>)\n" if track_url else f"### **{track_title}**\n"
             ) + (
                 f"> 👤 **Artist:** `{author}`\n"
-                f"> 🎧 **Requester:** {req_mention} • 🎚️ `320kbps Lossless`\n\n"
+                f"> 🎧 **Requester:** {req_mention} • 📻 `24/7`\n\n"
                 f"`{pos_str}` {bar} `{dur_str}`\n"
-                f"💖 **Hype:** `{hype}` • ♾️ **Auto DJ:** `{auto_state}` • 📻 `24/7`\n\n"
+                f"💖 **Hype:** `{hype}` • ♾️ **Auto DJ:** `{auto_state}`\n\n"
                 f"💬 **Rem ({p_display}):**\n> *{quote}*"
             )
 
@@ -1255,6 +1256,7 @@ class Player(VoiceProtocol):
 
 
             await self.invoke_controller()
+            self.start_progress_ticker()
 
             await self.update_voice_status()
 
@@ -1499,8 +1501,9 @@ class Player(VoiceProtocol):
 
 
             if self.controller:
-
                 self._logger.info(f"Music controller active for {self.guild.name} in #{getattr(self.controller.channel, 'name', 'unknown')}")
+                if self.is_playing and not self.is_paused:
+                    self.start_progress_ticker()
 
         
 
@@ -1531,6 +1534,50 @@ class Player(VoiceProtocol):
             if pending_track is not None:
 
                 await self.invoke_controller(current_track=pending_track, repost=pending_repost)
+
+    def start_progress_ticker(self):
+        """Starts a background ticker to periodically auto-update the progress scrubber in the controller embed."""
+        if getattr(self, "_progress_updater_task", None) and not self._progress_updater_task.done():
+            return
+        loop = getattr(getattr(self, "bot", None), "loop", None)
+        if loop and hasattr(loop, "create_task") and getattr(loop, "is_running", lambda: False)():
+            self._progress_updater_task = loop.create_task(self._progress_ticker_loop())
+
+    def stop_progress_ticker(self):
+        """Stops the progress auto-updater."""
+        task = getattr(self, "_progress_updater_task", None)
+        if task:
+            if not task.done():
+                task.cancel()
+            self._progress_updater_task = None
+
+    async def _progress_ticker_loop(self):
+        """Periodically refreshes the elapsed time and scrubber bar on the controller message."""
+        try:
+            while self.is_playing and not getattr(self, "_is_dead", False):
+                await asyncio.sleep(5)
+                if not self.is_playing or self.is_paused or not self.controller or not self.current:
+                    continue
+                if getattr(self, "_updating", False):
+                    continue
+                try:
+                    embed = self.build_embed(self.current)
+                    if not embed.color:
+                        embed.color = Config().embed_color
+                    await self.controller.edit(embed=embed)
+                except errors.NotFound:
+                    self.controller = None
+                    break
+                except errors.HTTPException as e:
+                    if getattr(e, "status", None) == 429:
+                        await asyncio.sleep(5)
+                    continue
+                except Exception as e:
+                    self._logger.debug(f"[ProgressTicker] Transient edit error: {e}")
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            self._logger.debug(f"[ProgressTicker] Loop ended with: {e}")
 
 
 
@@ -1577,6 +1624,8 @@ class Player(VoiceProtocol):
     async def teardown(self):
 
         """Cleans up the player and associated resources."""
+
+        self.stop_progress_ticker()
 
         try:
 
@@ -2011,6 +2060,7 @@ class Player(VoiceProtocol):
 
         """Stops the currently playing track."""
 
+        self.stop_progress_ticker()
         self._current = None
 
         await self.send(method=RequestMethod.PATCH, data={'encodedTrack': None})
@@ -2504,6 +2554,10 @@ class Player(VoiceProtocol):
 
 
         self._paused = pause
+        if pause:
+            self.stop_progress_ticker()
+        else:
+            self.start_progress_ticker()
 
         self.pause_votes.clear() if pause else self.resume_votes.clear()
 
