@@ -81,6 +81,7 @@
       const pct = (positionMs / durationMs) * 100;
       if (dom.progressFill) dom.progressFill.style.width = `${pct}%`;
       if (dom.positionDisplay) dom.positionDisplay.textContent = msToTime(positionMs);
+      updateActiveLyric(positionMs);
       if (positionMs >= durationMs) clearInterval(progressInterval);
     }, 1000);
   }
@@ -338,6 +339,192 @@
       connect(id);
     }
   });
+
+  // ── Dispatch Action via REST API ──────────────────────────────
+  async function dispatchAction(action, payload = {}) {
+    const activeGuild = guildId || (dom.guildSelect?.value ?? '');
+    try {
+      const resp = await fetch('/api/music/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, guild_id: activeGuild, ...payload })
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.status === 'error') {
+        toast(data.message || 'Action failed', 'error');
+        return null;
+      }
+      return data;
+    } catch (e) {
+      console.error('API action error:', e);
+      return null;
+    }
+  }
+
+  // ── Lyrics & Karaoke ───────────────────────────────────────────
+  let currentLyrics = [];
+  let isSynced = false;
+
+  const queueTabBtn = $('tab-btn-queue');
+  const lyricsTabBtn = $('tab-btn-lyrics');
+  const queueList = $('queue-list');
+  const lyricsView = $('lyrics-view');
+  const addTrackContainer = $('add-track-container');
+
+  function showQueueTab() {
+    queueTabBtn?.classList.add('text-white', 'border-b-2', 'border-brand-500');
+    queueTabBtn?.classList.remove('text-slate-400');
+    lyricsTabBtn?.classList.remove('text-white', 'border-b-2', 'border-brand-500');
+    lyricsTabBtn?.classList.add('text-slate-400');
+    queueList?.classList.remove('hidden');
+    addTrackContainer?.classList.remove('hidden');
+    lyricsView?.classList.add('hidden');
+    lyricsView?.classList.remove('flex');
+  }
+
+  function showLyricsTab() {
+    lyricsTabBtn?.classList.add('text-white', 'border-b-2', 'border-brand-500');
+    lyricsTabBtn?.classList.remove('text-slate-400');
+    queueTabBtn?.classList.remove('text-white', 'border-b-2', 'border-brand-500');
+    queueTabBtn?.classList.add('text-slate-400');
+    queueList?.classList.add('hidden');
+    addTrackContainer?.classList.add('hidden');
+    lyricsView?.classList.remove('hidden');
+    lyricsView?.classList.add('flex');
+    loadLyrics();
+  }
+
+  queueTabBtn?.addEventListener('click', showQueueTab);
+  lyricsTabBtn?.addEventListener('click', showLyricsTab);
+
+  async function loadLyrics() {
+    const loadingEl = $('lyrics-loading');
+    const contentEl = $('lyrics-content');
+    if (!loadingEl || !contentEl) return;
+    loadingEl.classList.remove('hidden');
+    contentEl.classList.add('hidden');
+    contentEl.innerHTML = '';
+
+    const res = await dispatchAction('GET_LYRICS');
+    loadingEl.classList.add('hidden');
+    contentEl.classList.remove('hidden');
+
+    if (!res || !res.data) {
+      contentEl.innerHTML = '<p class="text-slate-500 italic">No lyrics found for this track.</p>';
+      return;
+    }
+
+    const { synced, cues, plain, title } = res.data;
+    isSynced = synced;
+    currentLyrics = cues || [];
+
+    if (synced && currentLyrics.length > 0) {
+      contentEl.innerHTML = currentLyrics.map((cue, idx) =>
+        `<div class="lyric-line py-1 transition-all duration-200" id="lyric-${idx}" data-time="${cue.time}">
+          ${cue.text}
+        </div>`
+      ).join('');
+      updateActiveLyric(positionMs);
+    } else if (plain) {
+      contentEl.innerHTML = `<pre class="text-slate-400 whitespace-pre-wrap font-sans text-sm leading-relaxed">${plain}</pre>`;
+    } else {
+      contentEl.innerHTML = '<p class="text-slate-500 italic">No lyrics available.</p>';
+    }
+  }
+
+  function updateActiveLyric(pos) {
+    if (!isSynced || currentLyrics.length === 0) return;
+    let activeIdx = -1;
+    for (let i = 0; i < currentLyrics.length; i++) {
+      if (pos >= currentLyrics[i].time) {
+        activeIdx = i;
+      } else {
+        break;
+      }
+    }
+    const lines = document.querySelectorAll('.lyric-line');
+    lines.forEach((line, idx) => {
+      if (idx === activeIdx) {
+        line.classList.add('active');
+        line.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        line.classList.remove('active');
+      }
+    });
+  }
+
+  // ── 10-Band Studio Equalizer ───────────────────────────────────
+  const eqSliders = $$('.eq-slider');
+  let eqDebounceTimer = null;
+
+  function getEQBands() {
+    const bands = [];
+    eqSliders.forEach(slider => {
+      bands.push([parseInt(slider.dataset.band, 10), parseFloat(slider.value) / 10.0]);
+    });
+    return bands;
+  }
+
+  function sendEQ() {
+    clearTimeout(eqDebounceTimer);
+    eqDebounceTimer = setTimeout(() => {
+      const bands = getEQBands();
+      dispatchAction('SET_EQ', { bands });
+    }, 250);
+  }
+
+  eqSliders.forEach(slider => {
+    slider.addEventListener('input', e => {
+      const valSpan = $(`eq-val-${e.target.dataset.band}`);
+      if (valSpan) valSpan.textContent = `${e.target.value > 0 ? '+' : ''}${e.target.value}dB`;
+      sendEQ();
+    });
+  });
+
+  const eqPresets = {
+    bass:  [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
+    vocal: [0, 0, 0, 2, 4, 5, 4, 2, 0, 0],
+    flat:  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  };
+
+  function applyEQPreset(name) {
+    const vals = eqPresets[name];
+    if (!vals) return;
+    eqSliders.forEach((slider, idx) => {
+      slider.value = vals[idx];
+      const valSpan = $(`eq-val-${idx}`);
+      if (valSpan) valSpan.textContent = `${vals[idx] > 0 ? '+' : ''}${vals[idx]}dB`;
+    });
+    sendEQ();
+    toast(`${name.toUpperCase()} EQ preset applied`, 'info');
+  }
+
+  $('eq-preset-bass')?.addEventListener('click', () => applyEQPreset('bass'));
+  $('eq-preset-vocal')?.addEventListener('click', () => applyEQPreset('vocal'));
+  $('eq-preset-flat')?.addEventListener('click', () => applyEQPreset('flat'));
+
+  // ── ✨ AI Vibe Studio ──────────────────────────────────────────
+  const vibeInput = $('vibe-studio-input');
+  const vibeBtn = $('vibe-studio-btn');
+
+  async function submitVibeStudio() {
+    const prompt = vibeInput?.value.trim();
+    if (!prompt) {
+      toast('Please enter a vibe prompt!', 'warning');
+      return;
+    }
+    toast(`✨ Generating vibe session for "${prompt}"...`, 'info');
+    if (vibeBtn) vibeBtn.disabled = true;
+    const res = await dispatchAction('VIBE_STUDIO', { prompt });
+    if (vibeBtn) vibeBtn.disabled = false;
+    if (res && res.status !== 'error') {
+      if (vibeInput) vibeInput.value = '';
+      toast(`✨ ${res.message || '15 vibe tracks added to queue!'}`, 'success');
+    }
+  }
+
+  vibeBtn?.addEventListener('click', submitVibeStudio);
+  vibeInput?.addEventListener('keydown', e => { if (e.key === 'Enter') submitVibeStudio(); });
 
   // ── Init ───────────────────────────────────────────────────────
   const guildId = new URLSearchParams(location.search).get('guild') || (dom.guildSelect?.value ?? '');
