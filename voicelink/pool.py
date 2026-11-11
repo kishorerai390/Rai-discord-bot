@@ -481,9 +481,9 @@ class Node:
             # prioritize original official releases over amateur DJ bootlegs/remixes.
             clean_q = query.split(":", 1)[1] if ":" in query else query
             q_lower = clean_q.lower()
-            wants_remix = any(k in q_lower for k in ("remix", "dj ", "mashup", "slowed", "sped up", "reverb", "bootleg"))
+            wants_remix = any(k in q_lower for k in ("remix", "bootleg", "mashup", "slowed", "sped up", "reverb", "club mix")) or "dj " in q_lower or q_lower.startswith("dj")
             if not wants_remix and len(tracks) > 0:
-                remix_keywords = ("remix", "dj ", "mashup", "slowed", "sped up", "reverb", "bass boosted", "bootleg")
+                remix_keywords = ("remix", "dj ", "dj-", "(dj", "[dj", "bootleg", "mashup", "slowed", "sped up", "reverb", "bass boost", "club mix", "dance mix", "edit")
                 def is_remix(t: Track) -> bool:
                     t_title = getattr(t, "title", "").lower()
                     t_author = getattr(t, "author", "").lower()

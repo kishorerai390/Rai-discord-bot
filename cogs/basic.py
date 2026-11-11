@@ -277,14 +277,6 @@ class Basic(commands.Cog):
                 track_to_play = tracks[0]
                 position = await player.add_track(track_to_play, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
                 await announce_track(ctx, track_to_play, queued=position >= 1 and player.is_playing)
-
-                # Feature: Rem VIP Auto Add 100 Songs (Unlimited Queue)
-                if is_vip:
-                    vip_add_count = int(os.getenv("PREMIUM_AUTO_ADD_COUNT", "100")) - 1
-                    if vip_add_count > 0:
-                        extra_tracks = [track_to_play for _ in range(vip_add_count)]
-                        await player.add_track(extra_tracks, duplicate=True, is_unlimited=True)
-                        await ctx.send("💎 **Rem VIP 💜:** Auto-added 100 songs to your queue with unlimited queue capacity! ✨")
         finally:
             if not player.is_playing and getattr(player, "current", None) is None:
                 if getattr(player, "volume", 100) <= 0:
@@ -368,14 +360,6 @@ class Basic(commands.Cog):
                 track_to_play = tracks[0]
                 position = await player.add_track(track_to_play, is_unlimited=is_vip)
                 await announce_track(interaction, track_to_play, queued=position >= 1 and player.is_playing)
-
-                # Feature: Rem VIP Auto Add 100 Songs (Unlimited Queue)
-                if is_vip:
-                    vip_add_count = int(os.getenv("PREMIUM_AUTO_ADD_COUNT", "100")) - 1
-                    if vip_add_count > 0:
-                        extra_tracks = [track_to_play for _ in range(vip_add_count)]
-                        await player.add_track(extra_tracks, duplicate=True, is_unlimited=True)
-                        await interaction.followup.send("💎 **Rem VIP 💜:** Auto-added 100 songs to your queue with unlimited queue capacity! ✨")
         finally:
             if not player.is_playing and getattr(player, "current", None) is None:
                 await player.do_next()
