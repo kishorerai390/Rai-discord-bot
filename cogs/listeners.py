@@ -269,12 +269,24 @@ class Listeners(commands.Cog):
             return
 
         if reason == "loadFailed":
-            func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting YouTube Music stream recovery.")
+            func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting cluster stream recovery.")
             track_key = id(track) if track else None
             if track and track_key not in self._recovery_attempted:
                 if len(self._recovery_attempted) > 2048:
                     self._recovery_attempted.clear()
                 self._recovery_attempted.add(track_key)
+
+                # Cluster Node Failover: switch to a healthy alternate node if available
+                from voicelink.pool import NodePool
+                alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != player._node]
+                if alt_nodes:
+                    target_node = alt_nodes[0]
+                    func.logger.warning(f"[LoadFailed Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
+                    try:
+                        await player.change_node(target_node._identifier)
+                    except Exception as fn_err:
+                        func.logger.debug(f"[LoadFailed Failover] change_node failed: {fn_err}")
+
                 clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
                 author = getattr(track, "author", "")
                 base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
@@ -286,11 +298,25 @@ class Listeners(commands.Cog):
                             self._recovery_attempted.add(id(alt))
                             if track:
                                 track._recovered = True
+                            alt._recovered = True
                             func.logger.info(f"[Playback Recovery] Seamlessly playing fallback ({recovery_query}): {alt.title}")
                             await player.play(alt)
                             return
                     except Exception as rec_err:
                         func.logger.warning(f"[Playback Recovery] Fallback failed on {recovery_query}: {rec_err}")
+
+                try:
+                    from music_bot.services.resolver_service import AudioResolver
+                    res_list = await AudioResolver.search(base_q, limit=1)
+                    if res_list and res_list[0].get("url"):
+                        direct_tracks = await player.get_tracks(res_list[0]["url"], requester=getattr(track, "requester", None))
+                        if direct_tracks:
+                            d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
+                            d_trk._recovered = True
+                            await player.play(d_trk)
+                            return
+                except Exception:
+                    pass
             await asyncio.sleep(0.05)
 
         # Feature 4: Clear Voice Channel Status and reset bot presence when queue finishes
@@ -321,7 +347,7 @@ class Listeners(commands.Cog):
 
     @commands.Cog.listener()
     async def on_voicelink_track_stuck(self, player: voicelink.Player, track, threshold: float = 0):
-        """Recover a stuck track seamlessly via SoundCloud before advancing."""
+        """Recover a stuck track seamlessly via multi-node cluster failover before advancing."""
         import re
         track_key = id(track) if track else None
         recovered = False
@@ -330,6 +356,17 @@ class Listeners(commands.Cog):
             if len(self._recovery_attempted) > 2048:
                 self._recovery_attempted.clear()
             self._recovery_attempted.add(track_key)
+
+            from voicelink.pool import NodePool
+            alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != player._node]
+            if alt_nodes:
+                target_node = alt_nodes[0]
+                func.logger.warning(f"[Stuck Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
+                try:
+                    await player.change_node(target_node._identifier)
+                except Exception as fn_err:
+                    func.logger.debug(f"[Stuck Failover] change_node failed: {fn_err}")
+
             clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
             author = getattr(track, "author", "")
             base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
@@ -349,6 +386,20 @@ class Listeners(commands.Cog):
                             break
                 except Exception as rec_err:
                     func.logger.warning(f"[Stuck Recovery] Failed for '{getattr(track, 'title', '')}' on {recovery_query}: {rec_err}")
+
+            if not recovered:
+                try:
+                    from music_bot.services.resolver_service import AudioResolver
+                    res_list = await AudioResolver.search(base_q, limit=1)
+                    if res_list and res_list[0].get("url"):
+                        direct_tracks = await player.get_tracks(res_list[0]["url"], requester=getattr(track, "requester", None))
+                        if direct_tracks:
+                            d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
+                            d_trk._recovered = True
+                            await player.play(d_trk, start=getattr(player, "position", 0))
+                            recovered = True
+                except Exception:
+                    pass
 
         if recovered:
             player._track_is_stuck = False
@@ -370,17 +421,22 @@ class Listeners(commands.Cog):
             if len(self._recovery_attempted) > 2048:
                 self._recovery_attempted.clear()
             self._recovery_attempted.add(track_key)
+
+            from voicelink.pool import NodePool
+            alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != player._node]
+            if alt_nodes:
+                target_node = alt_nodes[0]
+                func.logger.warning(f"[Exception Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
+                try:
+                    await player.change_node(target_node._identifier)
+                except Exception as fn_err:
+                    func.logger.debug(f"[Exception Failover] change_node failed: {fn_err}")
+
             clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
             author = getattr(track, "author", "")
             base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
-            err_str = str(error).lower() if error else ""
-            source = str(getattr(track, "source", "")).lower()
 
-            # If SoundCloud stream had no format, failover to YouTube Music first, then SoundCloud fallback
-            if "soundcloud" in err_str or source == "soundcloud":
-                queries = [f"ytmsearch:{base_q}", f"ytsearch:{base_q}"]
-            else:
-                queries = [f"scsearch:{base_q}", f"ytmsearch:{base_q}"]
+            queries = [f"ytmsearch:{base_q}", f"ytsearch:{base_q}", f"scsearch:{base_q}"]
 
             for recovery_query in queries:
                 func.logger.info(f"[Recovery] Attempting stream recovery for '{getattr(track, 'title', '')}' via {recovery_query}")
@@ -391,12 +447,27 @@ class Listeners(commands.Cog):
                         if alt and getattr(alt, "track_id", None) and alt is not track:
                             if track:
                                 track._recovered = True
+                            alt._recovered = True
                             await player.play(alt)
                             recovered = True
                             func.logger.info(f"[Recovery] Succeeded! Playing recovered track: {alt.title}")
                             break
                 except Exception as rec_err:
                     func.logger.warning(f"[Recovery] Failed for '{getattr(track, 'title', 'unknown track')}' on {recovery_query}: {rec_err}")
+
+            if not recovered:
+                try:
+                    from music_bot.services.resolver_service import AudioResolver
+                    res_list = await AudioResolver.search(base_q, limit=1)
+                    if res_list and res_list[0].get("url"):
+                        direct_tracks = await player.get_tracks(res_list[0]["url"], requester=getattr(track, "requester", None))
+                        if direct_tracks:
+                            d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
+                            d_trk._recovered = True
+                            await player.play(d_trk)
+                            recovered = True
+                except Exception:
+                    pass
 
         # A successful fallback owns the player now. Do not clear its current track
         # or call do_next(), otherwise the recovered song is immediately skipped.

@@ -272,8 +272,8 @@ def test_sound_stage_description_layout_no_wrap():
 
     embed = Player.build_embed(player, current_track=track)
     assert embed.description is not None
-    # Verify 24/7 is on requester line and not causing Hype/Auto DJ to break
-    assert "• 📻 `24/7`" in embed.description
+    # Verify requester line is clean and not causing Hype/Auto DJ to break
+    assert "> 🎧 **Requester:** <@98765>" in embed.description
     assert "💖 **Hype:** `0` • ♾️ **Auto DJ:** `On`" in embed.description
     assert "`0:01`" in embed.description
     assert "`4:19`" in embed.description

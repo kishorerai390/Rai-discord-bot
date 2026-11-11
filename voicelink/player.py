@@ -865,7 +865,7 @@ class Player(VoiceProtocol):
                 f"### [{track_title}](<{track_url}>)\n" if track_url else f"### **{track_title}**\n"
             ) + (
                 f"> 👤 **Artist:** `{author}`\n"
-                f"> 🎧 **Requester:** {req_mention} • 📻 `24/7`\n\n"
+                f"> 🎧 **Requester:** {req_mention}\n\n"
                 f"`{pos_str}` {bar} `{dur_str}`\n"
                 f"💖 **Hype:** `{hype}` • ♾️ **Auto DJ:** `{auto_state}`\n\n"
                 f"💬 **Rem ({p_display}):**\n> *{quote}*"
@@ -1228,18 +1228,28 @@ class Player(VoiceProtocol):
                             except Exception:
                                 pass
                         if consecutive >= 3:
-                            self._logger.warning(f"Rapid skip cascade stopped in {self.guild.id} after {consecutive} failures. Switching to fallback node.")
+                            self._logger.warning(f"Rapid skip cascade detected in {self.guild.id} after {consecutive} failures. Switching player to healthy fallback node.")
                             self._consecutive_play_failures = 0
                             from .pool import NodePool
                             alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node]
                             if alt_nodes:
                                 try:
                                     await self.change_node(alt_nodes[0]._identifier)
-                                except Exception:
-                                    pass
-                            return
-                        await asyncio.sleep(0.5)
-                        continue
+                                    # Seamlessly retry playing the current track on the newly connected node!
+                                    try:
+                                        search_q = f"ytmsearch:{track.title} {track.author}"
+                                        cands = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
+                                        if cands:
+                                            new_t = cands[0] if isinstance(cands, list) else cands
+                                            await self.play(new_t, start=track.position)
+                                            self._consecutive_play_failures = 0
+                                            break
+                                    except Exception:
+                                        pass
+                                except Exception as fn_err:
+                                    self._logger.debug(f"change_node fallback error: {fn_err}")
+                            await asyncio.sleep(0.5)
+                            continue
 
 
 
@@ -1554,9 +1564,9 @@ class Player(VoiceProtocol):
     async def _progress_ticker_loop(self):
         """Periodically refreshes the elapsed time and scrubber bar on the controller message."""
         try:
-            while self.is_playing and not getattr(self, "_is_dead", False):
+            while (self.is_playing or self.current) and not getattr(self, "_is_dead", False):
                 await asyncio.sleep(5)
-                if not self.is_playing or self.is_paused or not self.controller or not self.current:
+                if not self.current or self.is_paused or not self.controller:
                     continue
                 if getattr(self, "_updating", False):
                     continue
@@ -1970,7 +1980,7 @@ class Player(VoiceProtocol):
 
                 async with sem:
 
-                    for prefix in ("ytsearch:", "scsearch:"):
+                    for prefix in ("ytmsearch:", "ytsearch:", "scsearch:"):
 
                         cands = await _search_candidates(f"{prefix}{sp_t.search_query}")
 
