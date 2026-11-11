@@ -453,46 +453,35 @@ class Player(VoiceProtocol):
 
 
     @property
-
     def position(self) -> float:
-
         """Property which returns the player's position in a track in milliseconds"""
-
-        if not self.is_playing or not self._current:
-
+        if not self._current:
             return 0
 
+        discord_connected = bool(getattr(getattr(getattr(self.guild, "me", None), "voice", None), "channel", None))
+        if not (self._is_connected or discord_connected):
+            return 0
 
+        last_pos = self._last_position if self._last_position is not None else 0
+        last_upd = self._last_update if self._last_update is not None else (time.time() * 1000)
 
         if self.is_paused:
+            return min(last_pos, getattr(self._current, "length", 0) or 0)
 
-            return min(self._last_position, self._current.length)
+        difference = max(0, (time.time() * 1000) - last_upd)
+        position = last_pos + difference
 
+        trk_len = getattr(self._current, "length", 0) or 0
+        if trk_len > 0 and position > trk_len:
+            return trk_len
 
-
-        difference = (time.time() * 1000) - self._last_update
-
-        position = self._last_position + difference
-
-
-
-        if position > self._current.length:
-
-            return 0
-
-
-
-        return min(position, self._current.length)
-
-
+        return position
 
     @property
-
     def is_playing(self) -> bool:
-
         """Property which returns whether or not the player is actively playing a track."""
-
-        return self._is_connected and self._current is not None
+        discord_connected = bool(getattr(getattr(getattr(self.guild, "me", None), "voice", None), "channel", None))
+        return (self._is_connected or discord_connected) and self._current is not None
 
 
 
@@ -974,7 +963,8 @@ class Player(VoiceProtocol):
         discord_connected = bool(getattr(getattr(getattr(self.guild, "me", None), "voice", None), "channel", None))
         self._is_connected = bool(state.get("connected")) or discord_connected
 
-        self._last_position = state.get("position")
+        if state.get("position") is not None:
+            self._last_position = state.get("position")
 
         self._ping = state.get("ping")
 
@@ -2194,6 +2184,9 @@ class Player(VoiceProtocol):
         try:
             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
             self._current = track
+            self._last_position = int(start or 0)
+            self._last_update = time.time() * 1000
+            self._is_connected = True
             return self._current
         except Exception as e:
             err_str = str(e).lower()
