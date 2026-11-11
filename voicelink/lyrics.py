@@ -233,6 +233,25 @@ class Lrclib(LyricsPlatform):
     def __init__(self):
         self.base_url: str = "https://lrclib.net/api/"
 
+    @staticmethod
+    def parse_lrc(lrc_text: str) -> list[dict]:
+        """Parses LRC timestamped format into sorted {time, text} cue objects."""
+        if not lrc_text:
+            return []
+        import re
+        cues = []
+        for line in lrc_text.splitlines():
+            line = line.strip()
+            match = re.match(r'\[(\d+):(\d+(?:\.\d+)?)\](.*)', line)
+            if match:
+                minutes = int(match.group(1))
+                seconds = float(match.group(2))
+                text = match.group(3).strip()
+                time_ms = int((minutes * 60 + seconds) * 1000)
+                if text:
+                    cues.append({"time": time_ms, "text": text})
+        return sorted(cues, key=lambda c: c["time"])
+
     async def get(self, url, params: dict = None) -> list[dict]:
         try:
             async with aiohttp.ClientSession() as session:
@@ -243,11 +262,23 @@ class Lrclib(LyricsPlatform):
         except:
             return []
         
-    async def get_lyrics(self, title: str, artist: str) -> Optional[dict[str, str]]:
-        params = {"q": title}
+    async def get_lyrics(self, title: str, artist: str = "") -> Optional[dict]:
+        params = {"q": f"{title} {artist}".strip() if artist else title}
         result = await self.get(self.base_url + "search", params)
-        if result:
-            return {"default": result[0].get("plainLyrics", "")}
+        if not result and artist:
+            result = await self.get(self.base_url + "search", {"q": title})
+        if result and len(result) > 0:
+            match = result[0]
+            plain = match.get("plainLyrics") or ""
+            synced = match.get("syncedLyrics") or ""
+            cues = self.parse_lrc(synced)
+            return {
+                "default": plain or (synced if not plain else ""),
+                "synced": synced,
+                "cues": cues,
+                "is_synced": bool(cues)
+            }
+        return None
 
 """
 Strvm/musicxmatch-api: a reverse engineered API wrapper for MusicXMatch  

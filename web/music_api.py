@@ -1939,6 +1939,34 @@ class MusicApiRouter:
                         limit_txt = "100 songs (Rem Premium)" if is_prem else "25 songs (Free)"
                         return json_success({"action_id": action_id, "action": action, "status": "AUTODJ_TOGGLED", "enabled": check, "limit": 100 if is_prem else 25, "message": f"Autoplay {'enabled (Limit: ' + limit_txt + ')' if check else 'disabled'} 🤖"})
 
+                    elif action in ("SET_EQ", "EQUALIZER"):
+                        from voicelink.filters import Equalizer
+                        raw_bands = payload.get("bands", [])
+                        levels = []
+                        if isinstance(raw_bands, dict):
+                            for b, g in raw_bands.items():
+                                try:
+                                    levels.append((int(b), float(g)))
+                                except (ValueError, TypeError):
+                                    pass
+                        elif isinstance(raw_bands, list):
+                            for item in raw_bands:
+                                if isinstance(item, (list, tuple)) and len(item) >= 2:
+                                    levels.append((int(item[0]), float(item[1])))
+                                elif isinstance(item, dict) and "band" in item and "gain" in item:
+                                    levels.append((int(item["band"]), float(item["gain"])))
+                        
+                        if levels and hasattr(vl_player, "add_filter"):
+                            try:
+                                eq_filter = Equalizer(levels=levels)
+                                await vl_player.add_filter(eq_filter)
+                            except Exception as eq_err:
+                                logger.warning(f"Error applying equalizer: {eq_err}")
+                        
+                        await self.db.mark_web_action_completed(action_id, {"status": "eq_applied", "bands": len(levels)})
+                        self._broadcast_music_update(str(guild_id_val), action, extra={"bands": len(levels)})
+                        return json_success({"action_id": action_id, "action": action, "status": "EQ_APPLIED", "message": "Custom 10-Band Equalizer active 🎚️"})
+
                     elif action in ("SET_FILTER", "FILTER"):
                         filter_name = str(payload.get("filter", "flat")).lower().strip()
                         from voicelink import Filters
@@ -1991,6 +2019,53 @@ class MusicApiRouter:
                         await self.db.mark_web_action_completed(action_id, {"status": "loop_set", "mode": mode_str})
                         self._broadcast_music_update(str(guild_id_val), action)
                         return json_success({"action_id": action_id, "action": action, "status": "LOOP_SET", "mode": mode_str, "message": f"Repeat mode: {mode_str} 🔁"})
+
+                    elif action in ("GET_LYRICS", "LYRICS"):
+                        curr_t = getattr(vl_player, "current", None)
+                        if not curr_t:
+                            return json_success({"synced": False, "cues": [], "plain": "No track is currently playing.", "title": ""})
+                        from voicelink.lyrics import Lrclib
+                        lrclib = Lrclib()
+                        lyr_data = await lrclib.get_lyrics(curr_t.title, curr_t.author)
+                        cues = lyr_data.get("cues", []) if lyr_data else []
+                        plain = lyr_data.get("default", "") if lyr_data else "No lyrics found."
+                        return json_success({
+                            "synced": bool(cues),
+                            "cues": cues,
+                            "plain": plain,
+                            "title": curr_t.title,
+                            "artist": curr_t.author,
+                            "position_ms": getattr(vl_player, "position", 0)
+                        })
+
+                    elif action in ("VIBE_STUDIO", "GENERATE_VIBE"):
+                        vibe_prompt = str(payload.get("prompt", "")).strip()
+                        if not vibe_prompt:
+                            return json_error("EMPTY_PROMPT", "Please describe a vibe or mood for AI Vibe Studio.", 400)
+                        vibe_q = f"ytmsearch:{vibe_prompt} songs mix"
+                        requester = g.get_member(int(user_id)) if user_id else g.me
+                        vibe_tracks = await vl_player.get_tracks(vibe_q, requester=requester or g.me)
+                        if not vibe_tracks:
+                            vibe_tracks = await vl_player.get_tracks(f"ytsearch:{vibe_prompt} audio", requester=requester or g.me)
+                        
+                        if vibe_tracks:
+                            track_list = vibe_tracks.tracks if hasattr(vibe_tracks, "tracks") else (vibe_tracks if isinstance(vibe_tracks, list) else [vibe_tracks])
+                            selected_tracks = track_list[:15]
+                            await vl_player.add_track(selected_tracks, duplicate=True)
+                            if not vl_player.is_playing:
+                                await vl_player.do_next()
+                            await self.db.mark_web_action_completed(action_id, {"status": "vibe_queued", "prompt": vibe_prompt, "count": len(selected_tracks)})
+                            self._broadcast_music_update(str(guild_id_val), action, extra={"prompt": vibe_prompt, "count": len(selected_tracks)})
+                            return json_success({
+                                "action_id": action_id,
+                                "action": action,
+                                "status": "VIBE_QUEUED",
+                                "prompt": vibe_prompt,
+                                "count": len(selected_tracks),
+                                "message": f"Queued {len(selected_tracks)} tracks for vibe '{vibe_prompt}' 🔮✨"
+                            })
+                        else:
+                            return json_error("NO_VIBE_TRACKS", f"Could not find music matching vibe '{vibe_prompt}'.", 404)
 
                     elif action == "CLEAR":
                         if hasattr(vl_player, "queue"):

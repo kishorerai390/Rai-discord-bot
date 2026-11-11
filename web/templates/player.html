@@ -164,21 +164,49 @@
           {% endfor %}
         </div>
       </div>
+
+      <!-- 10-Band Studio Equalizer -->
+      <div class="rounded-2xl bg-surface-200 border border-surface-400 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-slate-300 flex items-center gap-2">
+            <i class="fa-solid fa-wave-square text-purple-400"></i> 10-Band Studio EQ
+          </h3>
+          <div class="flex items-center gap-1">
+            <button id="eq-preset-bass" class="px-2 py-0.5 rounded bg-surface-300 hover:bg-surface-400 text-[10px] text-slate-300">Bass</button>
+            <button id="eq-preset-vocal" class="px-2 py-0.5 rounded bg-surface-300 hover:bg-surface-400 text-[10px] text-slate-300">Vocal</button>
+            <button id="eq-preset-flat" class="px-2 py-0.5 rounded bg-surface-300 hover:bg-surface-400 text-[10px] text-slate-300">Flat</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-5 sm:grid-cols-10 gap-1.5 items-end h-32 pt-2 px-1 bg-surface-300/40 rounded-xl border border-surface-400/50">
+          {% set eq_freqs = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'] %}
+          {% for f in eq_freqs %}
+          <div class="flex flex-col items-center h-full justify-between">
+            <span class="text-[9px] text-purple-400 font-mono" id="eq-val-{{ loop.index0 }}">0dB</span>
+            <input type="range" min="-10" max="10" value="0" step="1"
+                   class="eq-slider w-20 -rotate-90 origin-center my-6 h-1 cursor-pointer accent-purple-500"
+                   data-band="{{ loop.index0 }}" id="eq-band-{{ loop.index0 }}" />
+            <span class="text-[9px] text-slate-500 font-mono mt-1">{{ f }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
     </div>
 
-    <!-- ── Right: Queue ───────────────────────────────────────── -->
+    <!-- ── Right: Queue & Live Karaoke ───────────────────────── -->
     <div class="lg:col-span-3">
       <div class="rounded-2xl bg-surface-200 border border-surface-400 h-full flex flex-col" style="max-height: 80vh;">
 
-        <!-- Queue header -->
+        <!-- Header with Queue & Karaoke Tabs -->
         <div class="flex items-center justify-between p-4 border-b border-surface-400">
-          <div class="flex items-center gap-2">
-            <h3 class="font-semibold text-white text-sm">Queue</h3>
-            <span class="badge badge-sm bg-surface-400 text-slate-400 border-0" id="queue-count">
-              {{ player.queue | length }} track{{ 's' if player.queue | length != 1 else '' }}
-            </span>
+          <div class="flex items-center gap-3">
+            <button id="tab-btn-queue" class="font-semibold text-white text-sm border-b-2 border-brand-500 pb-0.5 transition">
+              Queue <span class="badge badge-sm bg-surface-400 text-slate-300 ml-1 border-0" id="queue-count">{{ player.queue | length }}</span>
+            </button>
+            <button id="tab-btn-lyrics" class="font-semibold text-slate-400 hover:text-slate-200 text-sm pb-0.5 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-microphone-lines text-purple-400 text-xs"></i> Karaoke Lyrics
+            </button>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1" id="queue-header-actions">
             <button id="clear-queue-btn" title="Clear queue"
                     class="btn btn-xs btn-ghost text-slate-500 hover:text-red-400">
               <i class="fa-solid fa-trash-can text-xs"></i>
@@ -186,8 +214,22 @@
           </div>
         </div>
 
+        <!-- ✨ AI Vibe Studio Bar -->
+        <div class="p-3 bg-gradient-to-r from-purple-900/20 via-brand-900/10 to-transparent border-b border-surface-400">
+          <div class="flex items-center gap-2">
+            <div class="relative flex-1">
+              <i class="fa-solid fa-wand-magic-sparkles absolute left-3 top-1/2 -translate-y-1/2 text-purple-400 text-xs"></i>
+              <input id="vibe-studio-input" type="text" placeholder="AI Vibe: 'rainy night in Chennai', 'anime gym'…"
+                     class="w-full pl-8 pr-3 py-1.5 bg-surface-300 border border-purple-500/30 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-purple-500 transition" />
+            </div>
+            <button id="vibe-studio-btn" class="btn btn-sm bg-gradient-to-r from-purple-600 to-brand-600 hover:from-purple-500 hover:to-brand-500 text-white text-xs px-3 shadow-md shadow-purple-900/40">
+              <i class="fa-solid fa-sparkles text-xs"></i> Vibe Queue
+            </button>
+          </div>
+        </div>
+
         <!-- Add to queue input -->
-        <div class="p-3 border-b border-surface-400">
+        <div class="p-3 border-b border-surface-400" id="add-track-container">
           <div class="flex gap-2">
             <div class="relative flex-1">
               <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
@@ -200,7 +242,7 @@
           </div>
         </div>
 
-        <!-- Queue list (Sortable) -->
+        <!-- View 1: Queue list -->
         <div class="flex-1 overflow-y-auto p-2 space-y-1" id="queue-list">
           {% if player.queue %}
           {% for i, track in enumerate(player.queue) %}
@@ -246,6 +288,14 @@
           </div>
           {% endif %}
         </div>
+
+        <!-- View 2: Live Lyrics & Karaoke -->
+        <div class="flex-1 overflow-y-auto p-6 space-y-4 hidden flex-col items-center text-center select-none" id="lyrics-view">
+          <div id="lyrics-loading" class="text-slate-500 text-sm flex items-center gap-2 my-auto">
+            <i class="fa-solid fa-spinner fa-spin text-purple-400"></i> Fetching live synchronized lyrics…
+          </div>
+          <div id="lyrics-content" class="w-full space-y-3 py-6 hidden"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -264,6 +314,19 @@
   .waveform-bar {
     height: 20%;
     animation: wave 1.2s ease-in-out infinite;
+  }
+  .lyric-line {
+    transition: all 0.25s ease-out;
+    opacity: 0.35;
+    font-size: 0.95rem;
+    cursor: default;
+  }
+  .lyric-line.active {
+    opacity: 1;
+    transform: scale(1.05);
+    color: #c084fc;
+    font-weight: 700;
+    text-shadow: 0 0 18px rgba(192, 132, 252, 0.65);
   }
 </style>
 {% endblock %}

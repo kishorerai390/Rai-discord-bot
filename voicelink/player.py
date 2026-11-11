@@ -3013,9 +3013,40 @@ class Player(VoiceProtocol):
 
         tracks = await track.get_recommendations(self._node)
 
+        # Smart Vibe Clustering: Enhance recommendations with room energy and cultural context
+        if not tracks or len(tracks) < 5:
+            title_low = getattr(track, "title", "").lower()
+            author_low = getattr(track, "author", "").lower()
+            hype = getattr(self, "hype_count", 0)
+            personality = getattr(self, "maid_personality", "maid")
+
+            vibe_tag = ""
+            if hype >= 5 or personality == "hype":
+                vibe_tag = "upbeat energetic"
+            elif personality == "chill" or getattr(self, "is_247", False):
+                vibe_tag = "chill acoustic lo-fi"
+
+            lang_anchor = ""
+            if any(k in title_low or k in author_low for k in ("tamil", "anirudh", "sai abhyankkar", "ar rahman", "harris", "yuvan")):
+                lang_anchor = "tamil songs official"
+            elif any(k in title_low or k in author_low for k in ("hindi", "arijit", "pritam", "shreya ghoshal", "bollywood")):
+                lang_anchor = "hindi songs"
+            elif any(k in title_low or k in author_low for k in ("anime", "ost", "yoasobi", "lisa", "radwimps", "j-pop", "jpop")):
+                lang_anchor = "anime ost jpop"
+
+            query_parts = [p for p in (lang_anchor or f"{track.author} songs", vibe_tag) if p]
+            cluster_q = f"ytmsearch:{' '.join(query_parts)}".strip()
+            try:
+                cluster_res = await self._node.get_tracks(cluster_q, requester=getattr(track, "requester", None))
+                if cluster_res:
+                    c_tracks = cluster_res.tracks if hasattr(cluster_res, "tracks") else (cluster_res if isinstance(cluster_res, list) else [cluster_res])
+                    tracks = (tracks or []) + [t for t in c_tracks if getattr(t, "title", "") != getattr(track, "title", "")]
+            except Exception as e:
+                self._logger.debug(f"Smart vibe recommendation fallback: {e}")
+
         if tracks:
             # Filter out amateur DJ remixes and bootlegs from autoplay recommendations
-            remix_keywords = ("remix", "dj ", "mashup", "slowed", "sped up", "reverb", "bass boosted", "bootleg")
+            remix_keywords = ("remix", "dj ", "dj-", "(dj", "[dj", "mashup", "slowed", "sped up", "reverb", "bass boosted", "bootleg", "club mix")
             clean_tracks = [
                 t for t in tracks
                 if not any(rk in getattr(t, "title", "").lower() or rk in getattr(t, "author", "").lower() for rk in remix_keywords)

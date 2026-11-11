@@ -432,14 +432,54 @@ class Lyrics(ControlButton):
         title = self.player.current.title
         artist = self.player.current.author
         
-        lyrics_platform = voicelink.LYRICS_PLATFORMS.get(Config().lyrics_platform)
-        if lyrics_platform:
-            lyrics = await lyrics_platform().get_lyrics(title, artist)
-            if not lyrics:
-                return await self.send(interaction, "lyrics.notFound", ephemeral=True)
+        lyrics_platform_cls = voicelink.LYRICS_PLATFORMS.get(Config().lyrics_platform) or voicelink.LYRICS_PLATFORMS.get("lrclib")
+        lyrics = None
+        if lyrics_platform_cls:
+            try:
+                lyrics = await lyrics_platform_cls().get_lyrics(title, artist)
+            except Exception:
+                lyrics = None
+        if not lyrics:
+            lrclib_cls = voicelink.LYRICS_PLATFORMS.get("lrclib")
+            if lrclib_cls:
+                try:
+                    lyrics = await lrclib_cls().get_lyrics(title, artist)
+                except Exception:
+                    lyrics = None
 
-            view = LyricsView(name=title, source={_: re.findall(r'.*\n(?:.*\n){,22}', v or "") for _, v in lyrics.items()}, author=interaction.user)
-            view.response = await self.send_embed(interaction, await view.build_embed(), view=view, ephemeral=True)
+        if not lyrics or not lyrics.get("default"):
+            return await self.send(interaction, "lyrics.notFound", ephemeral=True)
+
+        # Karaoke live cue highlighting if synchronized lyrics exist
+        cues = lyrics.get("cues", [])
+        if cues and hasattr(self.player, "position"):
+            pos = self.player.position
+            cur_idx = -1
+            for i, c in enumerate(cues):
+                if c["time"] <= pos:
+                    cur_idx = i
+                else:
+                    break
+            if cur_idx >= 0:
+                start_i = max(0, cur_idx - 3)
+                end_i = min(len(cues), cur_idx + 4)
+                karaoke_lines = []
+                for i in range(start_i, end_i):
+                    line_txt = cues[i]["text"]
+                    if i == cur_idx:
+                        karaoke_lines.append(f"▶ **【 {line_txt} 】** ◀")
+                    else:
+                        karaoke_lines.append(f"   *{line_txt}*")
+                karaoke_embed = discord.Embed(
+                    title=f"🎤 Karaoke HUD — {title[:80]}",
+                    description="\n".join(karaoke_lines),
+                    color=0x8B5CF6
+                )
+                karaoke_embed.set_footer(text=f"Live sync at {format_ms(pos)} • {artist[:40]}")
+                return await interaction.followup.send(embed=karaoke_embed, ephemeral=True)
+
+        view = LyricsView(name=title, source={_: re.findall(r'.*\n(?:.*\n){,22}', v or "") for _, v in lyrics.items() if isinstance(v, str)}, author=interaction.user)
+        view.response = await self.send_embed(interaction, await view.build_embed(), view=view, ephemeral=True)
 
 class Tracks(ControlSelect):
     def __init__(self, player: "voicelink.Player", btn_data, **kwargs):
@@ -649,7 +689,7 @@ class DSPStudioButton(ControlButton):
                 super().__init__(timeout=60)
                 self.player = player
 
-            @discord.ui.button(label="⚡ Bass Boost", style=discord.ButtonStyle.primary)
+            @discord.ui.button(label="⚡ Bass Boost", style=discord.ButtonStyle.primary, row=0)
             async def toggle_bass(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
                 from voicelink.filters import Equalizer
                 if self.player.filters.has_filter(filter_tag="boost"):
@@ -659,7 +699,7 @@ class DSPStudioButton(ControlButton):
                     await self.player.add_filter(Equalizer.boost(), requester=btn_interaction.user)
                     await btn_interaction.response.send_message("⚡ Deep Bass Boost activated!", ephemeral=True)
 
-            @discord.ui.button(label="🌙 Nightcore", style=discord.ButtonStyle.secondary)
+            @discord.ui.button(label="🌙 Nightcore", style=discord.ButtonStyle.secondary, row=0)
             async def toggle_nc(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
                 from voicelink.filters import Timescale
                 if self.player.filters.has_filter(filter_tag="nightcore"):
@@ -669,7 +709,7 @@ class DSPStudioButton(ControlButton):
                     await self.player.add_filter(Timescale.nightcore(), requester=btn_interaction.user)
                     await btn_interaction.response.send_message("🌙 Anime Nightcore speed activated!", ephemeral=True)
 
-            @discord.ui.button(label="🎧 8D Spatial", style=discord.ButtonStyle.success)
+            @discord.ui.button(label="🎧 8D Spatial", style=discord.ButtonStyle.success, row=0)
             async def toggle_8d(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
                 from voicelink.filters import Rotation
                 if self.player.filters.has_filter(filter_tag="8d"):
@@ -679,7 +719,37 @@ class DSPStudioButton(ControlButton):
                     await self.player.add_filter(Rotation.nightD(), requester=btn_interaction.user)
                     await btn_interaction.response.send_message("🎧 8D 360-Degree Audio activated!", ephemeral=True)
 
-            @discord.ui.button(label="🧹 Reset Audio", style=discord.ButtonStyle.danger)
+            @discord.ui.button(label="🌊 Vaporwave", style=discord.ButtonStyle.secondary, row=1)
+            async def toggle_vapor(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
+                from voicelink.filters import Timescale
+                if self.player.filters.has_filter(filter_tag="vaporwave"):
+                    await self.player.remove_filter(filter_tag="vaporwave", requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🌊 Vaporwave disabled.", ephemeral=True)
+                else:
+                    await self.player.add_filter(Timescale.vaporwave(), requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🌊 Slowed & Reverb Vaporwave activated!", ephemeral=True)
+
+            @discord.ui.button(label="🕯️ Lo-Fi Warm", style=discord.ButtonStyle.secondary, row=1)
+            async def toggle_lofi(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
+                from voicelink.filters import LowPass
+                if self.player.filters.has_filter(filter_tag="lowpass"):
+                    await self.player.remove_filter(filter_tag="lowpass", requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🕯️ Lo-Fi filter disabled.", ephemeral=True)
+                else:
+                    await self.player.add_filter(LowPass(smoothing=25.0), requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🕯️ Late Night Lo-Fi warm low-pass filter active!", ephemeral=True)
+
+            @discord.ui.button(label="🎤 Karaoke Mode", style=discord.ButtonStyle.primary, row=1)
+            async def toggle_karaoke(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
+                from voicelink.filters import Karaoke
+                if self.player.filters.has_filter(filter_tag="karaoke"):
+                    await self.player.remove_filter(filter_tag="karaoke", requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🎤 Karaoke filter disabled.", ephemeral=True)
+                else:
+                    await self.player.add_filter(Karaoke(level=1.0, mono_level=0.8, filter_band=220.0, filter_width=100.0), requester=btn_interaction.user)
+                    await btn_interaction.response.send_message("🎤 Karaoke vocal suppressor activated! Sing along! ✨", ephemeral=True)
+
+            @discord.ui.button(label="🧹 Reset Audio", style=discord.ButtonStyle.danger, row=2)
             async def reset_all(self, btn_interaction: discord.Interaction, button: discord.ui.Button):
                 await self.player.reset_filter(requester=btn_interaction.user)
                 await btn_interaction.response.send_message("🧹 All DSP filters cleared to flat master audio.", ephemeral=True)
