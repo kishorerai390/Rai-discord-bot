@@ -106,6 +106,9 @@ async def handle_action(guild_id: str, ws: WebSocket, msg: dict):
         "clear":        _action_clear,
         "filter":       _action_filter,
         "like":         _action_like,
+        "jam_reaction": _action_jam_reaction,
+        "bump":         _action_bump,
+        "upvote":       _action_bump,
     }
 
     handler = handlers.get(action)
@@ -200,6 +203,18 @@ async def _action_filter(guild_id: str, ws: WebSocket, msg: dict):
 
 async def _action_like(guild_id: str, ws: WebSocket, msg: dict):
     await _bot_command(guild_id, "like")
+
+
+async def _action_jam_reaction(guild_id: str, ws: WebSocket, msg: dict):
+    emoji = msg.get("emoji", "🔥")
+    user = msg.get("user", "Collaborator")
+    await manager.broadcast(guild_id, {"type": "jam_reaction", "emoji": emoji, "user": user})
+
+
+async def _action_bump(guild_id: str, ws: WebSocket, msg: dict):
+    idx = int(msg.get("index", 0))
+    result = await _bot_command(guild_id, "bump", index=idx)
+    await manager.broadcast(guild_id, {"type": "state", "data": result})
 
 
 # ── Bot integration stubs ──────────────────────────────────────────

@@ -118,6 +118,11 @@ class Listeners(commands.Cog):
         await self.bot.wait_until_ready()
         for n in Config().nodes.values():
             self.bot.loop.create_task(self._connect_node(n))
+        try:
+            from voicelink.pool import NodePool
+            NodePool.start_sentinel_watchdog(self.bot)
+        except Exception as e:
+            func.logger.debug(f"[Sentinel] Watchdog init error: {e}")
 
     async def restore_last_session_players(self) -> None:
         """Re-establish connections for players from the last session."""

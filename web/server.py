@@ -691,6 +691,36 @@ class RaiCommunityOSServer:
         if public_dir.exists():
             app.router.add_static("/public", str(public_dir))
 
+        # Discord Activity & In-Voice Player Assets
+        activity_dist = Path(__file__).resolve().parent.parent / "discord-activity" / "client" / "dist"
+        if activity_dist.exists():
+            activity_assets = activity_dist / "assets"
+            if activity_assets.exists():
+                app.router.add_static("/activity/assets", str(activity_assets))
+                try:
+                    app.router.add_static("/assets", str(activity_assets))
+                except Exception:
+                    pass
+
+            async def handle_activity(request: web.Request) -> web.Response:
+                index_path = activity_dist / "index.html"
+                if index_path.exists():
+                    return web.Response(text=index_path.read_text(encoding="utf-8"), content_type="text/html")
+                return web.Response(text="<h1>Rem Activity is ready</h1>", content_type="text/html")
+
+            app.router.add_get("/activity", handle_activity)
+            app.router.add_get("/activity/", handle_activity)
+
+        async def handle_nodes_status(request: web.Request) -> web.Response:
+            try:
+                from voicelink.pool import NodePool
+                telemetry = NodePool.get_nodes_telemetry()
+                return web.json_response({"success": True, "data": telemetry})
+            except Exception as e:
+                return web.json_response({"success": False, "error": str(e)}, status=500)
+
+        app.router.add_get("/api/music/nodes/status", handle_nodes_status)
+
         # Fallback SPA routing for direct navigation and browser refresh (e.g. /search, /queue)
         async def fallback_spa(request: web.Request) -> web.Response:
             if request.path.startswith("/api/"):

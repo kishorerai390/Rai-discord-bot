@@ -33,13 +33,36 @@
         <span id="ws-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
         <span id="ws-label">Disconnected</span>
       </div>
+      <!-- Cluster Audio Stream Node badge -->
+      <div id="node-status-badge" class="flex items-center gap-1.5 text-xs text-slate-300 px-2.5 py-1 rounded-lg bg-surface-300 border border-surface-400" title="Audio Cluster Node">
+        <span id="node-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="node-label" class="font-mono text-[11px]">NodeLink (25ms)</span>
+      </div>
     </div>
-    <!-- Volume -->
-    <div class="hidden sm:flex items-center gap-2">
-      <i class="fa-solid fa-volume-low text-slate-500 text-sm"></i>
-      <input id="volume-slider" type="range" min="0" max="100" value="{{ player.volume | default(80) }}"
-             class="range range-xs range-primary w-24" />
-      <span id="volume-display" class="text-xs text-slate-400 w-8">{{ player.volume | default(80) }}%</span>
+    <!-- Jam Room & Sleep Timer Controls -->
+    <div class="flex items-center gap-3">
+      <button id="jam-share-btn" class="btn btn-xs bg-pink-600/30 hover:bg-pink-600/50 border-pink-500/50 text-pink-300 text-xs px-2.5 rounded-lg flex items-center gap-1.5 transition" title="Collaborative Jam Link">
+        <i class="fa-solid fa-users text-[10px]"></i> Jam Room
+      </button>
+      <div class="relative">
+        <button id="sleep-timer-btn" class="btn btn-xs bg-surface-300 hover:bg-surface-400 border-surface-400 text-slate-300 text-xs px-2.5 rounded-lg flex items-center gap-1.5 transition" title="Sleep Timer">
+          <i class="fa-solid fa-moon text-[10px] text-indigo-400"></i> <span id="sleep-timer-label">Sleep Timer</span>
+        </button>
+        <div id="sleep-timer-menu" class="hidden absolute right-0 mt-1 w-32 bg-surface-200 border border-surface-400 rounded-xl shadow-2xl p-1 z-50 text-xs">
+          <button class="sleep-opt w-full text-left px-3 py-1.5 hover:bg-surface-300 rounded-lg text-slate-300" data-mins="15">15 Minutes</button>
+          <button class="sleep-opt w-full text-left px-3 py-1.5 hover:bg-surface-300 rounded-lg text-slate-300" data-mins="30">30 Minutes</button>
+          <button class="sleep-opt w-full text-left px-3 py-1.5 hover:bg-surface-300 rounded-lg text-slate-300" data-mins="45">45 Minutes</button>
+          <button class="sleep-opt w-full text-left px-3 py-1.5 hover:bg-surface-300 rounded-lg text-slate-300" data-mins="60">60 Minutes</button>
+          <button class="sleep-opt w-full text-left px-3 py-1.5 hover:bg-red-500/20 text-red-400 rounded-lg" data-mins="0">Turn Off</button>
+        </div>
+      </div>
+      <!-- Volume -->
+      <div class="hidden sm:flex items-center gap-2">
+        <i class="fa-solid fa-volume-low text-slate-500 text-sm"></i>
+        <input id="volume-slider" type="range" min="0" max="100" value="{{ player.volume | default(80) }}"
+               class="range range-xs range-primary w-24" />
+        <span id="volume-display" class="text-xs text-slate-400 w-8">{{ player.volume | default(80) }}%</span>
+      </div>
     </div>
   </div>
 
@@ -135,6 +158,26 @@
             <input type="range" min="0" max="100" value="{{ player.volume | default(80) }}"
                    class="range range-xs range-primary flex-1" id="volume-slider-mobile" />
             <span class="text-xs text-slate-400 w-8 text-right">{{ player.volume | default(80) }}%</span>
+          </div>
+
+          <!-- Real-time Canvas Audio Spectrum Visualizer -->
+          <div class="mt-4">
+            <canvas id="audio-visualizer" class="w-full h-14 rounded-xl bg-surface-300/60 border border-surface-400/50 block shadow-inner"></canvas>
+          </div>
+
+          <!-- Live Collaborative Jam Reactions -->
+          <div class="flex items-center justify-between px-3 py-2 bg-surface-300/40 border border-surface-400/40 rounded-xl mt-3">
+            <span class="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
+              <i class="fa-solid fa-fire text-amber-400"></i> Jam Reactions:
+            </span>
+            <div class="flex items-center gap-1">
+              <button class="jam-react-btn hover:scale-125 active:scale-95 transition-transform text-base p-1" data-emoji="🔥" title="Hype Fire">🔥</button>
+              <button class="jam-react-btn hover:scale-125 active:scale-95 transition-transform text-base p-1" data-emoji="💖" title="Love">💖</button>
+              <button class="jam-react-btn hover:scale-125 active:scale-95 transition-transform text-base p-1" data-emoji="🌸" title="Cherry Blossom">🌸</button>
+              <button class="jam-react-btn hover:scale-125 active:scale-95 transition-transform text-base p-1" data-emoji="⚡" title="Electric">⚡</button>
+              <button class="jam-react-btn hover:scale-125 active:scale-95 transition-transform text-base p-1" data-emoji="👏" title="Applause">👏</button>
+              <button class="jam-react-btn hover:scale-125 active:scale-95 transition-transform text-base p-1" data-emoji="🎉" title="Party">🎉</button>
+            </div>
           </div>
         </div>
       </div>
@@ -271,6 +314,9 @@
             </div>
             <!-- Actions -->
             <div class="flex-shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+              <button class="bump-track-btn btn btn-xs btn-ghost text-slate-500 hover:text-purple-400" data-index="{{ i }}" title="Upvote / Bump to top">
+                <i class="fa-solid fa-rocket text-xs"></i>
+              </button>
               <button class="play-track-btn btn btn-xs btn-ghost text-slate-500 hover:text-white" data-index="{{ i }}" title="Play now">
                 <i class="fa-solid fa-play text-xs"></i>
               </button>
@@ -301,6 +347,7 @@
   </div>
 </div>
 {% endif %}
+<div id="reactions-container" class="fixed inset-0 pointer-events-none z-50 overflow-hidden"></div>
 {% endblock %}
 
 {% block scripts %}
@@ -327,6 +374,31 @@
     color: #c084fc;
     font-weight: 700;
     text-shadow: 0 0 18px rgba(192, 132, 252, 0.65);
+  }
+  .floating-reaction {
+    position: absolute;
+    font-size: 2.2rem;
+    pointer-events: none;
+    animation: floatUp 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    filter: drop-shadow(0 4px 12px rgba(0,0,0,0.5));
+  }
+  @keyframes floatUp {
+    0% {
+      opacity: 0;
+      transform: translateY(0) scale(0.5) rotate(0deg);
+    }
+    15% {
+      opacity: 1;
+      transform: translateY(-40px) scale(1.2) rotate(-8deg);
+    }
+    75% {
+      opacity: 0.9;
+      transform: translateY(-220px) scale(1) rotate(8deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-320px) scale(0.8) rotate(15deg);
+    }
   }
 </style>
 {% endblock %}

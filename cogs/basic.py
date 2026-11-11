@@ -1495,5 +1495,102 @@ class Basic(commands.Cog):
         view = JumpInView(bot=self.bot, member=ctx.author)
         await ctx.send(content=ctx.author.mention, embed=embed, view=view)
 
+    @commands.hybrid_command(name="activity", aliases=["vcactivity", "inactivity"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def activity(self, ctx: commands.Context) -> None:
+        """Launch Rem in-voice Discord Embedded Voice Activity player."""
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
+
+        member = ctx.author
+        voice_ch = getattr(getattr(member, "voice", None), "channel", None)
+        if not voice_ch:
+            return await dispatch_message(ctx, "⚠️ Please join a voice channel first to launch the In-Voice Activity!")
+
+        app_id = getattr(self.bot, "application_id", None) or getattr(getattr(self.bot, "user", None), "id", None)
+        invite_url = None
+        if hasattr(voice_ch, "create_invite"):
+            try:
+                invite = await voice_ch.create_invite(
+                    target_type=discord.InviteTarget.embedded_application,
+                    target_application=app_id,
+                    max_age=86400
+                )
+                invite_url = invite.url
+            except Exception as e:
+                logger.debug(f"[Activity] Embedded app invite creation failed: {e}")
+
+        web_activity_url = f"https://rai-discord-bot.onrender.com/activity?guild={ctx.guild.id}"
+        web_jam_url = f"https://rai-discord-bot.onrender.com/player?guild={ctx.guild.id}&jam=1"
+
+        embed = discord.Embed(
+            title="🎮 Rem Sound Stage — In-Voice Activity",
+            description=(
+                f"Experience synchronized playback, real-time audio visualization, and interactive collaborative queues directly inside {voice_ch.mention}!\n\n"
+                f"• **Channel:** {voice_ch.mention}\n"
+                f"• **Features:** Synchronized Lyrics, 10-Band EQ, Live Jam Reactions & Auto DJ\n"
+            ),
+            color=discord.Color.from_rgb(168, 85, 247)
+        )
+        embed.set_thumbnail(url="https://rai-discord-bot.onrender.com/public/rem_avatar_static.png")
+        embed.set_footer(text="Rem 🎧💜 • Discord Embedded Voice Activity", icon_url="https://rai-discord-bot.onrender.com/public/rem_avatar_static.png")
+
+        class ActivityLaunchView(discord.ui.View):
+            def __init__(self):
+                super().__init__(timeout=300)
+                if invite_url:
+                    self.add_item(discord.ui.Button(label="Launch in Discord VC 🚀", url=invite_url, style=discord.ButtonStyle.link, emoji="🎮"))
+                self.add_item(discord.ui.Button(label="Open Web Activity 🌐", url=web_activity_url, style=discord.ButtonStyle.link, emoji="✨"))
+                self.add_item(discord.ui.Button(label="Join Jam Room 🤝", url=web_jam_url, style=discord.ButtonStyle.link, emoji="🎧"))
+
+        await ctx.send(embed=embed, view=ActivityLaunchView())
+
+    @commands.hybrid_command(name="jam", aliases=["jamsession", "jamroom", "party"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def jam(self, ctx: commands.Context) -> None:
+        """Start or share a live Collaborative Jam Session for everyone in voice."""
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
+
+        player: Optional[voicelink.Player] = getattr(ctx.guild, "voice_client", None)
+        curr_track = getattr(player, "current", None) if player else None
+        track_info = f"**{curr_track.title}** by `{curr_track.author}`" if curr_track else "*No track currently playing*"
+        queue_count = len(player.queue) if player and hasattr(player, "queue") else 0
+
+        jam_url = f"https://rai-discord-bot.onrender.com/player?guild={ctx.guild.id}&jam=1"
+
+        embed = discord.Embed(
+            title="🤝 Live Collaborative Jam Session",
+            description=(
+                f"Join the live music jam room for **{ctx.guild.name}**!\n\n"
+                f"🎶 **Now Playing:** {track_info}\n"
+                f"📜 **Upcoming in Queue:** `{queue_count} track(s)`\n\n"
+                f"**What you can do in Jam Mode:**\n"
+                f"• 🚀 **Upvote & Bump**: Vote your favorite tracks to the top of the queue\n"
+                f"• 💖 **Live Reactions**: Send real-time confetti, claps, and hype fireworks\n"
+                f"• 🎤 **Synced Lyrics**: Sing along with synchronized real-time karaoke\n"
+                f"• 🎚️ **10-Band EQ**: Fine-tune the audiophile audio master rack"
+            ),
+            color=discord.Color.from_rgb(236, 72, 153)
+        )
+        if curr_track and getattr(curr_track, "thumbnail", None):
+            embed.set_thumbnail(url=curr_track.thumbnail)
+        else:
+            embed.set_thumbnail(url="https://rai-discord-bot.onrender.com/public/rem_avatar_static.png")
+        embed.set_footer(text="Rem Jam 🤝💜 • Real-time Party Mode", icon_url="https://rai-discord-bot.onrender.com/public/rem_avatar_static.png")
+
+        class JamLaunchView(discord.ui.View):
+            def __init__(self):
+                super().__init__(timeout=600)
+                self.add_item(discord.ui.Button(label="Join Jam Room 🎧", url=jam_url, style=discord.ButtonStyle.link, emoji="🤝"))
+
+        await ctx.send(embed=embed, view=JamLaunchView())
+
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Basic(bot))

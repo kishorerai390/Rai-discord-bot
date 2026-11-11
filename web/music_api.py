@@ -2261,6 +2261,36 @@ class MusicApiRouter:
                         self._broadcast_music_update(str(guild_id_val), action, extra={"twenty_four_seven": new_247})
                         return json_success({"action_id": action_id, "action": action, "status": "247_TOGGLED", "enabled": new_247, "message": msg})
 
+                    elif action in ("BUMP_TRACK", "UPVOTE_TRACK"):
+                        idx = int(payload.get("index", 0))
+                        bumped_title = "Track"
+                        if hasattr(vl_player, "queue"):
+                            if hasattr(vl_player.queue, "tracks") and vl_player.queue.tracks:
+                                if 0 <= idx < len(vl_player.queue.tracks):
+                                    bumped = vl_player.queue.tracks.pop(idx)
+                                    vl_player.queue.tracks.insert(0, bumped)
+                                    bumped_title = getattr(bumped, "title", "Track")
+                            elif hasattr(vl_player.queue, "_queue"):
+                                pos = getattr(vl_player.queue, "_position", 0)
+                                if 0 <= pos + idx < len(vl_player.queue._queue):
+                                    bumped = vl_player.queue._queue.pop(pos + idx)
+                                    vl_player.queue._queue.insert(pos, bumped)
+                                    bumped_title = getattr(bumped, "title", "Track")
+                        await self.db.mark_web_action_completed(action_id, {"status": "bumped", "title": bumped_title})
+                        self._broadcast_music_update(str(guild_id_val), "BUMP_TRACK", extra={"title": bumped_title, "index": idx})
+                        return json_success({"action_id": action_id, "action": action, "status": "BUMPED", "title": bumped_title, "message": f"Bumped '{bumped_title}' to top of queue! 🚀"})
+
+                    elif action == "JAM_REACTION":
+                        emoji = str(payload.get("emoji", "🔥")).strip()
+                        user_name = str(payload.get("user", "Collaborator")).strip()
+                        self._broadcast_music_update(str(guild_id_val), "JAM_REACTION", extra={"emoji": emoji, "user": user_name, "timestamp": time.time()})
+                        return json_success({"action_id": action_id, "action": action, "status": "REACTION_SENT", "emoji": emoji, "message": f"Sent {emoji} reaction!"})
+
+                    elif action in ("GET_NODES_STATUS", "NODES_TELEMETRY"):
+                        from voicelink.pool import NodePool
+                        telemetry = NodePool.get_nodes_telemetry()
+                        return json_success({"telemetry": telemetry})
+
                     elif action == "SWAP":
                         pos1 = int(payload.get("index1", payload.get("pos1", 0)))
                         pos2 = int(payload.get("index2", payload.get("pos2", 1)))

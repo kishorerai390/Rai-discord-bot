@@ -119,6 +119,11 @@ class Node:
         
         self.yt_ratelimit: Optional[YTRatelimit] = STRATEGY.get(yt_ratelimit.get("strategy"))(self, yt_ratelimit) if yt_ratelimit and yt_ratelimit.get("tokens") else None
         self._last_error_time: float = 0.0
+        self.latency_ms: float = 0.0
+        self.is_healthy: bool = True
+        self.server_players: int = 0
+        self.last_probe_time: float = 0.0
+        self.consecutive_probe_failures: int = 0
 
         self._bot.add_listener(self._update_handler, "on_socket_response")
 
@@ -393,6 +398,53 @@ class Node:
         if not search_type:
             search_type = Config().search_platform
 
+        cache_key = query.strip().lower() if query else ""
+        if cache_key:
+            cached = NodePool._RESOLVER_CACHE.get(cache_key)
+            if cached and (time.time() - cached.get("time", 0)) < 7200:
+                c_type = cached.get("type")
+                if c_type == "tracks" and cached.get("tracks"):
+                    return [
+                        Track(track_id=t["encoded"], info=t["info"], requester=requester)
+                        for t in cached["tracks"]
+                    ]
+                elif c_type == "playlist" and cached.get("tracks"):
+                    return Playlist(
+                        playlist_info=cached.get("info", {}),
+                        tracks=cached["tracks"],
+                        requester=requester
+                    )
+
+        def _store_in_cache(resolved_val):
+            if not cache_key or not resolved_val:
+                return resolved_val
+            try:
+                if len(NodePool._RESOLVER_CACHE) > 500:
+                    cutoff = time.time() - 7200
+                    expired = [k for k, v in NodePool._RESOLVER_CACHE.items() if v.get("time", 0) < cutoff]
+                    for k in expired:
+                        NodePool._RESOLVER_CACHE.pop(k, None)
+                    if len(NodePool._RESOLVER_CACHE) > 500:
+                        for k in list(NodePool._RESOLVER_CACHE.keys())[:100]:
+                            NodePool._RESOLVER_CACHE.pop(k, None)
+
+                if isinstance(resolved_val, Playlist):
+                    NodePool._RESOLVER_CACHE[cache_key] = {
+                        "time": time.time(),
+                        "type": "playlist",
+                        "info": resolved_val.playlist_info,
+                        "tracks": [{"encoded": t.track_id, "info": t.info} for t in resolved_val.tracks]
+                    }
+                elif isinstance(resolved_val, list):
+                    NodePool._RESOLVER_CACHE[cache_key] = {
+                        "time": time.time(),
+                        "type": "tracks",
+                        "tracks": [{"encoded": t.track_id, "info": t.info} for t in resolved_val]
+                    }
+            except Exception:
+                pass
+            return resolved_val
+
         from music_bot.services.spotify_service import SPOTIFY_URL_REGEX, SpotifyService
         is_spotify = bool(SPOTIFY_URL_REGEX.search(query)) if query else False
         if is_spotify:
@@ -412,12 +464,12 @@ class Node:
 
         if not load_type:
             if is_spotify:
-                return await self._resolve_spotify_tracks(query, requester=requester)
+                return _store_in_cache(await self._resolve_spotify_tracks(query, requester=requester))
             raise TrackLoadError("There was an error while trying to load this track.")
         
         elif load_type == "empty":
             if is_spotify:
-                return await self._resolve_spotify_tracks(query, requester=requester)
+                return _store_in_cache(await self._resolve_spotify_tracks(query, requester=requester))
             # Multi-provider fallback: If primary provider returned empty results,
             # try alternative providers (YouTube Music ytmsearch, SoundCloud scsearch, Spotify spsearch)
             if not URL_REGEX.match(query):
@@ -433,16 +485,16 @@ class Node:
                         alt_type = alt_resp.get("loadType")
                         alt_data = alt_resp.get("data")
                         if alt_type == "search" and alt_data:
-                            return [Track(track_id=track["encoded"], info=track["info"], requester=requester) for track in alt_data]
+                            return _store_in_cache([Track(track_id=track["encoded"], info=track["info"], requester=requester) for track in alt_data])
                         elif alt_type == "track" and alt_data:
-                            return [Track(track_id=alt_data["encoded"], info=alt_data["info"], requester=requester)]
+                            return _store_in_cache([Track(track_id=alt_data["encoded"], info=alt_data["info"], requester=requester)])
                     except Exception:
                         continue
             return None
 
         elif load_type == "error":
             if is_spotify:
-                return await self._resolve_spotify_tracks(query, requester=requester)
+                return _store_in_cache(await self._resolve_spotify_tracks(query, requester=requester))
 
             # Multi-provider fallback: If YouTube/primary provider encounters a fault or rate-limit,
             # try alternative providers (SoundCloud scsearch, YouTube Music ytmsearch, Spotify spsearch)
@@ -459,9 +511,9 @@ class Node:
                         alt_type = alt_resp.get("loadType")
                         alt_data = alt_resp.get("data")
                         if alt_type == "search" and alt_data:
-                            return [Track(track_id=track["encoded"], info=track["info"], requester=requester) for track in alt_data]
+                            return _store_in_cache([Track(track_id=track["encoded"], info=track["info"], requester=requester) for track in alt_data])
                         elif alt_type == "track" and alt_data:
-                            return [Track(track_id=alt_data["encoded"], info=alt_data["info"], requester=requester)]
+                            return _store_in_cache([Track(track_id=alt_data["encoded"], info=alt_data["info"], requester=requester)])
                     except Exception:
                         continue
 
@@ -472,8 +524,8 @@ class Node:
         elif load_type in ("playlist", "recommendations"):
             raw_tracks = data.get("tracks", []) if isinstance(data, dict) else []
             if not raw_tracks and is_spotify:
-                return await self._resolve_spotify_tracks(query, requester=requester)
-            return Playlist(playlist_info=data.get("info", {}), tracks=raw_tracks, requester=requester)
+                return _store_in_cache(await self._resolve_spotify_tracks(query, requester=requester))
+            return _store_in_cache(Playlist(playlist_info=data.get("info", {}), tracks=raw_tracks, requester=requester))
 
         elif load_type == "search":
             tracks = [Track(track_id=track["encoded"], info=track["info"], requester=requester) for track in data]
@@ -492,7 +544,7 @@ class Node:
                 originals = [t for t in tracks if not is_remix(t)]
                 remixes = [t for t in tracks if is_remix(t)]
                 if originals:
-                    return originals + remixes
+                    return _store_in_cache(originals + remixes)
 
                 # If all primary results were DJ remixes, query YouTube Music for the original studio master
                 if not URL_REGEX.match(query):
@@ -503,14 +555,14 @@ class Node:
                             ytm_tracks = [Track(track_id=t["encoded"], info=t["info"], requester=requester) for t in ytm_resp["data"]]
                             ytm_originals = [t for t in ytm_tracks if not is_remix(t)]
                             if ytm_originals:
-                                return ytm_originals + [t for t in ytm_tracks if is_remix(t)]
+                                return _store_in_cache(ytm_originals + [t for t in ytm_tracks if is_remix(t)])
                     except Exception:
                         pass
 
-            return tracks
+            return _store_in_cache(tracks)
 
         elif load_type == "track":
-            return [Track(track_id=data["encoded"], info=data["info"], requester=requester)]
+            return _store_in_cache([Track(track_id=data["encoded"], info=data["info"], requester=requester)])
     
     async def _resolve_spotify_tracks(
         self,
@@ -738,12 +790,96 @@ class NodePool:
                 raise NoNodesAvailable("There are no nodes available.")
 
         now = time.time()
-        healthy = {n for n in available_nodes if not getattr(n, "_last_error_time", 0) or (now - n._last_error_time) > 60}
+        healthy = {n for n in available_nodes if getattr(n, "is_healthy", True) and (not getattr(n, "_last_error_time", 0) or (now - n._last_error_time) > 60)}
         if healthy:
             available_nodes = healthy
 
-        nodes = {node: len(node.players.keys()) for node in available_nodes}
-        return min(nodes, key=nodes.get)
+        def node_score(n):
+            local_p = len(n.players.keys())
+            lat = getattr(n, "latency_ms", 50.0) or 50.0
+            return (local_p * 40) + lat
+
+        return min(available_nodes, key=node_score)
+
+    _sentinel_task: Optional[asyncio.Task] = None
+    _RESOLVER_CACHE: Dict[str, Any] = {}
+
+    @classmethod
+    def get_nodes_telemetry(cls) -> list:
+        """Returns structured health telemetry across all cluster nodes."""
+        telemetry = []
+        for n in cls._nodes.values():
+            telemetry.append({
+                "identifier": n._identifier,
+                "host": n._host,
+                "is_connected": n.is_connected,
+                "is_healthy": getattr(n, "is_healthy", True),
+                "latency_ms": getattr(n, "latency_ms", 0.0),
+                "server_players": getattr(n, "server_players", 0),
+                "local_players": len(n.players.keys()),
+                "last_probe_time": getattr(n, "last_probe_time", 0.0)
+            })
+        return telemetry
+
+    @classmethod
+    async def probe_node_health(cls, node: Node) -> bool:
+        """Pings /v4/stats on a node, measuring real HTTP latency and health."""
+        if not node or not node.is_connected:
+            return False
+        start_t = time.monotonic()
+        try:
+            resp = await node.send(RequestMethod.GET, "stats")
+            latency = round((time.monotonic() - start_t) * 1000.0, 1)
+            node.latency_ms = latency
+            node.server_players = resp.get("players", 0) if isinstance(resp, dict) else 0
+            node.is_healthy = True
+            node.consecutive_probe_failures = 0
+            node.last_probe_time = time.time()
+            return True
+        except Exception:
+            node.consecutive_probe_failures = getattr(node, "consecutive_probe_failures", 0) + 1
+            if node.consecutive_probe_failures >= 2:
+                node.is_healthy = False
+            return False
+
+    @classmethod
+    async def run_sentinel_cycle(cls):
+        """Runs a health cycle across all cluster nodes and migrates players away from degraded nodes."""
+        for node in list(cls._nodes.values()):
+            if node.is_connected:
+                await cls.probe_node_health(node)
+
+        # Hot-failover: check if any active playing session is on a degraded or unhealthy node
+        for node in list(cls._nodes.values()):
+            if not getattr(node, "is_healthy", True) or getattr(node, "latency_ms", 0) > 2500:
+                for guild_id, player in list(node._players.items()):
+                    if player and getattr(player, "is_playing", False):
+                        healthy_nodes = [
+                            n for n in cls._nodes.values()
+                            if getattr(n, "is_healthy", True) and n.is_connected and n != node
+                        ]
+                        if healthy_nodes:
+                            best = min(healthy_nodes, key=lambda x: getattr(x, "latency_ms", 9999))
+                            try:
+                                await player.change_node(best._identifier)
+                            except Exception:
+                                pass
+
+    @classmethod
+    def start_sentinel_watchdog(cls, bot: Client):
+        """Starts background sentinel health probe watchdog."""
+        if cls._sentinel_task and not cls._sentinel_task.done():
+            return
+        loop = getattr(bot, "loop", None)
+        if loop and getattr(loop, "is_running", lambda: False)():
+            async def _watchdog_loop():
+                while not bot.is_closed():
+                    try:
+                        await cls.run_sentinel_cycle()
+                    except Exception:
+                        pass
+                    await asyncio.sleep(20)
+            cls._sentinel_task = loop.create_task(_watchdog_loop())
 
     @classmethod
     async def create_node(

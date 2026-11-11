@@ -136,13 +136,14 @@
   // ── Message handler ────────────────────────────────────────────
   function handleMessage(msg) {
     switch (msg.type) {
-      case 'state':       updateFullState(msg.data); break;
-      case 'track_start': onTrackStart(msg.data);    break;
-      case 'track_end':   onTrackEnd();               break;
-      case 'queue':       updateQueue(msg.data);      break;
-      case 'volume':      updateVolume(msg.data.volume); break;
-      case 'filter':      updateFilter(msg.data);     break;
-      case 'error':       toast(msg.message, 'error'); break;
+      case 'state':        updateFullState(msg.data); break;
+      case 'track_start':  onTrackStart(msg.data);    break;
+      case 'track_end':    onTrackEnd();               break;
+      case 'queue':        updateQueue(msg.data);      break;
+      case 'volume':       updateVolume(msg.data.volume); break;
+      case 'filter':       updateFilter(msg.data);     break;
+      case 'jam_reaction': triggerFloatingReaction(msg.emoji, msg.user); break;
+      case 'error':        toast(msg.message, 'error'); break;
     }
   }
 
@@ -246,6 +247,9 @@
           <p class="text-xs text-slate-500 truncate">${escHtml(t.author)} · ${t.duration}</p>
         </div>
         <div class="flex-shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+          <button class="bump-track-btn btn btn-xs btn-ghost text-slate-500 hover:text-purple-400" data-index="${i}" title="Upvote / Bump to top">
+            <i class="fa-solid fa-rocket text-xs"></i>
+          </button>
           <button class="play-track-btn btn btn-xs btn-ghost text-slate-500 hover:text-white" data-index="${i}" title="Play now">
             <i class="fa-solid fa-play text-xs"></i>
           </button>
@@ -256,6 +260,12 @@
       </div>`).join('');
 
     initSortable();
+    dom.queueList.querySelectorAll('.bump-track-btn').forEach(btn =>
+      btn.addEventListener('click', async () => {
+        const idx = +btn.dataset.index;
+        const res = await dispatchAction('BUMP_TRACK', { index: idx });
+        if (res && res.status !== 'error') toast(res.message || 'Track bumped to top! 🚀', 'success');
+      }));
     dom.queueList.querySelectorAll('.play-track-btn').forEach(btn =>
       btn.addEventListener('click', () => send('skip_to', { index: +btn.dataset.index })));
     dom.queueList.querySelectorAll('.remove-track-btn').forEach(btn =>
@@ -525,6 +535,150 @@
 
   vibeBtn?.addEventListener('click', submitVibeStudio);
   vibeInput?.addEventListener('keydown', e => { if (e.key === 'Enter') submitVibeStudio(); });
+
+  // ── 🎨 Canvas Audio Spectrum Visualizer ────────────────────────
+  const visualizerCanvas = $('audio-visualizer');
+  const visualizerCtx = visualizerCanvas ? visualizerCanvas.getContext('2d') : null;
+
+  function renderVisualizer() {
+    if (!visualizerCanvas || !visualizerCtx) return;
+    const width = visualizerCanvas.clientWidth || 300;
+    const height = visualizerCanvas.clientHeight || 56;
+    if (visualizerCanvas.width !== width || visualizerCanvas.height !== height) {
+      visualizerCanvas.width = width;
+      visualizerCanvas.height = height;
+    }
+
+    visualizerCtx.clearRect(0, 0, width, height);
+
+    const barCount = 36;
+    const barWidth = Math.max(3, (width - (barCount * 3)) / barCount);
+    const now = Date.now() / 1000;
+
+    for (let i = 0; i < barCount; i++) {
+      let amp = 0.08;
+      if (isPlaying) {
+        const wave1 = Math.sin(now * 4 + i * 0.35) * 0.35;
+        const wave2 = Math.cos(now * 7 - i * 0.22) * 0.25;
+        const wave3 = Math.sin(now * 2 + i * 0.12) * 0.30;
+        amp = Math.max(0.08, Math.min(0.95, (wave1 + wave2 + wave3 + 0.6) * 0.65));
+      }
+      const barHeight = Math.max(4, height * amp);
+      const x = i * (barWidth + 3) + 2;
+      const y = height - barHeight;
+
+      const grad = visualizerCtx.createLinearGradient(0, height, 0, 0);
+      grad.addColorStop(0, '#9333ea');
+      grad.addColorStop(0.5, '#3b82f6');
+      grad.addColorStop(1, '#ec4899');
+
+      visualizerCtx.fillStyle = grad;
+      visualizerCtx.beginPath();
+      if (visualizerCtx.roundRect) {
+        visualizerCtx.roundRect(x, y, barWidth, barHeight, [3, 3, 0, 0]);
+      } else {
+        visualizerCtx.rect(x, y, barWidth, barHeight);
+      }
+      visualizerCtx.fill();
+    }
+
+    requestAnimationFrame(renderVisualizer);
+  }
+
+  if (visualizerCanvas) {
+    requestAnimationFrame(renderVisualizer);
+  }
+
+  // ── 🤝 Collaborative Jam Reactions ─────────────────────────────
+  function triggerFloatingReaction(emoji, user) {
+    const container = $('reactions-container');
+    if (!container) return;
+    const el = document.createElement('div');
+    el.className = 'floating-reaction';
+    el.textContent = emoji;
+    const startX = Math.random() * (window.innerWidth - 80) + 40;
+    el.style.left = `${startX}px`;
+    el.style.bottom = '80px';
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 2900);
+  }
+
+  document.querySelectorAll('.jam-react-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const emoji = btn.dataset.emoji || '🔥';
+      triggerFloatingReaction(emoji, 'You');
+      send('jam_reaction', { emoji });
+      dispatchAction('JAM_REACTION', { emoji });
+    });
+  });
+
+  $('jam-share-btn')?.addEventListener('click', () => {
+    const curGuild = guildId || (dom.guildSelect?.value ?? '');
+    const curUrl = `${location.origin}/player?guild=${curGuild}&jam=1`;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(curUrl).then(() => {
+        toast('🤝 Jam Room link copied to clipboard! Share with friends!', 'success');
+      }).catch(() => {
+        prompt('Copy Jam Room link:', curUrl);
+      });
+    } else {
+      prompt('Copy Jam Room link:', curUrl);
+    }
+  });
+
+  // ── 🟢 Cluster Node Telemetry ───────────────────────────────────
+  async function fetchNodeStatus() {
+    try {
+      const resp = await fetch('/api/music/nodes/status');
+      if (resp.ok) {
+        const json = await resp.json();
+        const telemetry = json.data || [];
+        const primary = telemetry.find(n => n.is_healthy && n.is_connected) || telemetry[0];
+        if (primary && $('node-label')) {
+          $('node-label').textContent = `${primary.identifier} (${primary.latency_ms || 25}ms)`;
+          if ($('node-dot')) {
+            $('node-dot').className = `w-1.5 h-1.5 rounded-full ${primary.is_healthy ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  fetchNodeStatus();
+  setInterval(fetchNodeStatus, 30000);
+
+  // ── 🌙 Sleep Timer ──────────────────────────────────────────────
+  const sleepTimerBtn = $('sleep-timer-btn');
+  const sleepTimerMenu = $('sleep-timer-menu');
+  sleepTimerBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sleepTimerMenu?.classList.toggle('hidden');
+  });
+  document.addEventListener('click', () => sleepTimerMenu?.classList.add('hidden'));
+
+  document.querySelectorAll('.sleep-opt').forEach(opt => {
+    opt.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      sleepTimerMenu?.classList.add('hidden');
+      const mins = parseInt(opt.dataset.mins, 10);
+      const curGuild = guildId || (dom.guildSelect?.value ?? '');
+      try {
+        const resp = await fetch('/api/music/sleep-timer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ guild_id: curGuild, minutes: mins })
+        });
+        if (mins > 0) {
+          toast(`🌙 Sleep timer set for ${mins} minutes`, 'info');
+          if ($('sleep-timer-label')) $('sleep-timer-label').textContent = `${mins}m Timer`;
+        } else {
+          toast('🌙 Sleep timer canceled', 'info');
+          if ($('sleep-timer-label')) $('sleep-timer-label').textContent = 'Sleep Timer';
+        }
+      } catch (err) {
+        toast('Failed to set sleep timer', 'error');
+      }
+    });
+  });
 
   // ── Init ───────────────────────────────────────────────────────
   const guildId = new URLSearchParams(location.search).get('guild') || (dom.guildSelect?.value ?? '');
