@@ -23,6 +23,7 @@ SOFTWARE.
 
 import copy
 import time
+import datetime
 import asyncio
 import logging
 
@@ -542,3 +543,61 @@ class MongoDBHandler:
             
         except Exception as e:
             raise ConnectionError(f"Failed to retrieve users: {str(e)}")
+
+    @classmethod
+    async def record_login_history(
+        cls,
+        user_id: Union[str, int],
+        username: str,
+        display_name: Optional[str] = None,
+        avatar_url: Optional[str] = None,
+        login_method: str = "discord_oauth",
+        ip_address: Optional[str] = None,
+        user_agent: Optional[str] = None,
+        status: str = "success",
+        session_id: Optional[str] = None,
+    ) -> bool:
+        """Records a user login event in the MongoDB LoginHistory collection."""
+        if cls._client is None or cls._db is None:
+            return False
+        try:
+            now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            doc = {
+                "user_id": str(user_id),
+                "username": str(username or ""),
+                "display_name": str(display_name or username or ""),
+                "avatar_url": str(avatar_url or ""),
+                "login_method": str(login_method),
+                "ip_address": str(ip_address or ""),
+                "user_agent": str(user_agent or ""),
+                "status": str(status),
+                "session_id": str(session_id or ""),
+                "created_at": now_iso,
+            }
+            login_col = cls._db["LoginHistory"]
+            await login_col.insert_one(doc)
+            return True
+        except Exception as e:
+            logger.warning(f"Failed to record login history in MongoDB: {e}")
+            return False
+
+    @classmethod
+    async def get_login_history(
+        cls,
+        user_id: Optional[Union[str, int]] = None,
+        limit: int = 50,
+        skip: int = 0,
+    ) -> List[Dict[str, Any]]:
+        """Retrieves login history records from MongoDB ordered by created_at descending."""
+        if cls._client is None or cls._db is None:
+            return []
+        try:
+            query = {}
+            if user_id:
+                query["user_id"] = str(user_id)
+            login_col = cls._db["LoginHistory"]
+            cursor = login_col.find(query, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit)
+            return await cursor.to_list(length=limit)
+        except Exception as e:
+            logger.warning(f"Failed to fetch login history from MongoDB: {e}")
+            return []

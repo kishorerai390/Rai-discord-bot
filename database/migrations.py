@@ -2121,6 +2121,30 @@ MIGRATIONS: List[Tuple[int, str, List[str]]] = [
             "ALTER TABLE trusted_security_users ADD COLUMN reason TEXT DEFAULT '';",
             "ALTER TABLE trusted_security_users ADD COLUMN created_at TEXT NOT NULL DEFAULT '';"
         ]
+    ),
+    (
+        53,
+        "Add user_login_history table for web, Discord OAuth, and passkey logins",
+        [
+            """
+            CREATE TABLE IF NOT EXISTS user_login_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                username TEXT NOT NULL,
+                display_name TEXT,
+                avatar_url TEXT,
+                login_method TEXT NOT NULL,
+                ip_address TEXT,
+                user_agent TEXT,
+                status TEXT NOT NULL DEFAULT 'success',
+                session_id TEXT,
+                created_at TEXT NOT NULL
+            );
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_login_history_user_id ON user_login_history(user_id);",
+            "CREATE INDEX IF NOT EXISTS idx_login_history_created_at ON user_login_history(created_at);",
+            "CREATE INDEX IF NOT EXISTS idx_login_history_method ON user_login_history(login_method);"
+        ]
     )
 ]
 

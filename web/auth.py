@@ -249,6 +249,9 @@ class AuthManager:
         expires_in: int = 604800,
         is_admin_override: Optional[bool] = None,
         user_guilds: Optional[List[Dict[str, Any]]] = None,
+        login_method: str = "discord_oauth",
+        ip_address: Optional[str] = None,
+        user_agent: Optional[str] = None,
     ) -> str:
         """Create a new session in database and return session_id."""
         session_id = secrets.token_urlsafe(32)
@@ -282,17 +285,19 @@ class AuthManager:
                         is_admin = bool(getattr(perms, "administrator", False) or (getattr(member, "id", None) == getattr(guild, "owner_id", None)))
                         is_staff = bool(is_admin or getattr(perms, "manage_guild", False) or getattr(perms, "kick_members", False))
 
+        avatar_url_computed = (
+            f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar}.png"
+            if avatar
+            else "https://cdn.discordapp.com/embed/avatars/0.png"
+        )
+
         user_data = {
             "id": discord_id,
             "username": username,
             "display_name": discord_user.get("global_name") or username,
             "discriminator": discriminator,
             "avatar": avatar,
-            "avatar_url": (
-                f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar}.png"
-                if avatar
-                else "https://cdn.discordapp.com/embed/avatars/0.png"
-            ),
+            "avatar_url": avatar_url_computed,
             "is_admin": is_admin,
             "is_staff": is_staff,
             "is_owner": is_owner,
@@ -352,6 +357,48 @@ class AuthManager:
                     await res
             except Exception as app_db_err:
                 logger.debug(f"Fallback DB create_web_session note: {app_db_err}")
+
+        # Record persistent audit login history in database and MongoDB
+        async def _log_login_async():
+            try:
+                if hasattr(self.db, "record_login_history"):
+                    r = self.db.record_login_history(
+                        user_id=discord_id,
+                        username=username,
+                        display_name=user_data["display_name"],
+                        avatar_url=avatar_url_computed,
+                        login_method=login_method,
+                        ip_address=ip_address,
+                        user_agent=user_agent,
+                        status="success",
+                        session_id=session_id,
+                    )
+                    if inspect.isawaitable(r):
+                        await r
+                try:
+                    from voicelink import MongoDBHandler
+                    await MongoDBHandler.record_login_history(
+                        user_id=discord_id,
+                        username=username,
+                        display_name=user_data["display_name"],
+                        avatar_url=avatar_url_computed,
+                        login_method=login_method,
+                        ip_address=ip_address,
+                        user_agent=user_agent,
+                        status="success",
+                        session_id=session_id,
+                    )
+                except Exception:
+                    pass
+            except Exception as lh_err:
+                logger.debug(f"Login history recording error: {lh_err}")
+
+        try:
+            import asyncio
+            loop = asyncio.get_running_loop()
+            loop.create_task(_log_login_async())
+        except Exception:
+            pass
 
         return session_id
 

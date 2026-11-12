@@ -259,12 +259,18 @@ class ApiRouter:
             # Fetch accessible guilds for permission verification
             user_guilds = await self.auth.fetch_discord_guilds(token_data["access_token"])
 
+            client_ip = request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote or ""
+            user_agent = request.headers.get("User-Agent", "")
+
             session_id = await self.auth.create_session_for_user(
                 discord_user=user_info,
                 access_token=token_data.get("access_token"),
                 refresh_token=token_data.get("refresh_token"),
                 expires_in=token_data.get("expires_in", 604800),
                 user_guilds=user_guilds,
+                login_method="discord_oauth",
+                ip_address=client_ip,
+                user_agent=user_agent,
             )
 
             is_secure = (
@@ -471,7 +477,16 @@ class ApiRouter:
             "is_owner": is_owner,
             "is_admin": is_admin,
         }
-        session_id = await self.auth.create_session_for_user(user_info, is_admin_override=is_admin)
+        client_ip = request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote or ""
+        user_agent = request.headers.get("User-Agent", "")
+
+        session_id = await self.auth.create_session_for_user(
+            user_info,
+            is_admin_override=is_admin,
+            login_method="dev_login",
+            ip_address=client_ip,
+            user_agent=user_agent,
+        )
 
         is_secure = (
             request.scheme == "https"
@@ -496,6 +511,32 @@ class ApiRouter:
             path="/",
         )
         return resp
+
+    async def auth_login_history(self, request: web.Request) -> web.Response:
+        """Returns the login history for the currently authenticated user."""
+        session = await self.auth.get_session_from_request(request)
+        if not session or not session.get("user_id"):
+            return json_error("Unauthorized", status=401)
+
+        user_id = session.get("user_id")
+        history = []
+        try:
+            if hasattr(self.db, "get_login_history"):
+                history = await self.db.get_login_history(user_id=user_id, limit=50)
+            if not history:
+                try:
+                    from voicelink import MongoDBHandler
+                    history = await MongoDBHandler.get_login_history(user_id=user_id, limit=50)
+                except Exception:
+                    pass
+        except Exception as e:
+            logger.warning(f"Error fetching login history: {e}")
+
+        return json_success({
+            "user_id": user_id,
+            "total": len(history),
+            "history": history
+        })
 
     # ==========================================
     # 2. TELEMETRY & STATS CONTROLLER

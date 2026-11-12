@@ -1102,3 +1102,34 @@ class OwnerApiRouter:
                 "precautions": precautions,
             }
         })
+
+    async def get_login_history(self, request: web.Request) -> web.Response:
+        """Endpoint to query audit login history across users for owner dashboard."""
+        await self.auth.require_owner(request)
+        user_id = request.query.get("user_id")
+        limit = min(100, max(1, int(request.query.get("limit", 50))))
+        offset = max(0, int(request.query.get("offset", 0)))
+
+        history = []
+        try:
+            if hasattr(self.db, "get_login_history"):
+                history = await self.db.get_login_history(user_id=user_id, limit=limit, offset=offset)
+            if not history:
+                try:
+                    from voicelink import MongoDBHandler
+                    history = await MongoDBHandler.get_login_history(user_id=user_id, limit=limit, skip=offset)
+                except Exception:
+                    pass
+        except Exception as e:
+            logger.warning(f"Owner API get_login_history error: {e}")
+
+        return web.json_response({
+            "success": True,
+            "data": {
+                "total": len(history),
+                "limit": limit,
+                "offset": offset,
+                "user_id": user_id,
+                "history": history
+            }
+        })

@@ -1251,6 +1251,129 @@ class Database:
         await self._db.commit()
         return (cur.rowcount or 0) > 0
 
+    async def record_login_history(
+        self,
+        user_id: Union[str, int],
+        username: str,
+        display_name: Optional[str] = None,
+        avatar_url: Optional[str] = None,
+        login_method: str = "discord_oauth",
+        ip_address: Optional[str] = None,
+        user_agent: Optional[str] = None,
+        status: str = "success",
+        session_id: Optional[str] = None,
+    ) -> bool:
+        """Records a user login event into the persistent user_login_history audit table."""
+        if not self._db:
+            await self.connect()
+        if not self._db:
+            return False
+
+        try:
+            # Ensure table exists in case migration hasn't executed yet
+            await self._db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_login_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    display_name TEXT,
+                    avatar_url TEXT,
+                    login_method TEXT NOT NULL,
+                    ip_address TEXT,
+                    user_agent TEXT,
+                    status TEXT NOT NULL DEFAULT 'success',
+                    session_id TEXT,
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            await self._db.execute(
+                """
+                INSERT INTO user_login_history (
+                    user_id, username, display_name, avatar_url, login_method,
+                    ip_address, user_agent, status, session_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(user_id),
+                    str(username or ""),
+                    str(display_name or username or ""),
+                    str(avatar_url or ""),
+                    str(login_method),
+                    str(ip_address or ""),
+                    str(user_agent or ""),
+                    str(status),
+                    str(session_id or ""),
+                    now_iso,
+                ),
+            )
+            await self._db.commit()
+            return True
+        except Exception as e:
+            logger.warning(f"Failed to record login history: {e}")
+            return False
+
+    async def get_login_history(
+        self,
+        user_id: Optional[Union[str, int]] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> List[Dict[str, Any]]:
+        """Retrieves login history records ordered by most recent first."""
+        if not self._db:
+            await self.connect()
+        if not self._db:
+            return []
+
+        try:
+            await self._db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_login_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    display_name TEXT,
+                    avatar_url TEXT,
+                    login_method TEXT NOT NULL,
+                    ip_address TEXT,
+                    user_agent TEXT,
+                    status TEXT NOT NULL DEFAULT 'success',
+                    session_id TEXT,
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            if user_id:
+                query = "SELECT * FROM user_login_history WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?"
+                params = (str(user_id), limit, offset)
+            else:
+                query = "SELECT * FROM user_login_history ORDER BY id DESC LIMIT ? OFFSET ?"
+                params = (limit, offset)
+
+            async with self._db.execute(query, params) as cursor:
+                rows = await cursor.fetchall()
+                results = []
+                for row in rows:
+                    results.append({
+                        "id": row[0],
+                        "user_id": row[1],
+                        "username": row[2],
+                        "display_name": row[3],
+                        "avatar_url": row[4],
+                        "login_method": row[5],
+                        "ip_address": row[6],
+                        "user_agent": row[7],
+                        "status": row[8],
+                        "session_id": row[9],
+                        "created_at": row[10],
+                    })
+                return results
+        except Exception as e:
+            logger.warning(f"Failed to get login history: {e}")
+            return []
+
     # ==========================================
     # 10. PROJECTS & TASKS
     # ==========================================

@@ -1597,17 +1597,16 @@ class Player(VoiceProtocol):
         self._crossfading_out = True
         base_vol = getattr(self, "_target_volume", 80) or getattr(self, "_volume", 80) or 80
         dur = getattr(self, "crossfade_duration", 3.0)
-        multipliers = [0.75, 0.50, 0.30, 0.15, 0.05]
+        multipliers = [0.75, 0.50, 0.30, 0.15]
         step_interval = max(0.1, dur / len(multipliers))
 
         try:
             for mult in multipliers:
                 if not self.is_playing or not getattr(self, "_crossfading_out", False):
                     break
-                step_vol = max(1, int(base_vol * mult))
-                vol_float = max(0.01, min(5.0, round(step_vol / 100.0, 2)))
+                step_vol = max(10, int(base_vol * mult))
                 try:
-                    await self.send(method=RequestMethod.PATCH, data={"volume": step_vol, "filters": {"volume": vol_float}})
+                    await self.send(method=RequestMethod.PATCH, data={"volume": step_vol})
                     self._volume = step_vol
                 except Exception:
                     pass
@@ -1644,19 +1643,16 @@ class Player(VoiceProtocol):
 
         self._fading_in = True
         dur = min(3.0, getattr(self, "crossfade_duration", 3.0))
-        multipliers = [0.15, 0.40, 0.65, 0.85, 1.00]
+        multipliers = [0.35, 0.60, 0.85, 1.00]
         step_interval = max(0.1, dur / len(multipliers))
 
         try:
-            filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
             for mult in multipliers:
                 if not self.is_playing:
                     break
-                step_vol = max(1, min(500, int(target_vol * mult)))
-                vol_float = max(0.01, min(5.0, round(step_vol / 100.0, 2)))
-                filters_payload["volume"] = vol_float
+                step_vol = max(10, min(500, int(target_vol * mult)))
                 try:
-                    await self.send(method=RequestMethod.PATCH, data={"volume": step_vol, "filters": filters_payload})
+                    await self.send(method=RequestMethod.PATCH, data={"volume": step_vol})
                     self._volume = step_vol
                 except Exception:
                     pass
@@ -1719,14 +1715,8 @@ class Player(VoiceProtocol):
 
             for i in range(1, steps + 1):
                 interp_vol = int(start_vol + (dest_vol - start_vol) * (i / steps))
-                vol_float = max(0.0, min(5.0, round(interp_vol / 100.0, 2)))
-                filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
-                filters_payload["volume"] = vol_float
                 try:
-                    await self.send(method=RequestMethod.PATCH, data={
-                        "volume": interp_vol,
-                        "filters": filters_payload
-                    })
+                    await self.send(method=RequestMethod.PATCH, data={"volume": interp_vol})
                     self._volume = interp_vol
                 except Exception:
                     pass
@@ -1816,13 +1806,7 @@ class Player(VoiceProtocol):
                 comp = self.get_source_loudness_compensation()
                 target_vol = int(getattr(self, "_target_volume", self._volume) * comp)
                 vol_int = max(0, min(500, target_vol))
-                vol_float = max(0.0, min(5.0, round(vol_int / 100.0, 2)))
-                filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
-                filters_payload["volume"] = vol_float
-                await self.send(method=RequestMethod.PATCH, data={
-                    "volume": vol_int,
-                    "filters": filters_payload
-                })
+                await self.send(method=RequestMethod.PATCH, data={"volume": vol_int})
                 self._volume = vol_int
             except Exception as e:
                 self._logger.debug(f"[Loudness] Volume recalibration notice: {e}")
@@ -2469,25 +2453,25 @@ class Player(VoiceProtocol):
                 data["voice"] = voice_payload
 
         try:
-            # If crossfade is enabled, configure initial volume attenuation for incoming fade-in
-            if getattr(self, "crossfade_enabled", True) and getattr(self, "dj_transition_style", "smooth") != "off":
-                t_vol = getattr(self, "_target_volume", 80) or 80
-                init_vol = max(1, int(t_vol * 0.15))
-                vol_f = max(0.01, round(init_vol / 100.0, 2))
-                filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
-                filters_payload["volume"] = vol_f
-                data["volume"] = init_vol
-                data["filters"] = filters_payload
+            target_vol = getattr(self, "_target_volume", self._volume) or 80
+            comp = self.get_source_loudness_compensation(track) if getattr(self, "loudness_enabled", True) else 1.0
+            if getattr(self, "ducking_active", False):
+                comp *= getattr(self, "ducking_level", 0.25)
+            final_vol = max(5, min(500, int(target_vol * comp)))
+            data["volume"] = final_vol
+
+            # If DSP filters are active, attach only pure DSP audio filters (never volume)
+            if hasattr(self, "_filters"):
+                active_filters = self._filters.get_all_payloads()
+                if active_filters:
+                    data["filters"] = active_filters
 
             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
             self._current = track
+            self._volume = final_vol
             self._last_position = int(start or 0)
             self._last_update = time.time() * 1000
             self._is_connected = True
-            if getattr(self, "crossfade_enabled", True) and getattr(self, "dj_transition_style", "smooth") != "off":
-                loop = getattr(getattr(self, "bot", None), "loop", None)
-                if loop and hasattr(loop, "create_task"):
-                    loop.create_task(self._start_fade_in())
             return self._current
         except Exception as e:
             err_str = str(e).lower()
@@ -2920,13 +2904,14 @@ class Player(VoiceProtocol):
         if getattr(self, "ducking_active", False):
             comp *= getattr(self, "ducking_level", 0.25)
         vol_int = max(0, min(500, int(vol_req * comp)))
-        vol_float = max(0.0, min(5.0, round(vol_int / 100.0, 2)))
-        filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
-        filters_payload["volume"] = vol_float
-        await self.send(method=RequestMethod.PATCH, data={
-            "volume": vol_int,
-            "filters": filters_payload
-        })
+        
+        patch_data = {"volume": vol_int}
+        if hasattr(self, "_filters"):
+            active_filters = self._filters.get_all_payloads()
+            if active_filters:
+                patch_data["filters"] = active_filters
+
+        await self.send(method=RequestMethod.PATCH, data=patch_data)
         self._volume = vol_int
 
 

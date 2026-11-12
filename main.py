@@ -195,6 +195,54 @@ def _start_immediate_health_server():
                     "flags": 1 if is_owner else 0,
                 }
                 _WEB_SESSIONS[token] = user_data
+
+                # Record persistent login history in SQLite and MongoDB
+                try:
+                    client_ip = self.headers.get("X-Forwarded-For", "").split(",")[0].strip() or self.client_address[0]
+                    user_agent = self.headers.get("User-Agent", "")
+                    db_p = os.path.join(os.path.dirname(__file__), "data", "bot.db")
+                    if os.path.exists(os.path.dirname(db_p)):
+                        import sqlite3, datetime
+                        conn = sqlite3.connect(db_p)
+                        cur = conn.cursor()
+                        cur.execute("""
+                            CREATE TABLE IF NOT EXISTS user_login_history (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                user_id TEXT NOT NULL,
+                                username TEXT NOT NULL,
+                                display_name TEXT,
+                                avatar_url TEXT,
+                                login_method TEXT NOT NULL,
+                                ip_address TEXT,
+                                user_agent TEXT,
+                                status TEXT NOT NULL DEFAULT 'success',
+                                session_id TEXT,
+                                created_at TEXT NOT NULL
+                            );
+                        """)
+                        now_str = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                        cur.execute("""
+                            INSERT INTO user_login_history (
+                                user_id, username, display_name, avatar_url, login_method,
+                                ip_address, user_agent, status, session_id, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (
+                            str(user_data["id"]),
+                            str(user_data["username"]),
+                            str(user_data["display_name"]),
+                            str(user_data["avatar_url"]),
+                            "passkey",
+                            str(client_ip),
+                            str(user_agent),
+                            "success",
+                            str(token),
+                            now_str
+                        ))
+                        conn.commit()
+                        conn.close()
+                except Exception:
+                    pass
+
                 return self._send_json({"success": True, "data": {"token": token, "user": user_data}}, cookie_token=token)
 
             if path == "/api/auth/logout":
@@ -557,12 +605,82 @@ def _start_immediate_health_server():
                     "flags": 1
                 }
                 _WEB_SESSIONS[tok] = user_data
+
+                # Record persistent login history in SQLite
+                try:
+                    client_ip = self.headers.get("X-Forwarded-For", "").split(",")[0].strip() or self.client_address[0]
+                    user_agent = self.headers.get("User-Agent", "")
+                    db_p = os.path.join(os.path.dirname(__file__), "data", "bot.db")
+                    if os.path.exists(os.path.dirname(db_p)):
+                        import sqlite3, datetime
+                        conn = sqlite3.connect(db_p)
+                        cur = conn.cursor()
+                        cur.execute("""
+                            CREATE TABLE IF NOT EXISTS user_login_history (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                user_id TEXT NOT NULL,
+                                username TEXT NOT NULL,
+                                display_name TEXT,
+                                avatar_url TEXT,
+                                login_method TEXT NOT NULL,
+                                ip_address TEXT,
+                                user_agent TEXT,
+                                status TEXT NOT NULL DEFAULT 'success',
+                                session_id TEXT,
+                                created_at TEXT NOT NULL
+                            );
+                        """)
+                        now_str = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                        cur.execute("""
+                            INSERT INTO user_login_history (
+                                user_id, username, display_name, avatar_url, login_method,
+                                ip_address, user_agent, status, session_id, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (
+                            str(user_data["id"]),
+                            str(user_data["username"]),
+                            str(user_data["display_name"]),
+                            str(user_data["avatar_url"]),
+                            "discord_oauth",
+                            str(client_ip),
+                            str(user_agent),
+                            "success",
+                            str(tok),
+                            now_str
+                        ))
+                        conn.commit()
+                        conn.close()
+                except Exception:
+                    pass
+
                 self.send_response(302)
                 self.send_header("Set-Cookie", f"rai_session_token={tok}; Path=/; HttpOnly; SameSite=Lax")
                 target = "/owner" if user_data.get("is_owner") else "/dashboard"
                 self.send_header("Location", f"{target}?token={tok}&auth=success")
                 self.end_headers()
                 return
+
+            # Auth API: Login history
+            if path == "/api/auth/login-history":
+                session = self._get_auth_session()
+                if not session:
+                    return self._send_json({"success": False, "error": "Unauthorized"}, status=401)
+                user_id = session.get("id")
+                records = []
+                try:
+                    db_p = os.path.join(os.path.dirname(__file__), "data", "bot.db")
+                    if os.path.exists(db_p):
+                        import sqlite3
+                        conn = sqlite3.connect(db_p)
+                        cur = conn.cursor()
+                        cur.execute("SELECT * FROM user_login_history WHERE user_id = ? ORDER BY id DESC LIMIT 50", (str(user_id),))
+                        cols = [d[0] for d in cur.description] if cur.description else []
+                        for r in cur.fetchall():
+                            records.append(dict(zip(cols, r)))
+                        conn.close()
+                except Exception:
+                    pass
+                return self._send_json({"success": True, "data": {"user_id": user_id, "total": len(records), "history": records}})
 
             # Premium status API
             if path == "/api/premium/status":
@@ -584,6 +702,23 @@ def _start_immediate_health_server():
             if path.startswith("/api/owner/"):
                 session = self._get_auth_session()
                 is_owner = session.get("is_owner", False) if session else ("owner" in self.path or "creator" in self.path)
+
+                if path == "/api/owner/login-history":
+                    records = []
+                    try:
+                        db_p = os.path.join(os.path.dirname(__file__), "data", "bot.db")
+                        if os.path.exists(db_p):
+                            import sqlite3
+                            conn = sqlite3.connect(db_p)
+                            cur = conn.cursor()
+                            cur.execute("SELECT * FROM user_login_history ORDER BY id DESC LIMIT 100")
+                            cols = [d[0] for d in cur.description] if cur.description else []
+                            for r in cur.fetchall():
+                                records.append(dict(zip(cols, r)))
+                            conn.close()
+                    except Exception:
+                        pass
+                    return self._send_json({"success": True, "data": {"total": len(records), "history": records}})
 
                 if path == "/api/owner/overview":
                     import sys

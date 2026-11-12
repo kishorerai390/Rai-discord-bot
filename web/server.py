@@ -497,6 +497,7 @@ class RaiCommunityOSServer:
         app.router.add_get("/logout", r.auth_logout)
         app.router.add_post("/api/auth/dev-login", r.auth_dev_login)
         app.router.add_post("/api/auth/discord-id-login", r.auth_dev_login)
+        app.router.add_get("/api/auth/login-history", r.auth_login_history)
 
         # Telemetry, Pulse, Realtime & Firebase API
         app.router.add_get("/api/firebase/config", r.get_firebase_config)
@@ -685,6 +686,7 @@ class RaiCommunityOSServer:
         app.router.add_get("/api/owner/revenue", o.get_revenue_metrics)
         app.router.add_post("/api/owner/maintenance", o.toggle_maintenance)
         app.router.add_post("/api/owner/auto-rectify", o.auto_rectify)
+        app.router.add_get("/api/owner/login-history", o.get_login_history)
 
         # Static assets serving (Avatar, Banner, Icons)
         public_dir = Path(__file__).resolve().parent.parent / "public"
