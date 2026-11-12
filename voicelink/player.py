@@ -1233,7 +1233,7 @@ class Player(VoiceProtocol):
                             self._logger.warning(f"Rapid skip cascade detected in {self.guild.id} after {consecutive} failures. Switching player to healthy fallback node.")
                             self._consecutive_play_failures = 0
                             from .pool import NodePool
-                            alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node]
+                            alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60]
                             if alt_nodes:
                                 try:
                                     await self.change_node(alt_nodes[0]._identifier)
@@ -1251,9 +1251,10 @@ class Player(VoiceProtocol):
                                 except Exception as fn_err:
                                     self._logger.debug(f"change_node fallback error: {fn_err}")
                             await asyncio.sleep(0.5)
-                            continue
 
-
+                        # Do not announce a failed track as Now Playing or leave it
+                        # as the active item. Move on to the next queued item instead.
+                        continue
 
                     if not getattr(getattr(track, "requester", None), "bot", False):
 
@@ -2223,7 +2224,7 @@ class Player(VoiceProtocol):
                     self._logger.debug(f"Tier 1 re-resolution failed for '{track.title}': {res_err}")
 
             # Tier 2: Seamless Node Failover to healthy alternate node
-            alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node]
+            alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60]
             failover_tried = getattr(track, "_node_failover_tried", False)
             if alt_nodes and not failover_tried:
                 try:
