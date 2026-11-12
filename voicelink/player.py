@@ -2214,7 +2214,7 @@ class Player(VoiceProtocol):
                     resolved = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
                     if resolved:
                         new_track = resolved[0] if isinstance(resolved, list) else (resolved.tracks[0] if hasattr(resolved, "tracks") and resolved.tracks else None)
-                        if new_track and new_track.track_id != track.track_id and getattr(new_track, "identifier", None) != getattr(track, "identifier", None):
+                        if new_track and new_track.track_id != track.track_id:
                             data["encodedTrack"] = new_track.track_id
                             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
                             track.track_id = new_track.track_id
