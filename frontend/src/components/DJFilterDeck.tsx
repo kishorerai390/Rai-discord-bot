@@ -1,5 +1,5 @@
-import React from 'react';
-import { Sliders, Zap, Disc3, Radio, Coffee, Mic, Sparkles, Shuffle, Volume2, ShieldCheck, Activity, Eye, VolumeX } from 'lucide-react';
+import React, { useState } from 'react';
+import { Sliders, Zap, Disc3, Radio, Coffee, Mic, Sparkles, Shuffle, ShieldCheck, Activity } from 'lucide-react';
 
 export interface FilterPreset {
   id: string;
@@ -36,6 +36,8 @@ export interface LoudnessSettings {
   profile: string;
 }
 
+type DJTab = 'filters' | 'crossfade' | 'ducking' | 'loudness' | 'visualizer';
+
 interface DJFilterDeckProps {
   activeFilter?: string;
   onSelectFilter: (filterId: string) => void;
@@ -65,6 +67,8 @@ export const DJFilterDeck: React.FC<DJFilterDeckProps> = ({
   onSelectVisualizerPreset,
   isLoading = false,
 }) => {
+  const [activeTab, setActiveTab] = useState<DJTab>('filters');
+
   const normActive = (activeFilter || 'flat').toLowerCase();
   const cfEnabled = crossfade?.enabled ?? true;
   const cfDur = crossfade?.duration ?? 3.0;
@@ -78,104 +82,130 @@ export const DJFilterDeck: React.FC<DJFilterDeckProps> = ({
   const loudProfile = loudness?.profile ?? 'studio';
 
   const handleToggleCrossfade = () => {
-    if (onUpdateCrossfade) {
-      onUpdateCrossfade(!cfEnabled, cfDur, cfStyle);
-    }
+    if (onUpdateCrossfade) onUpdateCrossfade(!cfEnabled, cfDur, cfStyle);
   };
 
   const handleSelectDuration = (duration: number) => {
-    if (onUpdateCrossfade) {
-      onUpdateCrossfade(true, duration, cfStyle);
-    }
+    if (onUpdateCrossfade) onUpdateCrossfade(true, duration, cfStyle);
   };
 
   const handleSelectStyle = (style: string) => {
-    if (onUpdateCrossfade) {
-      onUpdateCrossfade(cfEnabled, cfDur, style);
-    }
+    if (onUpdateCrossfade) onUpdateCrossfade(cfEnabled, cfDur, style);
   };
 
   const handleToggleDucking = () => {
-    if (onUpdateDucking) {
-      onUpdateDucking(!duckEnabled, duckLevel);
-    }
+    if (onUpdateDucking) onUpdateDucking(!duckEnabled, duckLevel);
   };
 
   const handleSelectDuckLevel = (level: number) => {
-    if (onUpdateDucking) {
-      onUpdateDucking(true, level);
-    }
+    if (onUpdateDucking) onUpdateDucking(true, level);
   };
 
   const handleToggleLoudness = () => {
-    if (onUpdateLoudness) {
-      onUpdateLoudness(!loudEnabled, loudProfile);
-    }
+    if (onUpdateLoudness) onUpdateLoudness(!loudEnabled, loudProfile);
   };
 
   const handleSelectLoudProfile = (profile: string) => {
-    if (onUpdateLoudness) {
-      onUpdateLoudness(true, profile);
-    }
+    if (onUpdateLoudness) onUpdateLoudness(true, profile);
   };
 
   return (
     <div className="dj-filter-deck" title="Rem Studio DSP & DJ Suite">
-      {/* 1. Audio DSP Filters */}
-      <div className="dj-filter-header">
-        <span className="dj-title">
-          <Sliders size={14} className="dj-icon" /> Audio DSP Filters
-        </span>
-        <span className="dj-subtitle">Lavalink 64-bit Audio DSP</span>
-      </div>
-
-      <div className="dj-filter-grid">
-        {PRESETS.map((p) => {
-          const isActive = normActive === p.id || (p.id === 'flat' && (!normActive || normActive === 'none' || normActive === 'normal'));
-          return (
-            <button
-              key={p.id}
-              type="button"
-              className={`dj-filter-chip ${isActive ? 'is-active' : ''}`}
-              onClick={() => onSelectFilter(p.id)}
-              disabled={isLoading}
-              title={p.desc}
-            >
-              <span className="chip-icon">{p.icon}</span>
-              <span className="chip-name">{p.name}</span>
-              {isActive && <span className="chip-led" />}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 2. Audio Crossfade & DJ Transitions Deck */}
-      <div className="dj-crossfade-section" style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
-            <Shuffle size={13} style={{ color: '#c084fc' }} /> Club Audio Crossfade & Transitions
-          </div>
+      {/* Studio Deck Tab Switcher */}
+      <div className="dj-tab-bar" style={{ display: 'flex', alignItems: 'center', gap: '4px', overflowX: 'auto', paddingBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.08)', marginBottom: '10px' }}>
+        {[
+          { id: 'filters', label: '🎛️ DSP Filters', activeBadge: normActive !== 'flat' && normActive !== 'none' },
+          { id: 'crossfade', label: '🔀 Crossfade', activeBadge: cfEnabled },
+          { id: 'ducking', label: '🎙️ Voice Ducking', activeBadge: duckEnabled },
+          { id: 'loudness', label: '🎚️ Loudness EBU', activeBadge: loudEnabled },
+          { id: 'visualizer', label: '⚡ Visualizer', activeBadge: true },
+        ].map((tab) => (
           <button
+            key={tab.id}
             type="button"
-            onClick={handleToggleCrossfade}
-            disabled={isLoading || !onUpdateCrossfade}
+            onClick={() => setActiveTab(tab.id as DJTab)}
             style={{
-              padding: '3px 9px',
+              padding: '4px 10px',
               fontSize: '11px',
               fontWeight: 700,
-              borderRadius: '12px',
-              border: 'none',
+              borderRadius: '8px',
               cursor: 'pointer',
-              background: cfEnabled ? 'linear-gradient(135deg, #a855f7, #ec4899)' : 'rgba(255,255,255,0.1)',
-              color: cfEnabled ? '#ffffff' : '#9ca3af',
+              whiteSpace: 'nowrap',
+              border: activeTab === tab.id ? '1px solid #c084fc' : '1px solid rgba(255,255,255,0.06)',
+              background: activeTab === tab.id ? 'rgba(192, 132, 252, 0.22)' : 'rgba(255,255,255,0.03)',
+              color: activeTab === tab.id ? '#ffffff' : '#9ca3af',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
               transition: 'all 0.15s ease',
             }}
           >
-            {cfEnabled ? '● Active' : '○ Off'}
+            {tab.label}
+            {tab.activeBadge && (
+              <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#a855f7', boxShadow: '0 0 5px #a855f7' }} />
+            )}
           </button>
-        </div>
+        ))}
+      </div>
 
-        {cfEnabled && (
+      {/* Tab 1: Audio DSP Filters */}
+      {activeTab === 'filters' && (
+        <div className="dj-tab-content">
+          <div className="dj-filter-header" style={{ marginBottom: '8px' }}>
+            <span className="dj-title">
+              <Sliders size={14} className="dj-icon" /> Audio DSP Filters
+            </span>
+            <span className="dj-subtitle">Lavalink 64-bit Audio DSP</span>
+          </div>
+
+          <div className="dj-filter-grid">
+            {PRESETS.map((p) => {
+              const isActive = normActive === p.id || (p.id === 'flat' && (!normActive || normActive === 'none' || normActive === 'normal'));
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`dj-filter-chip ${isActive ? 'is-active' : ''}`}
+                  onClick={() => onSelectFilter(p.id)}
+                  disabled={isLoading}
+                  title={p.desc}
+                >
+                  <span className="chip-icon">{p.icon}</span>
+                  <span className="chip-name">{p.name}</span>
+                  {isActive && <span className="chip-led" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 2: Club Audio Crossfade */}
+      {activeTab === 'crossfade' && (
+        <div className="dj-tab-content">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
+              <Shuffle size={14} style={{ color: '#c084fc' }} /> Club Audio Crossfade & Transitions
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleCrossfade}
+              disabled={isLoading || !onUpdateCrossfade}
+              style={{
+                padding: '3px 10px',
+                fontSize: '11px',
+                fontWeight: 700,
+                borderRadius: '12px',
+                border: 'none',
+                cursor: 'pointer',
+                background: cfEnabled ? 'linear-gradient(135deg, #a855f7, #ec4899)' : 'rgba(255,255,255,0.1)',
+                color: cfEnabled ? '#ffffff' : '#9ca3af',
+              }}
+            >
+              {cfEnabled ? '● Active' : '○ Off'}
+            </button>
+          </div>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '10px', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Duration:</span>
@@ -190,7 +220,7 @@ export const DJFilterDeck: React.FC<DJFilterDeckProps> = ({
                   onClick={() => handleSelectDuration(d.sec)}
                   disabled={isLoading || !onUpdateCrossfade}
                   style={{
-                    padding: '3px 8px',
+                    padding: '4px 10px',
                     fontSize: '11px',
                     fontWeight: 600,
                     borderRadius: '8px',
@@ -206,7 +236,7 @@ export const DJFilterDeck: React.FC<DJFilterDeckProps> = ({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '10px', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Style:</span>
+              <span style={{ fontSize: '10px', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>DJ Style:</span>
               {[
                 { id: 'smooth', label: '🌊 Smooth Fade' },
                 { id: 'scratch', label: '💽 Vinyl Scratch' },
@@ -218,7 +248,7 @@ export const DJFilterDeck: React.FC<DJFilterDeckProps> = ({
                   onClick={() => handleSelectStyle(s.id)}
                   disabled={isLoading || !onUpdateCrossfade}
                   style={{
-                    padding: '3px 8px',
+                    padding: '4px 10px',
                     fontSize: '11px',
                     fontWeight: 600,
                     borderRadius: '8px',
@@ -233,38 +263,37 @@ export const DJFilterDeck: React.FC<DJFilterDeckProps> = ({
               ))}
             </div>
           </div>
-        )}
-      </div>
-
-      {/* 3. AI Smart Audio Ducking ("DJ Voiceover Mode") */}
-      <div className="dj-ducking-section" style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
-            <Mic size={13} style={{ color: '#38bdf8' }} /> AI Smart Audio Ducking (DJ Voiceover)
-          </div>
-          <button
-            type="button"
-            onClick={handleToggleDucking}
-            disabled={isLoading || !onUpdateDucking}
-            style={{
-              padding: '3px 9px',
-              fontSize: '11px',
-              fontWeight: 700,
-              borderRadius: '12px',
-              border: 'none',
-              cursor: 'pointer',
-              background: duckEnabled ? 'linear-gradient(135deg, #0284c7, #38bdf8)' : 'rgba(255,255,255,0.1)',
-              color: duckEnabled ? '#ffffff' : '#9ca3af',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            {duckEnabled ? '● Active' : '○ Off'}
-          </button>
         </div>
+      )}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '10px', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Duck Level:</span>
+      {/* Tab 3: AI Voiceover Ducking */}
+      {activeTab === 'ducking' && (
+        <div className="dj-tab-content">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
+              <Mic size={14} style={{ color: '#38bdf8' }} /> AI Smart Voiceover Ducking
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleDucking}
+              disabled={isLoading || !onUpdateDucking}
+              style={{
+                padding: '3px 10px',
+                fontSize: '11px',
+                fontWeight: 700,
+                borderRadius: '12px',
+                border: 'none',
+                cursor: 'pointer',
+                background: duckEnabled ? 'linear-gradient(135deg, #0284c7, #38bdf8)' : 'rgba(255,255,255,0.1)',
+                color: duckEnabled ? '#ffffff' : '#9ca3af',
+              }}
+            >
+              {duckEnabled ? '● Active' : '○ Off'}
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '10px', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Level:</span>
             {[
               { val: 0.15, label: '15% Whisper' },
               { val: 0.25, label: '25% Balanced' },
@@ -276,7 +305,7 @@ export const DJFilterDeck: React.FC<DJFilterDeckProps> = ({
                 onClick={() => handleSelectDuckLevel(lvl.val)}
                 disabled={isLoading || !onUpdateDucking}
                 style={{
-                  padding: '3px 8px',
+                  padding: '4px 10px',
                   fontSize: '11px',
                   fontWeight: 600,
                   borderRadius: '8px',
@@ -290,7 +319,6 @@ export const DJFilterDeck: React.FC<DJFilterDeckProps> = ({
               </button>
             ))}
 
-            {/* Live Push-to-Talk DJ Voiceover Trigger */}
             {onTriggerDucking && (
               <button
                 type="button"
@@ -301,123 +329,125 @@ export const DJFilterDeck: React.FC<DJFilterDeckProps> = ({
                 disabled={isLoading}
                 style={{
                   marginLeft: 'auto',
-                  padding: '4px 10px',
+                  padding: '5px 12px',
                   fontSize: '11px',
                   fontWeight: 700,
                   borderRadius: '8px',
                   cursor: 'pointer',
                   border: duckActive ? '1px solid #38bdf8' : '1px solid rgba(56, 189, 248, 0.4)',
-                  background: duckActive ? '#0284c7' : 'rgba(56, 189, 248, 0.12)',
+                  background: duckActive ? '#0284c7' : 'rgba(56, 189, 248, 0.15)',
                   color: '#ffffff',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '4px',
-                  boxShadow: duckActive ? '0 0 12px rgba(56, 189, 248, 0.5)' : 'none',
+                  gap: '5px',
+                  boxShadow: duckActive ? '0 0 12px rgba(56, 189, 248, 0.6)' : 'none',
                 }}
-                title="Hold or click to duck music for instant voiceover"
               >
                 <Mic size={12} /> {duckActive ? '🎙️ Talking...' : '🎙️ Hold to Talk'}
               </button>
             )}
           </div>
         </div>
-      </div>
+      )}
 
-      {/* 4. EBU R128 Smart Loudness Leveling ("No Ear-Bleed") */}
-      <div className="dj-loudness-section" style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
-            <ShieldCheck size={13} style={{ color: '#10b981' }} /> EBU R128 Loudness Leveling ("No Ear-Bleed")
-          </div>
-          <button
-            type="button"
-            onClick={handleToggleLoudness}
-            disabled={isLoading || !onUpdateLoudness}
-            style={{
-              padding: '3px 9px',
-              fontSize: '11px',
-              fontWeight: 700,
-              borderRadius: '12px',
-              border: 'none',
-              cursor: 'pointer',
-              background: loudEnabled ? 'linear-gradient(135deg, #059669, #10b981)' : 'rgba(255,255,255,0.1)',
-              color: loudEnabled ? '#ffffff' : '#9ca3af',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            {loudEnabled ? '● Normalized' : '○ Raw'}
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '10px', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Target:</span>
-          {[
-            { id: 'studio', label: '🎧 Studio (-14 LUFS)', desc: 'Standard master clarity' },
-            { id: 'club', label: '🔊 Club (-11 LUFS)', desc: 'Punchy festival loudness' },
-            { id: 'night', label: '🌙 Night (-20 LUFS)', desc: 'Gentle late-night ear protection' },
-          ].map((tgt) => (
+      {/* Tab 4: EBU R128 Loudness Leveling */}
+      {activeTab === 'loudness' && (
+        <div className="dj-tab-content">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
+              <ShieldCheck size={14} style={{ color: '#10b981' }} /> EBU R128 Smart Loudness Leveling
+            </div>
             <button
-              key={tgt.id}
               type="button"
-              onClick={() => handleSelectLoudProfile(tgt.id)}
+              onClick={handleToggleLoudness}
               disabled={isLoading || !onUpdateLoudness}
-              title={tgt.desc}
               style={{
-                padding: '3px 8px',
+                padding: '3px 10px',
                 fontSize: '11px',
-                fontWeight: 600,
-                borderRadius: '8px',
+                fontWeight: 700,
+                borderRadius: '12px',
+                border: 'none',
                 cursor: 'pointer',
-                border: loudProfile === tgt.id ? '1px solid #10b981' : '1px solid rgba(255,255,255,0.08)',
-                background: loudProfile === tgt.id ? 'rgba(16, 185, 129, 0.25)' : 'rgba(255,255,255,0.04)',
-                color: loudProfile === tgt.id ? '#d1fae5' : '#d1d5db',
+                background: loudEnabled ? 'linear-gradient(135deg, #059669, #10b981)' : 'rgba(255,255,255,0.1)',
+                color: loudEnabled ? '#ffffff' : '#9ca3af',
               }}
             >
-              {tgt.label}
+              {loudEnabled ? '● Normalized' : '○ Raw'}
             </button>
-          ))}
-        </div>
-      </div>
-
-      {/* 5. Beat-Synced Room Lighting & Visualizer Presets */}
-      <div className="dj-visualizer-section" style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
-            <Activity size={13} style={{ color: '#f59e0b' }} /> Beat-Synced Room Lighting & Visualizer
           </div>
-          <span style={{ fontSize: '10px', color: '#fbbf24', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Reactive Aura
-          </span>
-        </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '10px', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Theme:</span>
-          {[
-            { id: 'cyberpunk', label: '⚡ Cyberpunk Neon', color: '#06b6d4' },
-            { id: 'vinyl', label: '💽 Vinyl Analog Tube', color: '#f59e0b' },
-            { id: 'lofi', label: '🌌 Lo-Fi Ambient Chill', color: '#a855f7' },
-          ].map((mode) => (
-            <button
-              key={mode.id}
-              type="button"
-              onClick={() => onSelectVisualizerPreset && onSelectVisualizerPreset(mode.id as any)}
-              disabled={isLoading}
-              style={{
-                padding: '3px 8px',
-                fontSize: '11px',
-                fontWeight: 600,
-                borderRadius: '8px',
-                cursor: 'pointer',
-                border: visualizerPreset === mode.id ? `1px solid ${mode.color}` : '1px solid rgba(255,255,255,0.08)',
-                background: visualizerPreset === mode.id ? `${mode.color}33` : 'rgba(255,255,255,0.04)',
-                color: visualizerPreset === mode.id ? '#ffffff' : '#d1d5db',
-              }}
-            >
-              {mode.label}
-            </button>
-          ))}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '10px', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Target:</span>
+            {[
+              { id: 'studio', label: '🎧 Studio (-14 LUFS)', desc: 'Standard YouTube & Spotify master leveling' },
+              { id: 'club', label: '🔊 Club (-11 LUFS)', desc: 'Punchy dancefloor loudness' },
+              { id: 'night', label: '🌙 Night (-20 LUFS)', desc: 'Gentle late-night ear protection' },
+            ].map((tgt) => (
+              <button
+                key={tgt.id}
+                type="button"
+                onClick={() => handleSelectLoudProfile(tgt.id)}
+                disabled={isLoading || !onUpdateLoudness}
+                title={tgt.desc}
+                style={{
+                  padding: '4px 10px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  border: loudProfile === tgt.id ? '1px solid #10b981' : '1px solid rgba(255,255,255,0.08)',
+                  background: loudProfile === tgt.id ? 'rgba(16, 185, 129, 0.25)' : 'rgba(255,255,255,0.04)',
+                  color: loudProfile === tgt.id ? '#d1fae5' : '#d1d5db',
+                }}
+              >
+                {tgt.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Tab 5: Beat-Synced Room Visualizer */}
+      {activeTab === 'visualizer' && (
+        <div className="dj-tab-content">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
+              <Activity size={14} style={{ color: '#f59e0b' }} /> Beat-Synced Room Lighting & Visualizer
+            </div>
+            <span style={{ fontSize: '10px', color: '#fbbf24', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Reactive Aura
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '10px', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Theme:</span>
+            {[
+              { id: 'cyberpunk', label: '⚡ Cyberpunk Neon', color: '#06b6d4' },
+              { id: 'vinyl', label: '💽 Vinyl Analog Tube', color: '#f59e0b' },
+              { id: 'lofi', label: '🌌 Lo-Fi Ambient Chill', color: '#a855f7' },
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => onSelectVisualizerPreset && onSelectVisualizerPreset(mode.id as any)}
+                disabled={isLoading}
+                style={{
+                  padding: '4px 10px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  border: visualizerPreset === mode.id ? `1px solid ${mode.color}` : '1px solid rgba(255,255,255,0.08)',
+                  background: visualizerPreset === mode.id ? `${mode.color}33` : 'rgba(255,255,255,0.04)',
+                  color: visualizerPreset === mode.id ? '#ffffff' : '#d1d5db',
+                }}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

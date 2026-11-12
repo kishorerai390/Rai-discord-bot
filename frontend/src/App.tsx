@@ -2141,9 +2141,37 @@ export default function App() {
                         ))}
                       </div>
                     ) : (
-                      <div className="empty-queue-box compact">
-                        <Music2 size={26} />
-                        <p>The queue is empty. Paste a song link or search above to stream!</p>
+                      <div className="empty-queue-box compact" style={{ padding: '20px 14px', textAlign: 'center' }}>
+                        <Music2 size={26} style={{ color: '#a855f7', marginBottom: '6px' }} />
+                        <p style={{ margin: '0 0 10px 0', fontSize: '12px', color: '#9ca3af' }}>The queue is empty. Paste a song link or start an instant mix:</p>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'center' }}>
+                          {[
+                            { name: '✨ Lo-Fi Chill', query: 'lofi hip hop radio beats to relax to' },
+                            { name: '🌸 Anime Hits', query: 'popular anime opening themes compilation' },
+                            { name: '⚡ Synthwave', query: 'synthwave chillwave retro electronic mix' },
+                            { name: '🔥 Phonk Drift', query: 'phonk drift gaming gym bass mix' },
+                            { name: '☕ Acoustic Cafe', query: 'cozy coffee shop acoustic guitar instrumental' },
+                          ].map((mix) => (
+                            <button
+                              key={mix.name}
+                              type="button"
+                              onClick={() => runLiveControl('PLAY', { query: mix.query })}
+                              style={{
+                                padding: '4px 10px',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                borderRadius: '12px',
+                                border: '1px solid rgba(255,255,255,0.08)',
+                                background: 'rgba(255,255,255,0.04)',
+                                color: '#e4e4e7',
+                                cursor: 'pointer',
+                                transition: 'all 0.15s ease',
+                              }}
+                            >
+                              {mix.name}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </section>

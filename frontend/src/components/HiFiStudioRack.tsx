@@ -121,3 +121,4 @@ export const HiFiStudioRack: React.FC<HiFiStudioRackProps> = ({
 };
 
 export default HiFiStudioRack;
+
