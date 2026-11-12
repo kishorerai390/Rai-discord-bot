@@ -438,6 +438,16 @@ class Player(VoiceProtocol):
         self._inactive_cleanup_task: Optional[asyncio.Task[None]] = None
         self._progress_updater_task: Optional[asyncio.Task[None]] = None
 
+        # Audio Crossfade & DJ Transitions Engine
+        cf_settings = self.settings.get("crossfade", {}) if isinstance(self.settings, dict) else {}
+        self.crossfade_enabled: bool = cf_settings.get("enabled", True)
+        self.crossfade_duration: float = max(1.0, min(10.0, float(cf_settings.get("duration", 3.0))))
+        self.dj_transition_style: str = str(cf_settings.get("style", "smooth")).lower()
+        self._target_volume: int = self._volume
+        self._crossfading_out: bool = False
+        self._fading_in: bool = False
+        self._fade_task: Optional[asyncio.Task] = None
+
 
 
     def __repr__(self):
@@ -1564,15 +1574,129 @@ class Player(VoiceProtocol):
                 task.cancel()
             self._progress_updater_task = None
 
-    async def _progress_ticker_loop(self):
-        """Periodically refreshes the elapsed time and scrubber bar on the controller message."""
+    async def _start_fade_out(self):
+        """Gradually fades out the current track as it nears completion, adding DJ transition flair."""
+        if getattr(self, "_crossfading_out", False) or getattr(self, "_fading_in", False):
+            return
+        if not getattr(self, "crossfade_enabled", True) or getattr(self, "dj_transition_style", "smooth") == "off":
+            return
+        self._crossfading_out = True
+        base_vol = getattr(self, "_target_volume", 80) or getattr(self, "_volume", 80) or 80
+        dur = getattr(self, "crossfade_duration", 3.0)
+        multipliers = [0.75, 0.50, 0.30, 0.15, 0.05]
+        step_interval = max(0.1, dur / len(multipliers))
+
         try:
+            for mult in multipliers:
+                if not self.is_playing or not getattr(self, "_crossfading_out", False):
+                    break
+                step_vol = max(1, int(base_vol * mult))
+                vol_float = max(0.01, min(5.0, round(step_vol / 100.0, 2)))
+                try:
+                    await self.send(method=RequestMethod.PATCH, data={"volume": step_vol, "filters": {"volume": vol_float}})
+                    self._volume = step_vol
+                except Exception:
+                    pass
+
+                # DJ Scratch or Riser effect at the tail of the fade-out
+                if mult == 0.15 and getattr(self, "dj_transition_style", "smooth") == "scratch":
+                    try:
+                        await self.send(method=RequestMethod.PATCH, data={"filters": {"timescale": {"pitch": 0.8, "speed": 0.85, "rate": 1.0}}})
+                    except Exception:
+                        pass
+                elif mult == 0.15 and getattr(self, "dj_transition_style", "smooth") == "riser":
+                    try:
+                        await self.send(method=RequestMethod.PATCH, data={"filters": {"timescale": {"pitch": 1.25, "speed": 1.05, "rate": 1.0}}})
+                    except Exception:
+                        pass
+
+                await asyncio.sleep(step_interval)
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            self._logger.debug(f"[Crossfade] Fade-out error: {e}")
+
+    async def _start_fade_in(self):
+        """Smoothly ramps volume up on an incoming track, completing the continuous DJ crossfade."""
+        if not getattr(self, "crossfade_enabled", True) or getattr(self, "dj_transition_style", "smooth") == "off":
+            target_vol = getattr(self, "_target_volume", 80) or 80
+            await self.set_volume(target_vol)
+            return
+
+        self._fading_in = True
+        target_vol = getattr(self, "_target_volume", 80) or 80
+        dur = min(3.0, getattr(self, "crossfade_duration", 3.0))
+        multipliers = [0.15, 0.40, 0.65, 0.85, 1.00]
+        step_interval = max(0.1, dur / len(multipliers))
+
+        try:
+            filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
+            for mult in multipliers:
+                if not self.is_playing:
+                    break
+                step_vol = max(1, min(500, int(target_vol * mult)))
+                vol_float = max(0.01, min(5.0, round(step_vol / 100.0, 2)))
+                filters_payload["volume"] = vol_float
+                try:
+                    await self.send(method=RequestMethod.PATCH, data={"volume": step_vol, "filters": filters_payload})
+                    self._volume = step_vol
+                except Exception:
+                    pass
+                await asyncio.sleep(step_interval)
+
+            self._volume = target_vol
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            self._logger.debug(f"[Crossfade] Fade-in error: {e}")
+        finally:
+            self._fading_in = False
+            self._crossfading_out = False
+
+    async def set_crossfade(self, enabled: bool, duration: float = 3.0, style: str = "smooth"):
+        """Configures real-time audio crossfading and DJ transitions."""
+        self.crossfade_enabled = bool(enabled)
+        self.crossfade_duration = max(1.0, min(10.0, float(duration)))
+        valid_style = str(style).lower().strip()
+        self.dj_transition_style = valid_style if valid_style in ("smooth", "scratch", "riser", "off") else "smooth"
+        self.settings["crossfade"] = {
+            "enabled": self.crossfade_enabled,
+            "duration": self.crossfade_duration,
+            "style": self.dj_transition_style,
+        }
+        try:
+            from voicelink import MongoDBHandler
+            await MongoDBHandler.update_settings(self.guild.id, {"$set": {"crossfade": self.settings["crossfade"]}})
+        except Exception:
+            pass
+        return self.settings["crossfade"]
+
+    async def _progress_ticker_loop(self):
+        """Periodically refreshes the elapsed time and scrubber bar on the controller message, and triggers crossfade."""
+        try:
+            last_edit_time = 0.0
             while (self.is_playing or self.current) and not getattr(self, "_is_dead", False):
-                await asyncio.sleep(5)
-                if not self.current or self.is_paused or not self.controller:
+                await asyncio.sleep(1.0)
+                if not self.current or self.is_paused:
                     continue
-                if getattr(self, "_updating", False):
+
+                # Crossfade & DJ Transition: Check if current track is nearing its end
+                curr = self.current
+                if curr and getattr(self, "crossfade_enabled", True) and not getattr(self, "_crossfading_out", False):
+                    dur_ms = getattr(curr, "length", 0) or 0
+                    if dur_ms > 15000:
+                        pos_ms = getattr(self, "position", 0) or 0
+                        fade_threshold_ms = dur_ms - int(getattr(self, "crossfade_duration", 3.0) * 1000)
+                        if pos_ms >= fade_threshold_ms:
+                            loop = getattr(getattr(self, "bot", None), "loop", None)
+                            if loop and hasattr(loop, "create_task"):
+                                loop.create_task(self._start_fade_out())
+
+                now = time.time()
+                if (now - last_edit_time) < 5.0 or not self.controller or getattr(self, "_updating", False):
                     continue
+
+                last_edit_time = now
                 try:
                     embed = self.build_embed(self.current)
                     if not embed.color:
@@ -2187,11 +2311,25 @@ class Player(VoiceProtocol):
                 data["voice"] = voice_payload
 
         try:
+            # If crossfade is enabled, configure initial volume attenuation for incoming fade-in
+            if getattr(self, "crossfade_enabled", True) and getattr(self, "dj_transition_style", "smooth") != "off":
+                t_vol = getattr(self, "_target_volume", 80) or 80
+                init_vol = max(1, int(t_vol * 0.15))
+                vol_f = max(0.01, round(init_vol / 100.0, 2))
+                filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
+                filters_payload["volume"] = vol_f
+                data["volume"] = init_vol
+                data["filters"] = filters_payload
+
             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
             self._current = track
             self._last_position = int(start or 0)
             self._last_update = time.time() * 1000
             self._is_connected = True
+            if getattr(self, "crossfade_enabled", True) and getattr(self, "dj_transition_style", "smooth") != "off":
+                loop = getattr(getattr(self, "bot", None), "loop", None)
+                if loop and hasattr(loop, "create_task"):
+                    loop.create_task(self._start_fade_in())
             return self._current
         except Exception as e:
             err_str = str(e).lower()
@@ -2637,6 +2775,7 @@ class Player(VoiceProtocol):
         })
 
         self._volume = vol_int
+        self._target_volume = vol_int
 
 
 

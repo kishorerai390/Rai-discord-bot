@@ -745,6 +745,11 @@ class MusicApiRouter:
                 "listeners": voice_listeners,
                 "listener_count": len(voice_listeners),
                 "last_error": None,
+                "crossfade": {
+                    "enabled": True,
+                    "duration": 3.0,
+                    "style": "smooth",
+                },
                 "permissions": perms,
                 "signature_symbol": "vr_headset",
                 "available_voice_channels": available_vcs,
@@ -817,6 +822,11 @@ class MusicApiRouter:
                     "listeners": voice_listeners,
                     "listener_count": len(voice_listeners),
                     "permissions": perms,
+                    "crossfade": {
+                        "enabled": getattr(vl_player, "crossfade_enabled", True),
+                        "duration": getattr(vl_player, "crossfade_duration", 3.0),
+                        "style": getattr(vl_player, "dj_transition_style", "smooth"),
+                    },
                     "signature_symbol": "vr_headset",
                     "available_voice_channels": available_vcs,
                 }
@@ -865,6 +875,11 @@ class MusicApiRouter:
                 "sleep_timer_end": int(session.sleep_timer_end) if getattr(session, "sleep_timer_end", 0) > 0 else None,
                 "sleep_timer_seconds": max(0, int(session.sleep_timer_end - time.time())) if getattr(session, "sleep_timer_end", 0) > time.time() else None,
                 "last_error": getattr(session, "last_error", None),
+                "crossfade": {
+                    "enabled": getattr(vl_player, "crossfade_enabled", True) if vl_player else True,
+                    "duration": getattr(vl_player, "crossfade_duration", 3.0) if vl_player else 3.0,
+                    "style": getattr(vl_player, "dj_transition_style", "smooth") if vl_player else "smooth",
+                },
                 "permissions": perms,
                 "signature_symbol": getattr(__import__("music_bot.services.presence_service", fromlist=["DynamicPresenceService"]).DynamicPresenceService, "_signature_symbol", "vr_headset"),
                 "available_voice_channels": available_vcs,
@@ -2006,6 +2021,27 @@ class MusicApiRouter:
                         await self.db.mark_web_action_completed(action_id, {"status": "seeked", "position": target_s})
                         self._broadcast_music_update(str(guild_id_val), action)
                         return json_success({"action_id": action_id, "action": action, "status": "SEEKED", "position": target_s, "message": f"Seeked to {target_s}s ⏱️"})
+
+                    elif action in ("SET_CROSSFADE", "CROSSFADE"):
+                        cf_enabled = bool(payload.get("enabled", True))
+                        cf_duration = max(1.0, min(10.0, float(payload.get("duration", 3.0))))
+                        cf_style = str(payload.get("style", "smooth")).lower().strip()
+                        if cf_style not in ("smooth", "scratch", "riser", "off"):
+                            cf_style = "smooth"
+                        
+                        if hasattr(vl_player, "set_crossfade"):
+                            await vl_player.set_crossfade(cf_enabled, cf_duration, cf_style)
+                        
+                        msg = f"DJ Crossfade set to {cf_duration:.1f}s ({cf_style.title()}) 🔀" if cf_enabled else "DJ Crossfade disabled"
+                        await self.db.mark_web_action_completed(action_id, {"status": "crossfade_updated", "enabled": cf_enabled, "duration": cf_duration, "style": cf_style})
+                        self._broadcast_music_update(str(guild_id_val), "CROSSFADE", extra={"crossfade": {"enabled": cf_enabled, "duration": cf_duration, "style": cf_style}})
+                        return json_success({
+                            "action_id": action_id,
+                            "action": action,
+                            "status": "CROSSFADE_UPDATED",
+                            "crossfade": {"enabled": cf_enabled, "duration": cf_duration, "style": cf_style},
+                            "message": msg
+                        })
 
                     elif action == "SHUFFLE":
                         await vl_player.shuffle("tracks")

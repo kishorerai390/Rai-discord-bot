@@ -418,6 +418,11 @@ export const MobileMusicApp: React.FC<MobileMusicAppProps> = ({
                 triggerHaptic();
                 onControl('SET_FILTER', { filter: presetId, preset: presetId });
               }}
+              crossfade={liveSession?.crossfade}
+              onUpdateCrossfade={(enabled, duration, style) => {
+                triggerHaptic();
+                onControl('SET_CROSSFADE', { enabled, duration, style });
+              }}
             />
           </div>
         )}

@@ -1825,10 +1825,14 @@ export default function App() {
                         </button>
                       </div>
 
-                      {/* DJ Audio DSP Filter Deck */}
+                      {/* DJ Audio DSP Filter & Club Crossfade Deck */}
                       <DJFilterDeck
                         activeFilter={liveSession?.audio_filter || liveSession?.eq_preset}
                         onSelectFilter={(presetId) => runLiveControl('SET_FILTER', { filter: presetId, preset: presetId })}
+                        crossfade={liveSession?.crossfade}
+                        onUpdateCrossfade={(enabled, duration, style) =>
+                          runLiveControl('SET_CROSSFADE', { enabled, duration, style })
+                        }
                       />
 
                       {/* Instant SFX Soundboard Quick Strip */}
