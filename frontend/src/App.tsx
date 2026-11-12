@@ -196,6 +196,7 @@ export default function App() {
   const [showFavoritesDrawer, setShowFavoritesDrawer] = useState(false);
   const [isScrolledPastDeck, setIsScrolledPastDeck] = useState(false);
   const [vinylTilt, setVinylTilt] = useState({ x: 0, y: 0, glareX: 50, glareY: 50 });
+  const [visualizerPreset, setVisualizerPreset] = useState<'cyberpunk' | 'vinyl' | 'lofi'>('cyberpunk');
 
   const handleVinylMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1569,7 +1570,13 @@ export default function App() {
                   } as React.CSSProperties}
                 >
                   <div className="laser-border-beam" aria-hidden="true" />
-                  <AudioParticleEqualizer isPlaying={isPlaying} accentColor={extractedTheme.primary} />
+                  <div className="beat-synced-room-aura" aria-hidden="true" />
+                  <AudioParticleEqualizer
+                    isPlaying={isPlaying}
+                    accentColor={extractedTheme.primary}
+                    preset={visualizerPreset}
+                    roomLighting={true}
+                  />
                   <PlayerVisualEffects
                     isPlaying={isPlaying}
                     isPaused={isPaused}
@@ -1825,7 +1832,7 @@ export default function App() {
                         </button>
                       </div>
 
-                      {/* DJ Audio DSP Filter & Club Crossfade Deck */}
+                      {/* DJ Audio DSP Filter, Crossfade, AI Ducking & Loudness Leveling Deck */}
                       <DJFilterDeck
                         activeFilter={liveSession?.audio_filter || liveSession?.eq_preset}
                         onSelectFilter={(presetId) => runLiveControl('SET_FILTER', { filter: presetId, preset: presetId })}
@@ -1833,6 +1840,19 @@ export default function App() {
                         onUpdateCrossfade={(enabled, duration, style) =>
                           runLiveControl('SET_CROSSFADE', { enabled, duration, style })
                         }
+                        ducking={liveSession?.ducking}
+                        onUpdateDucking={(enabled, level) =>
+                          runLiveControl('SET_DUCKING', { enabled, level })
+                        }
+                        onTriggerDucking={(active) =>
+                          runLiveControl('TRIGGER_DUCKING', { active })
+                        }
+                        loudness={liveSession?.loudness}
+                        onUpdateLoudness={(enabled, profile) =>
+                          runLiveControl('SET_LOUDNESS', { enabled, profile })
+                        }
+                        visualizerPreset={visualizerPreset}
+                        onSelectVisualizerPreset={setVisualizerPreset}
                       />
 
                       {/* Instant SFX Soundboard Quick Strip */}

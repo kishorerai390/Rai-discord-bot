@@ -750,6 +750,15 @@ class MusicApiRouter:
                     "duration": 3.0,
                     "style": "smooth",
                 },
+                "ducking": {
+                    "enabled": False,
+                    "level": 0.25,
+                    "active": False,
+                },
+                "loudness": {
+                    "enabled": True,
+                    "profile": "studio",
+                },
                 "permissions": perms,
                 "signature_symbol": "vr_headset",
                 "available_voice_channels": available_vcs,
@@ -827,6 +836,15 @@ class MusicApiRouter:
                         "duration": getattr(vl_player, "crossfade_duration", 3.0),
                         "style": getattr(vl_player, "dj_transition_style", "smooth"),
                     },
+                    "ducking": {
+                        "enabled": getattr(vl_player, "ducking_enabled", False),
+                        "level": getattr(vl_player, "ducking_level", 0.25),
+                        "active": getattr(vl_player, "ducking_active", False),
+                    },
+                    "loudness": {
+                        "enabled": getattr(vl_player, "loudness_enabled", True),
+                        "profile": getattr(vl_player, "loudness_profile", "studio"),
+                    },
                     "signature_symbol": "vr_headset",
                     "available_voice_channels": available_vcs,
                 }
@@ -879,6 +897,15 @@ class MusicApiRouter:
                     "enabled": getattr(vl_player, "crossfade_enabled", True) if vl_player else True,
                     "duration": getattr(vl_player, "crossfade_duration", 3.0) if vl_player else 3.0,
                     "style": getattr(vl_player, "dj_transition_style", "smooth") if vl_player else "smooth",
+                },
+                "ducking": {
+                    "enabled": getattr(vl_player, "ducking_enabled", False) if vl_player else False,
+                    "level": getattr(vl_player, "ducking_level", 0.25) if vl_player else 0.25,
+                    "active": getattr(vl_player, "ducking_active", False) if vl_player else False,
+                },
+                "loudness": {
+                    "enabled": getattr(vl_player, "loudness_enabled", True) if vl_player else True,
+                    "profile": getattr(vl_player, "loudness_profile", "studio") if vl_player else "studio",
                 },
                 "permissions": perms,
                 "signature_symbol": getattr(__import__("music_bot.services.presence_service", fromlist=["DynamicPresenceService"]).DynamicPresenceService, "_signature_symbol", "vr_headset"),
@@ -955,6 +982,20 @@ class MusicApiRouter:
             "loop_mode": "off",
             "eq_preset": getattr(vl_player, "_active_filter_tag", "Flat") if vl_player else "Flat",
             "audio_filter": getattr(vl_player, "_active_filter_tag", None) if vl_player else None,
+            "crossfade": {
+                "enabled": getattr(vl_player, "crossfade_enabled", True) if vl_player else True,
+                "duration": getattr(vl_player, "crossfade_duration", 3.0) if vl_player else 3.0,
+                "style": getattr(vl_player, "dj_transition_style", "smooth") if vl_player else "smooth",
+            },
+            "ducking": {
+                "enabled": getattr(vl_player, "ducking_enabled", False) if vl_player else False,
+                "level": getattr(vl_player, "ducking_level", 0.25) if vl_player else 0.25,
+                "active": getattr(vl_player, "ducking_active", False) if vl_player else False,
+            },
+            "loudness": {
+                "enabled": getattr(vl_player, "loudness_enabled", True) if vl_player else True,
+                "profile": getattr(vl_player, "loudness_profile", "studio") if vl_player else "studio",
+            },
             "queue_count": 0,
             "history_count": 0,
             "auto_dj": getattr(vl_player, "autoplay", db_auto) if vl_player else db_auto,
@@ -2040,6 +2081,56 @@ class MusicApiRouter:
                             "action": action,
                             "status": "CROSSFADE_UPDATED",
                             "crossfade": {"enabled": cf_enabled, "duration": cf_duration, "style": cf_style},
+                            "message": msg
+                        })
+
+                    elif action in ("SET_DUCKING", "DUCKING"):
+                        duck_enabled = bool(payload.get("enabled", False))
+                        duck_level = max(0.05, min(0.80, float(payload.get("level", 0.25))))
+                        if hasattr(vl_player, "set_ducking"):
+                            await vl_player.set_ducking(duck_enabled, duck_level)
+                        msg = f"DJ Voiceover Ducking enabled ({int(duck_level * 100)}% volume) 🎙️" if duck_enabled else "DJ Voiceover Ducking disabled"
+                        await self.db.mark_web_action_completed(action_id, {"status": "ducking_updated", "enabled": duck_enabled, "level": duck_level})
+                        self._broadcast_music_update(str(guild_id_val), "DUCKING", extra={"ducking": {"enabled": duck_enabled, "level": duck_level, "active": getattr(vl_player, "ducking_active", False)}})
+                        return json_success({
+                            "action_id": action_id,
+                            "action": action,
+                            "status": "DUCKING_UPDATED",
+                            "ducking": {"enabled": duck_enabled, "level": duck_level, "active": getattr(vl_player, "ducking_active", False)},
+                            "message": msg
+                        })
+
+                    elif action in ("TRIGGER_DUCKING", "VOICEOVER_DUCK"):
+                        duck_active = bool(payload.get("active", True))
+                        duration_s = max(0.1, min(10.0, float(payload.get("duration", 0.2))))
+                        if hasattr(vl_player, "duck_audio"):
+                            await vl_player.duck_audio(duck_active, duration=duration_s)
+                        msg = "DJ Voiceover active — Music ducked 🎙️" if duck_active else "DJ Voiceover ended — Music restored 🔊"
+                        await self.db.mark_web_action_completed(action_id, {"status": "ducking_triggered", "active": duck_active})
+                        self._broadcast_music_update(str(guild_id_val), "DUCKING_TRIGGERED", extra={"ducking_active": duck_active})
+                        return json_success({
+                            "action_id": action_id,
+                            "action": action,
+                            "status": "DUCKING_TRIGGERED",
+                            "active": duck_active,
+                            "message": msg
+                        })
+
+                    elif action in ("SET_LOUDNESS", "LOUDNESS", "LOUDNESS_LEVELING"):
+                        loud_enabled = bool(payload.get("enabled", True))
+                        loud_profile = str(payload.get("profile", "studio")).lower().strip()
+                        if loud_profile not in ("studio", "club", "night"):
+                            loud_profile = "studio"
+                        if hasattr(vl_player, "set_loudness_leveling"):
+                            await vl_player.set_loudness_leveling(loud_enabled, loud_profile)
+                        msg = f"EBU R128 Loudness Leveling set to {loud_profile.title()} (-14 LUFS standard) 🎚️" if loud_enabled else "Loudness Leveling bypassed"
+                        await self.db.mark_web_action_completed(action_id, {"status": "loudness_updated", "enabled": loud_enabled, "profile": loud_profile})
+                        self._broadcast_music_update(str(guild_id_val), "LOUDNESS", extra={"loudness": {"enabled": loud_enabled, "profile": loud_profile}})
+                        return json_success({
+                            "action_id": action_id,
+                            "action": action,
+                            "status": "LOUDNESS_UPDATED",
+                            "loudness": {"enabled": loud_enabled, "profile": loud_profile},
                             "message": msg
                         })
 

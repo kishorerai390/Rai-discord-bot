@@ -653,6 +653,21 @@ class Listeners(commands.Cog):
             return
         
         if before.channel == after.channel:
+            # AI Voiceover Ducking: in-channel mute/unmute voice activity detection
+            player: voicelink.Player = member.guild.voice_client
+            if player and getattr(player, "ducking_enabled", False) and after.channel and getattr(getattr(player, "channel", None), "id", None) == after.channel.id:
+                if before.self_mute != after.self_mute:
+                    if not after.self_mute:
+                        # Listener unmuted to speak: smoothly duck music to clear vocal frequency
+                        await player.duck_audio(True, duration=0.15)
+                    else:
+                        # Listener muted: if no one else is currently unmuted, restore music volume
+                        unmuted = [
+                            m for m in player.channel.members
+                            if not m.bot and not getattr(getattr(m, "voice", None), "self_mute", False) and not getattr(getattr(m, "voice", None), "mute", False)
+                        ]
+                        if not unmuted:
+                            await player.duck_audio(False, duration=0.30)
             return
 
         player: voicelink.Player = member.guild.voice_client
@@ -700,6 +715,13 @@ class Listeners(commands.Cog):
                     func.logger.debug(f"[JumpIn] Notification trigger skipped: {e}")
                     
         if not is_joined:
+            if getattr(player, "ducking_enabled", False) and getattr(player, "ducking_active", False) and getattr(player, "channel", None):
+                unmuted = [
+                    m for m in player.channel.members
+                    if not m.bot and not getattr(getattr(m, "voice", None), "self_mute", False) and not getattr(getattr(m, "voice", None), "mute", False)
+                ]
+                if not unmuted:
+                    await player.duck_audio(False, duration=0.30)
             if not player.is_paused and len([m for m in player.channel.members if not m.bot or not m.voice.self_deaf]) == 0:
                 player._schedule_inactive_cleanup_timer()
 

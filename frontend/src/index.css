@@ -3914,6 +3914,20 @@ select:focus-visible {
   box-shadow: 0 0 35px rgba(168, 85, 247, 0.22), 0 12px 40px rgba(0, 0, 0, 0.6) !important;
 }
 
+/* Dynamic Beat-Synced Room Lighting & Visualizer Aura */
+.beat-synced-room-aura {
+  position: absolute;
+  inset: -20px;
+  border-radius: 36px;
+  background: radial-gradient(circle at 50% 30%, var(--room-beat-primary, rgba(168, 85, 247, 0.28)) 0%, var(--room-beat-secondary, rgba(236, 72, 153, 0.16)) 48%, transparent 75%);
+  filter: blur(32px);
+  opacity: var(--room-beat-opacity, 0.25);
+  transform: scale(var(--room-beat-scale, 1.0));
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.08s ease-out, transform 0.08s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 /* Streamer privacy mode blur */
 .streamer-blur {
   filter: blur(5px);

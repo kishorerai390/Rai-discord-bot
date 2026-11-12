@@ -448,6 +448,20 @@ class Player(VoiceProtocol):
         self._fading_in: bool = False
         self._fade_task: Optional[asyncio.Task] = None
 
+        # AI Smart Audio Ducking ("DJ Voiceover Mode")
+        duck_settings = self.settings.get("ducking", {}) if isinstance(self.settings, dict) else {}
+        self.ducking_enabled: bool = bool(duck_settings.get("enabled", False))
+        self.ducking_level: float = max(0.05, min(0.80, float(duck_settings.get("level", 0.25))))
+        self.ducking_active: bool = False
+        self._duck_task: Optional[asyncio.Task] = None
+
+        # EBU R128 Smart Loudness Leveling ("No Ear-Bleed")
+        loud_settings = self.settings.get("loudness_leveling", {}) if isinstance(self.settings, dict) else {}
+        self.loudness_enabled: bool = bool(loud_settings.get("enabled", True))
+        self.loudness_profile: str = str(loud_settings.get("profile", "studio")).lower()
+        if self.loudness_profile not in ("studio", "club", "night"):
+            self.loudness_profile = "studio"
+
 
 
     def __repr__(self):
@@ -1617,14 +1631,18 @@ class Player(VoiceProtocol):
             self._logger.debug(f"[Crossfade] Fade-out error: {e}")
 
     async def _start_fade_in(self):
-        """Smoothly ramps volume up on an incoming track, completing the continuous DJ crossfade."""
+        """Smoothly ramps volume up on an incoming track, completing continuous DJ crossfade & loudness leveling."""
+        base_target = getattr(self, "_target_volume", 80) or 80
+        comp = self.get_source_loudness_compensation() if getattr(self, "loudness_enabled", True) else 1.0
+        if getattr(self, "ducking_active", False):
+            comp *= getattr(self, "ducking_level", 0.25)
+        target_vol = max(5, min(500, int(base_target * comp)))
+
         if not getattr(self, "crossfade_enabled", True) or getattr(self, "dj_transition_style", "smooth") == "off":
-            target_vol = getattr(self, "_target_volume", 80) or 80
-            await self.set_volume(target_vol)
+            await self.set_volume(base_target)
             return
 
         self._fading_in = True
-        target_vol = getattr(self, "_target_volume", 80) or 80
         dur = min(3.0, getattr(self, "crossfade_duration", 3.0))
         multipliers = [0.15, 0.40, 0.65, 0.85, 1.00]
         step_interval = max(0.1, dur / len(multipliers))
@@ -1670,6 +1688,146 @@ class Player(VoiceProtocol):
         except Exception:
             pass
         return self.settings["crossfade"]
+
+    async def duck_audio(self, active: bool, duration: float = 0.2):
+        """
+        AI Smart Audio Ducking ('DJ Voiceover Mode').
+        When active=True, smoothly attenuates volume to ducking_level (e.g. 25%) so voices are heard clearly.
+        When active=False, smoothly restores volume back to target volume.
+        """
+        if getattr(self, "ducking_active", False) == active:
+            return
+
+        self.ducking_active = active
+        if not self.is_playing or not getattr(self, "node", None):
+            return
+
+        if self._duck_task and not self._duck_task.done():
+            self._duck_task.cancel()
+
+        self._duck_task = asyncio.create_task(self._run_duck_transition(active, duration))
+
+    async def _run_duck_transition(self, active: bool, duration: float = 0.2):
+        try:
+            comp = self.get_source_loudness_compensation() if getattr(self, "loudness_enabled", True) else 1.0
+            target_vol = int((getattr(self, "_target_volume", self._volume) or 80) * comp)
+            ducked_vol = max(5, int(target_vol * getattr(self, "ducking_level", 0.25)))
+            start_vol = self._volume
+            dest_vol = ducked_vol if active else target_vol
+            steps = 4
+            step_delay = max(0.02, duration / steps)
+
+            for i in range(1, steps + 1):
+                interp_vol = int(start_vol + (dest_vol - start_vol) * (i / steps))
+                vol_float = max(0.0, min(5.0, round(interp_vol / 100.0, 2)))
+                filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
+                filters_payload["volume"] = vol_float
+                try:
+                    await self.send(method=RequestMethod.PATCH, data={
+                        "volume": interp_vol,
+                        "filters": filters_payload
+                    })
+                    self._volume = interp_vol
+                except Exception:
+                    pass
+                await asyncio.sleep(step_delay)
+
+            self._volume = dest_vol
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            self._logger.debug(f"[Ducking] Transition error: {e}")
+
+    async def set_ducking(self, enabled: bool, level: float = 0.25):
+        """Configures AI Smart Audio Ducking."""
+        self.ducking_enabled = bool(enabled)
+        self.ducking_level = max(0.05, min(0.80, float(level)))
+        self.settings["ducking"] = {
+            "enabled": self.ducking_enabled,
+            "level": self.ducking_level
+        }
+        if not self.ducking_enabled and getattr(self, "ducking_active", False):
+            await self.duck_audio(False, duration=0.15)
+        try:
+            from voicelink import MongoDBHandler
+            await MongoDBHandler.update_settings(self.guild.id, {"$set": {"ducking": self.settings["ducking"]}})
+        except Exception:
+            pass
+        return self.settings["ducking"]
+
+    def get_source_loudness_compensation(self, track: Any = None) -> float:
+        """
+        EBU R128 Smart Loudness Leveling.
+        Calculates source-based perceived loudness compensation factor to prevent ear-bleed volume spikes.
+        Standard targets:
+          - Studio: -14 LUFS (Industry standard, 1.0x factor)
+          - Club: -11 LUFS (Energetic & punchy, 1.15x factor)
+          - Night: -20 LUFS (Gentle ear-protection, 0.65x factor)
+        """
+        if not getattr(self, "loudness_enabled", True):
+            return 1.0
+
+        profile = getattr(self, "loudness_profile", "studio")
+        profile_mult = 1.0
+        if profile == "club":
+            profile_mult = 1.15
+        elif profile == "night":
+            profile_mult = 0.65
+
+        t = track or self.current
+        if not t:
+            return profile_mult
+
+        source = str(getattr(t, "source", "")).lower()
+        uri = str(getattr(t, "uri", "")).lower()
+
+        # YouTube audio tracks often peak very hot (-7 to -10 LUFS) compared to studio master (-14 LUFS)
+        source_factor = 1.0
+        if "youtube" in source or "youtu.be" in uri or "youtube" in uri:
+            source_factor = 0.88  # -2.5 dB leveling
+        elif "soundcloud" in source or "soundcloud" in uri:
+            source_factor = 0.92  # -1.5 dB leveling
+        elif "spotify" in source or "spotify" in uri:
+            source_factor = 1.00  # Spotify is already -14 LUFS normalized
+        elif "apple" in source:
+            source_factor = 1.05  # Apple Music is -16 LUFS
+
+        total_comp = round(source_factor * profile_mult, 2)
+        return max(0.20, min(1.30, total_comp))
+
+    async def set_loudness_leveling(self, enabled: bool, profile: str = "studio"):
+        """Configures EBU R128 Smart Loudness Leveling."""
+        self.loudness_enabled = bool(enabled)
+        valid_profile = str(profile).lower().strip()
+        self.loudness_profile = valid_profile if valid_profile in ("studio", "club", "night") else "studio"
+        self.settings["loudness_leveling"] = {
+            "enabled": self.loudness_enabled,
+            "profile": self.loudness_profile
+        }
+        try:
+            from voicelink import MongoDBHandler
+            await MongoDBHandler.update_settings(self.guild.id, {"$set": {"loudness_leveling": self.settings["loudness_leveling"]}})
+        except Exception:
+            pass
+
+        # If currently playing and not ducked, recalibrate current volume smoothly
+        if self.is_playing and not getattr(self, "ducking_active", False) and getattr(self, "node", None):
+            try:
+                comp = self.get_source_loudness_compensation()
+                target_vol = int(getattr(self, "_target_volume", self._volume) * comp)
+                vol_int = max(0, min(500, target_vol))
+                vol_float = max(0.0, min(5.0, round(vol_int / 100.0, 2)))
+                filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
+                filters_payload["volume"] = vol_float
+                await self.send(method=RequestMethod.PATCH, data={
+                    "volume": vol_int,
+                    "filters": filters_payload
+                })
+                self._volume = vol_int
+            except Exception as e:
+                self._logger.debug(f"[Loudness] Volume recalibration notice: {e}")
+
+        return self.settings["loudness_leveling"]
 
     async def _progress_ticker_loop(self):
         """Periodically refreshes the elapsed time and scrubber bar on the controller message, and triggers crossfade."""
@@ -2755,27 +2913,21 @@ class Player(VoiceProtocol):
 
 
     async def set_volume(self, volume: int, requester: Member = None) -> int:
-
         """Sets the volume of the player as an integer. Lavalink accepts values from 0 to 500."""
-
-        vol_int = max(0, min(500, int(volume)))
-
+        vol_req = max(0, min(500, int(volume)))
+        self._target_volume = vol_req
+        comp = self.get_source_loudness_compensation() if getattr(self, "loudness_enabled", True) else 1.0
+        if getattr(self, "ducking_active", False):
+            comp *= getattr(self, "ducking_level", 0.25)
+        vol_int = max(0, min(500, int(vol_req * comp)))
         vol_float = max(0.0, min(5.0, round(vol_int / 100.0, 2)))
-
         filters_payload = self._filters.get_all_payloads() if hasattr(self, "_filters") else {}
-
         filters_payload["volume"] = vol_float
-
         await self.send(method=RequestMethod.PATCH, data={
-
             "volume": vol_int,
-
             "filters": filters_payload
-
         })
-
         self._volume = vol_int
-        self._target_volume = vol_int
 
 
 
