@@ -12,6 +12,7 @@ import { WelcomeNeonGraphic } from './components/WelcomeNeonGraphic';
 import { AudioVisualExperience } from './components/AudioVisualExperience';
 import { SoundwaveVisualizer } from './components/SoundwaveVisualizer';
 import { TurntableVUMeter } from './components/TurntableVUMeter';
+import { HiFiStudioRack } from './components/HiFiStudioRack';
 import { SocialVoiceDock } from './components/SocialVoiceDock';
 import { extractColorsFromImage, ExtractedPalette } from './utils/colorExtractor';
 import { AudioParticleEqualizer } from './components/AudioParticleEqualizer';
@@ -1703,6 +1704,16 @@ export default function App() {
 
                       {/* Dual Vintage Analog VU Meters directly integrated beneath the spinning platter */}
                       <TurntableVUMeter isPlaying={isPlaying} isPaused={isPaused} />
+
+                      {/* Studio-Grade Hi-Fi Hardware Telemetry & Micro-Spectrum Rack */}
+                      <HiFiStudioRack
+                        isPlaying={isPlaying}
+                        isPaused={isPaused}
+                        crossfadeEnabled={liveSession?.crossfade?.enabled}
+                        duckingActive={liveSession?.ducking?.active}
+                        loudnessProfile={liveSession?.loudness?.profile}
+                        source={currentTrack?.source}
+                      />
                     </div>
 
                     {/* Right: Master Control & Track Rack */}

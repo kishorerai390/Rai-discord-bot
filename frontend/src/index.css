@@ -7371,6 +7371,166 @@ select:focus-visible {
   line-height: 1;
 }
 
+/* Rem Hi-Fi Studio Hardware Rack Monitor */
+.hifi-studio-rack {
+  margin-top: 10px;
+  width: 100%;
+  max-width: 240px;
+  background: rgba(13, 12, 22, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 8px 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hifi-rack-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hifi-rack-brand {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hifi-led-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: 0 0 6px currentColor;
+}
+
+.hifi-rack-title {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #a1a1aa;
+}
+
+.hifi-rack-badge {
+  font-size: 8px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  letter-spacing: 0.04em;
+}
+
+.hifi-spectrum-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hifi-spectrum-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 8px;
+  font-weight: 700;
+  color: #71717a;
+  letter-spacing: 0.04em;
+}
+
+.hifi-bars-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 24px;
+  background: rgba(0, 0, 0, 0.4);
+  padding: 2px 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+.hifi-bar-channel {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.hifi-bar-fill {
+  width: 100%;
+  border-radius: 1px;
+  transition: height 0.08s ease-out;
+}
+
+.hifi-telemetry-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  padding: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.hifi-telemetry-cell {
+  display: flex;
+  flex-direction: column;
+}
+
+.telemetry-key {
+  font-size: 7.5px;
+  font-weight: 700;
+  color: #71717a;
+  letter-spacing: 0.03em;
+}
+
+.telemetry-val {
+  font-size: 9px;
+  font-weight: 700;
+  color: #e4e4e7;
+  font-family: 'Space Grotesk', monospace;
+}
+
+.telemetry-val.highlight {
+  color: #38bdf8;
+}
+
+.telemetry-val.success {
+  color: #10b981;
+}
+
+.hifi-rack-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.hifi-status-pill {
+  font-size: 8px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #a1a1aa;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.hifi-status-pill.active {
+  background: rgba(168, 85, 247, 0.15);
+  color: #d8b4fe;
+  border-color: rgba(168, 85, 247, 0.3);
+}
+
+.hifi-status-pill.ducked {
+  background: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
 /* 2. Authentic Metallic Tonearm */
 .tonearm-assembly {
   position: absolute;
