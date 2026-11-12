@@ -9,7 +9,7 @@ import datetime
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 import uuid
 import aiosqlite
 
@@ -90,6 +90,7 @@ from database.models import (
     AntiNukeConfig,
     AntiRaidConfig,
     PermissionAuditHistory,
+    PermissionFailureRecord,
     InviteTrackerConfig,
     MemberInvite,
     InviterStats,

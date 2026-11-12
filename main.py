@@ -25,6 +25,7 @@ import asyncio
 import discord
 import sys
 import os
+from pathlib import Path
 
 # Start immediate health check HTTP server on $PORT for Render
 def _start_immediate_health_server():
@@ -355,7 +356,7 @@ def _start_immediate_health_server():
                     import sys, asyncio
                     main_mod = sys.modules.get("__main__")
                     live_bot = getattr(main_mod, "bot", None)
-                    t_gid = p.get("guild_id") or qs.get("guild_id", [None])[0]
+                    t_gid = p.get("guild_id") or payload.get("guild_id")
 
                     vl_player = None
                     if live_bot and hasattr(live_bot, "guilds"):
@@ -960,160 +961,6 @@ def _start_immediate_health_server():
                     "available_voice_channels": available_vcs
                 }
                 return self._send_json({"success": True, "data": idle_data})
-
-                # DISPATCH REAL COMMAND TO DISCORD VOICE CLIENT
-                try:
-                    import sys, asyncio
-                    main_mod = sys.modules.get("__main__")
-                    live_bot = getattr(main_mod, "bot", None)
-                    t_gid = p.get("guild_id") or qs.get("guild_id", [None])[0]
-
-                    vl_player = None
-                    if live_bot and hasattr(live_bot, "guilds"):
-                        if t_gid:
-                            try:
-                                g_t = live_bot.get_guild(int(t_gid))
-                                if g_t and getattr(g_t, "voice_client", None):
-                                    vl_player = g_t.voice_client
-                            except Exception:
-                                pass
-                        if not vl_player:
-                            for g in live_bot.guilds:
-                                vc = getattr(g, "voice_client", None)
-                                if vc and (getattr(vc, "is_connected", False) or getattr(vc, "current", None)):
-                                    vl_player = vc
-                                    break
-
-                    if vl_player and live_bot and hasattr(live_bot, "loop") and live_bot.loop.is_running():
-                        async def _run_bot_action(player, action_name, action_payload):
-                            try:
-                                if action_name in ("PLAY", "RESUME"):
-                                    if hasattr(player, "set_pause"):
-                                        await player.set_pause(False)
-                                elif action_name == "PAUSE":
-                                    if hasattr(player, "set_pause"):
-                                        await player.set_pause(True)
-                                elif action_name in ("SKIP", "NEXT"):
-                                    if hasattr(player, "stop"):
-                                        await player.stop()
-                                elif action_name == "STOP":
-                                    if hasattr(player, "teardown"):
-                                        await player.teardown()
-                                    elif hasattr(player, "stop"):
-                                        await player.stop()
-                                elif action_name == "VOLUME":
-                                    vol = int(action_payload.get("volume", 100))
-                                    if hasattr(player, "set_volume"):
-                                        await player.set_volume(vol)
-                                elif action_name == "SEEK":
-                                    pos = int(action_payload.get("position", 0))
-                                    if hasattr(player, "seek"):
-                                        await player.seek(pos * 1000)
-                                elif action_name in ("REPEAT", "LOOP"):
-                                    if hasattr(player, "queue") and hasattr(player.queue, "_repeat"):
-                                        from voicelink import LoopType
-                                        curr = getattr(player.queue._repeat, "mode", LoopType.OFF)
-                                        nxt = LoopType.TRACK if curr == LoopType.OFF else (LoopType.QUEUE if curr == LoopType.TRACK else LoopType.OFF)
-                                        await player.set_repeat(nxt)
-                                elif action_name == "SHUFFLE":
-                                    if hasattr(player, "shuffle"):
-                                        await player.shuffle("queue")
-                                elif action_name == "CLEAR_QUEUE":
-                                    if hasattr(player, "clear_queue"):
-                                        await player.clear_queue("queue")
-                                elif action_name in ("ENQUEUE", "PLAY_NOW", "PLAY"):
-                                    q_text = action_payload.get("query") or action_payload.get("title") or action_payload.get("url")
-                                    if q_text and hasattr(player, "get_tracks"):
-                                        req_mem = getattr(player.guild, "me", None)
-                                        tracks = await player.get_tracks(q_text, requester=req_mem)
-                                        if tracks:
-                                            if hasattr(tracks, "tracks"):
-                                                t_item = tracks.tracks[0] if tracks.tracks else None
-                                            elif isinstance(tracks, list):
-                                                t_item = tracks[0] if tracks else None
-                                            else:
-                                                t_item = tracks
-                                            if t_item and hasattr(player, "add_track"):
-                                                await player.add_track(t_item, at_front=(action_name == "PLAY_NOW"))
-                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
-                                            if action_name == "PLAY_NOW" and is_p:
-                                                await player.stop()
-                                            elif not is_p and hasattr(player, "do_next"):
-                                                await player.do_next()
-                                elif action_name == "RADIO":
-                                    st = (action_payload.get("station") or action_payload.get("args") or "lofi").lower()
-                                    stations = {
-                                        "lofi": "https://www.youtube.com/watch?v=jfKfPfyJRdk",
-                                        "citypop": "japanese city pop 80s radio stream",
-                                        "jrock": "Top Anime Openings J-Rock Hits playlist",
-                                        "synthwave": "Synthwave 80s Cyberpunk Night Drive",
-                                        "ghibli": "Studio Ghibli Relaxing Piano Peace"
-                                    }
-                                    url = stations.get(st, stations["lofi"])
-                                    if hasattr(player, "get_tracks"):
-                                        req_mem = getattr(player.guild, "me", None)
-                                        tracks = await player.get_tracks(url, requester=req_mem)
-                                        if tracks:
-                                            t_item = tracks[0] if isinstance(tracks, list) else tracks
-                                            await player.add_track(t_item, at_front=True)
-                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
-                                            if is_p:
-                                                await player.stop()
-                                            elif hasattr(player, "do_next"):
-                                                await player.do_next()
-                                elif action_name == "SOUNDBOARD":
-                                    s = (action_payload.get("sound") or action_payload.get("args") or "airhorn").lower()
-                                    sfx_tracks = {
-                                        "airhorn": "https://www.myinstants.com/media/sounds/air-horn-club-sample_1.mp3",
-                                        "bruh": "https://www.myinstants.com/media/sounds/movie_1.mp3",
-                                        "anime_wow": "https://www.myinstants.com/media/sounds/anime-wow-sound-effect.mp3",
-                                        "tuturu": "https://www.myinstants.com/media/sounds/tuturu_1.mp3",
-                                        "nani": "https://www.myinstants.com/media/sounds/omae-wa-mou-shindeiru.mp3",
-                                        "vineboom": "https://www.myinstants.com/media/sounds/vine-boom.mp3",
-                                        "sheesh": "https://www.myinstants.com/media/sounds/sheesh_6.mp3",
-                                        "fbi": "https://www.myinstants.com/media/sounds/fbi-open-up-sfx.mp3"
-                                    }
-                                    url = sfx_tracks.get(s, sfx_tracks["airhorn"])
-                                    if hasattr(player, "get_tracks"):
-                                        req_mem = getattr(player.guild, "me", None)
-                                        tracks = await player.get_tracks(url, requester=req_mem)
-                                        if tracks:
-                                            t_item = tracks[0] if isinstance(tracks, list) else tracks
-                                            await player.add_track(t_item, at_front=True)
-                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
-                                            if is_p:
-                                                await player.stop()
-                                            elif hasattr(player, "do_next"):
-                                                await player.do_next()
-                                elif action_name == "VIBE":
-                                    mood = (action_payload.get("mood") or action_payload.get("args") or "anime").lower()
-                                    mood_queries = {
-                                        "anime": "Top Anime Openings J-Rock Hits playlist",
-                                        "chill": "Lofi Chill Hip Hop Study Beats mix",
-                                        "phonk": "Cyberpunk Drift Phonk Aggressive workout gym",
-                                        "gym": "Workout Beast Mode Motivation Electronic",
-                                        "night": "Midnight Lo-Fi Tokyo City Lights",
-                                        "study": "Smooth Piano study focus instrumental"
-                                    }
-                                    q_vibe = mood_queries.get(mood, mood_queries["anime"])
-                                    if hasattr(player, "get_tracks"):
-                                        req_mem = getattr(player.guild, "me", None)
-                                        tracks = await player.get_tracks(q_vibe, requester=req_mem)
-                                        if tracks:
-                                            items = tracks if isinstance(tracks, list) else (tracks.tracks if hasattr(tracks, "tracks") else [tracks])
-                                            for itm in items[:10]:
-                                                await player.add_track(itm)
-                                            is_p = player.is_playing() if callable(player.is_playing) else bool(player.is_playing)
-                                            if not is_p and hasattr(player, "do_next"):
-                                                await player.do_next()
-                            except Exception as e:
-                                print(f"[BOT_DISPATCH_ERROR] {action_name}: {e}")
-
-                        asyncio.run_coroutine_threadsafe(_run_bot_action(vl_player, act, p), live_bot.loop)
-                except Exception as dispatch_err:
-                    print(f"[BOT_DISPATCH_EXCEPTION] {dispatch_err}")
-
-                return self._send_json({"success": True, "data": _ACTIVE_SESSION})
 
             if path == "/api/music/queue":
                 import sys

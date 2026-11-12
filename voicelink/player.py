@@ -49,6 +49,7 @@ from __future__ import annotations
 
 
 import time, logging, asyncio
+import discord
 
 
 

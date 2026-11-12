@@ -1335,6 +1335,22 @@ class PermissionAuditHistory:
 
 
 @dataclass
+class PermissionFailureRecord:
+    id: int
+    incident_id: str
+    guild_id: int
+    channel_id: Optional[int]
+    target_id: Optional[int]
+    action: str
+    failure_type: str
+    required_permission: str
+    subsystem: str
+    reason: str
+    fallback_used: bool = False
+    created_at: str = ""
+
+
+@dataclass
 class InviteTrackerConfig:
     guild_id: int
     enabled: bool = True

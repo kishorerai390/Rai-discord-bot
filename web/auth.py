@@ -5,11 +5,13 @@ Handles token exchange, user identity resolution, secure sessions, and role chec
 
 from __future__ import annotations
 
+import asyncio
 import datetime
+import json
 import logging
 import secrets
 import urllib.parse
-from typing import Any, Dict, Optional, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, TYPE_CHECKING
 import aiohttp
 from aiohttp import web
 
@@ -132,7 +134,7 @@ class AuthManager:
                 if "." in forwarded_host and "localhost" not in forwarded_host and "127.0.0.1" not in forwarded_host:
                     return f"{forwarded_proto}://{forwarded_host}/api/auth/callback"
 
-        return env_uri or "http://localhost:8080/api/auth/callback"
+        return raw_env_uri or "http://localhost:8080/api/auth/callback"
 
     def get_canonical_base_url(self, request: Optional[web.Request] = None) -> str:
         """Return the authoritative public base URL (origin only, without path)."""

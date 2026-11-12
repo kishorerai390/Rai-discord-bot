@@ -27,7 +27,7 @@ import datetime
 import asyncio
 import logging
 
-from typing import Any, Dict, Optional, Literal, TypedDict, List
+from typing import Any, Dict, Optional, Literal, TypedDict, List, Union
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorCollection
 
 from .config import Config
