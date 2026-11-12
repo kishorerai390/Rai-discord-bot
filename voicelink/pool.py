@@ -253,14 +253,20 @@ class Node:
             self._stats = NodeStats(data)
             return
 
-        if "guildId" in data:
-            if not (player := self._players.get(int(data["guildId"]))):
+        # Player-scoped Lavalink messages must identify their guild. Some forks
+        # emit session/plugin events without guildId; ignore those safely.
+        if op in ("event", "playerUpdate"):
+            guild_id = data.get("guildId")
+            if guild_id is None:
+                return
+            player = self._players.get(int(guild_id))
+            if player is None:
                 return
 
-        if op == "event":
-            await player._dispatch_event(data)
-        elif op == "playerUpdate":
-            await player._update_state(data)
+            if op == "event":
+                await player._dispatch_event(data)
+            else:
+                await player._update_state(data)
 
     async def send(self, method: RequestMethod, query: str, data: Union[dict, str] = {}) -> dict:
         if not self._available:
