@@ -24,6 +24,7 @@ SOFTWARE.
 import os
 import asyncio
 import time
+import inspect
 import discord
 import voicelink
 import function as func
@@ -42,6 +43,10 @@ class Listeners(commands.Cog):
         # Track objects may reject ad-hoc attributes; track recovery attempts externally.
         self._recovery_attempted: set[int] = set()
         self._jumpin_cooldowns: dict[tuple[int, int], float] = {}
+        # Authentication failures are configuration errors. Suppress repeated
+        # reconnect attempts until the process restarts with corrected credentials.
+        self._node_auth_failures: set[str] = set()
+        self._node_connecting: set[str] = set()
 
         bot.loop.create_task(self.start_nodes())
         bot.loop.create_task(self.restore_last_session_players())
@@ -51,6 +56,8 @@ class Listeners(commands.Cog):
         """Immediately verifies and connects all configured nodes."""
         for n in Config().nodes.values():
             ident = n.get("identifier")
+            if ident in self._node_auth_failures:
+                continue
             node = self.voicelink._nodes.get(ident)
             if not node or not node.is_connected:
                 self.bot.loop.create_task(self._connect_node(n))
@@ -74,6 +81,8 @@ class Listeners(commands.Cog):
                 # 2. Reconnection watchdog for disconnected nodes and missing configured nodes
                 cfg_nodes = Config().nodes
                 for ident, conf in cfg_nodes.items():
+                    if ident in self._node_auth_failures:
+                        continue
                     node = self.voicelink._nodes.get(ident)
                     if not node or not node.is_connected:
                         if node and getattr(node, "_websocket", None) and not node._websocket.closed:
@@ -82,7 +91,10 @@ class Listeners(commands.Cog):
 
                 # Also reconnect any orphaned node in _nodes
                 for node in list(self.voicelink._nodes.values()):
-                    if not node.is_connected and getattr(node, "_websocket", None) and node._websocket.closed:
+                    if (node._identifier not in self._node_auth_failures
+                            and not node.is_connected
+                            and getattr(node, "_websocket", None)
+                            and node._websocket.closed):
                         func.logger.info(f"[Watchdog] Attempting reconnection for offline node [{node._identifier}]...")
                         self.bot.loop.create_task(node.connect())
             except Exception as e:
@@ -95,7 +107,10 @@ class Listeners(commands.Cog):
         existing = self.voicelink._nodes.get(ident)
         if existing and existing.is_connected:
             return
+        if ident in self._node_auth_failures or ident in self._node_connecting:
+            return
 
+        self._node_connecting.add(ident)
         for attempt in range(1, 11):
             try:
                 await self.voicelink.create_node(bot=self.bot, **n)
@@ -106,12 +121,17 @@ class Listeners(commands.Cog):
                 # Authentication failures are configuration errors, not transient outages.
                 # Stop retrying immediately so a bad password cannot hammer the node.
                 if any(marker in error_text for marker in ("invalid password", "unauthorized", "authentication failed", "http 401", "status code 401")):
-                    func.logger.error(f'Node [{ident}] authentication failed; stopping retries.')
+                    self._node_auth_failures.add(ident)
+                    func.logger.error(
+                        f'Node [{ident}] authentication failed; retries disabled for this process. '
+                        'Check the node password/authorization in the deployment environment.'
+                    )
                     break
                 if attempt >= 10:
                     func.logger.warning(f'Node [{ident}] connection failed (will retry in watchdog): {e}')
                 else:
-                    await asyncio.sleep(0.05)
+                    await asyncio.sleep(0.5)
+        self._node_connecting.discard(ident)
 
     async def start_nodes(self) -> None:
         """Connect and initiate all nodes concurrently with retries after bot is ready."""
