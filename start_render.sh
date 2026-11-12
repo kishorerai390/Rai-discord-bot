@@ -40,15 +40,18 @@ s['nodes'] = {
         'password': 'nazhafreelava',
         'secure': True,
         'identifier': 'NAZHA_V4'
-    },
-    'LOCAL_LAVALINK': {
+    }
+}
+
+# Only include LOCAL_LAVALINK if explicitly requested
+if os.getenv('ENABLE_LOCAL_LAVALINK', 'false').lower() == 'true':
+    s['nodes']['LOCAL_LAVALINK'] = {
         'host': '127.0.0.1',
         'port': 2333,
         'password': 'youshallnotpass',
         'secure': False,
         'identifier': 'LOCAL_LAVALINK'
     }
-}
 
 # Optional separately hosted private Lavalink node. Existing nodes remain configured.
 private_host = os.getenv('MUSICMAID_LAVALINK_HOST', '').strip()
@@ -147,36 +150,40 @@ with open(settings_path, 'w', encoding='utf-8') as f:
 print('Configured settings.json successfully!')
 "
 
-# 2. Ensure Lavalink.jar exists
-mkdir -p lavalink
-if [ ! -f "lavalink/Lavalink.jar" ]; then
-    echo "Downloading Lavalink v4.2.2..."
-    curl -L -o lavalink/Lavalink.jar https://github.com/lavalink-devs/Lavalink/releases/download/4.2.2/Lavalink.jar
-fi
-
-# 3. Determine Java executable
-JAVA_CMD="java"
-if [ -d "jre/bin" ]; then
-    chmod +x jre/bin/* 2>/dev/null || true
-    JAVA_CMD="$(pwd)/jre/bin/java"
-fi
-echo "Using Java: $($JAVA_CMD -version 2>&1 | head -n 1)"
-
-# 4. Start Lavalink in background with capped heap
-echo "Starting Lavalink server..."
-cd lavalink
-$JAVA_CMD -Xmx192m -Xms64m -jar Lavalink.jar &
-LAVALINK_PID=$!
-cd ..
-
-echo "Waiting for Lavalink on port 2333..."
-for i in {1..45}; do
-    if curl -s -H "Authorization: youshallnotpass" http://127.0.0.1:2333/v4/info >/dev/null 2>&1; then
-        echo "Lavalink is ready! (PID: $LAVALINK_PID)"
-        break
+# 2. Optionally start local Lavalink if explicitly enabled
+if [ "$ENABLE_LOCAL_LAVALINK" = "true" ]; then
+    mkdir -p lavalink
+    if [ ! -f "lavalink/Lavalink.jar" ]; then
+        echo "Downloading Lavalink v4.2.2..."
+        curl -L -o lavalink/Lavalink.jar https://github.com/lavalink-devs/Lavalink/releases/download/4.2.2/Lavalink.jar
     fi
-    sleep 1
-done
+
+    # Determine Java executable
+    JAVA_CMD="java"
+    if [ -d "jre/bin" ]; then
+        chmod +x jre/bin/* 2>/dev/null || true
+        JAVA_CMD="$(pwd)/jre/bin/java"
+    fi
+    echo "Using Java: $($JAVA_CMD -version 2>&1 | head -n 1)"
+
+    # Start Lavalink in background with capped heap
+    echo "Starting Lavalink server..."
+    cd lavalink
+    $JAVA_CMD -Xmx192m -Xms64m -jar Lavalink.jar &
+    LAVALINK_PID=$!
+    cd ..
+
+    echo "Waiting for Lavalink on port 2333..."
+    for i in {1..45}; do
+        if curl -s -H "Authorization: youshallnotpass" http://127.0.0.1:2333/v4/info >/dev/null 2>&1; then
+            echo "Lavalink is ready! (PID: $LAVALINK_PID)"
+            break
+        fi
+        sleep 1
+    done
+else
+    echo "Local Lavalink disabled (running on high-performance remote cluster: NODELINK, MILLOHOST, NAZHA)."
+fi
 
 # 5. Start MusicMaid Bot
 echo "Starting MusicMaid Bot..."

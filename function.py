@@ -108,15 +108,18 @@ def ensure_settings() -> dict:
             "password": "nazhafreelava",
             "secure": True,
             "identifier": "NAZHA_V4"
-        },
-        "LOCAL_LAVALINK": {
+        }
+    }
+
+    # Only include LOCAL_LAVALINK if explicitly requested (e.g. running locally on developer PC)
+    if os.getenv("ENABLE_LOCAL_LAVALINK", "false").lower() == "true":
+        desired_nodes["LOCAL_LAVALINK"] = {
             "host": "127.0.0.1",
             "port": 2333,
             "password": "youshallnotpass",
             "secure": False,
             "identifier": "LOCAL_LAVALINK"
         }
-    }
 
     # Optional separately hosted private Lavalink node. Keep existing nodes intact.
     private_host = _clean_str(os.getenv("MUSICMAID_LAVALINK_HOST"))

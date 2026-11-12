@@ -303,7 +303,7 @@ class RaiCommunityOSServer:
         active_guild_count = len(SessionManager._sessions)
         connected_voice_count = sum(
             1 for s in SessionManager._sessions.values()
-            if s.voice_client and s.voice_client.is_connected()
+            if s.voice_client and (s.voice_client.is_connected() if callable(getattr(s.voice_client, "is_connected", None)) else getattr(s.voice_client, "is_connected", False))
         )
         playing_count = sum(
             1 for s in SessionManager._sessions.values()

@@ -2166,6 +2166,13 @@ class Player(VoiceProtocol):
         if end or track.end_time:
             data["endTime"] = int(end or track.end_time)
 
+        # Ensure voice connection handshake has completed before patching playback
+        if not (self._voice_state.get("sessionId") and self._voice_state.get("event")):
+            for _ in range(20):
+                if self._voice_state.get("sessionId") and self._voice_state.get("event"):
+                    break
+                await asyncio.sleep(0.1)
+
         if self._voice_state.get("sessionId") and self._voice_state.get("event"):
             evt = self._voice_state["event"]
             if evt.get("token") and evt.get("endpoint"):
@@ -2225,13 +2232,28 @@ class Player(VoiceProtocol):
                     self._logger.debug(f"Tier 1 re-resolution failed for '{track.title}': {res_err}")
 
             # Tier 2: Seamless Node Failover to healthy alternate node
-            alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != self._node and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60]
+            alt_nodes = [
+                n for n in NodePool._nodes.values()
+                if getattr(n, "_available", False)
+                and getattr(n, "is_connected", False)
+                and getattr(n, "is_healthy", True)
+                and n != self._node
+                and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60
+            ]
+            if not alt_nodes:
+                alt_nodes = [
+                    n for n in NodePool._nodes.values()
+                    if getattr(n, "_available", False)
+                    and getattr(n, "is_connected", False)
+                    and n != self._node
+                ]
             failover_tried = getattr(track, "_node_failover_tried", False)
             if alt_nodes and not failover_tried:
                 try:
                     track._node_failover_tried = True
                 except Exception:
                     pass
+                alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
                 best_alt = alt_nodes[0]
                 self._logger.warning(f"Failing over player in guild {self.guild.id} to healthy node [{best_alt._identifier}] for '{track.title}'...")
                 try:

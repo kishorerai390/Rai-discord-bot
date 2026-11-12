@@ -305,8 +305,23 @@ class Listeners(commands.Cog):
 
                 # Cluster Node Failover: switch to a healthy alternate node if available
                 from voicelink.pool import NodePool
-                alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != player._node and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60]
+                alt_nodes = [
+                    n for n in NodePool._nodes.values()
+                    if getattr(n, "_available", False)
+                    and getattr(n, "is_connected", False)
+                    and getattr(n, "is_healthy", True)
+                    and n != player._node
+                    and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60
+                ]
+                if not alt_nodes:
+                    alt_nodes = [
+                        n for n in NodePool._nodes.values()
+                        if getattr(n, "_available", False)
+                        and getattr(n, "is_connected", False)
+                        and n != player._node
+                    ]
                 if alt_nodes:
+                    alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
                     target_node = alt_nodes[0]
                     func.logger.warning(f"[LoadFailed Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
                     try:
@@ -436,10 +451,19 @@ class Listeners(commands.Cog):
                 node for node in NodePool._nodes.values()
                 if getattr(node, "_available", False)
                 and getattr(node, "is_connected", False)
+                and getattr(node, "is_healthy", True)
                 and node is not player._node
                 and (now - getattr(node, "_last_error_time", 0.0)) > 60
             ]
+            if not alt_nodes:
+                alt_nodes = [
+                    node for node in NodePool._nodes.values()
+                    if getattr(node, "_available", False)
+                    and getattr(node, "is_connected", False)
+                    and node is not player._node
+                ]
             if alt_nodes:
+                alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
                 target_node = alt_nodes[0]
                 func.logger.warning(
                     f"[Stuck Failover] Switching player in guild {player.guild.id} "
@@ -544,8 +568,23 @@ class Listeners(commands.Cog):
             self._recovery_attempted.add(track_key)
 
             from voicelink.pool import NodePool
-            alt_nodes = [n for n in NodePool._nodes.values() if getattr(n, "_available", False) and getattr(n, "is_connected", False) and n != player._node and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60]
+            alt_nodes = [
+                n for n in NodePool._nodes.values()
+                if getattr(n, "_available", False)
+                and getattr(n, "is_connected", False)
+                and getattr(n, "is_healthy", True)
+                and n != player._node
+                and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60
+            ]
+            if not alt_nodes:
+                alt_nodes = [
+                    n for n in NodePool._nodes.values()
+                    if getattr(n, "_available", False)
+                    and getattr(n, "is_connected", False)
+                    and n != player._node
+                ]
             if alt_nodes:
+                alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
                 target_node = alt_nodes[0]
                 func.logger.warning(f"[Exception Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
                 try:
