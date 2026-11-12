@@ -8,6 +8,13 @@ import voicelink
 from cogs.listeners import Listeners
 
 
+def make_listener():
+    """Build only the listener state used by these tests, without starting background tasks."""
+    listeners = Listeners.__new__(Listeners)
+    listeners._stuck_recovery_attempted = {}
+    return listeners
+
+
 def make_track(track_id, identifier, uri, title="Test Song"):
     return voicelink.Track(
         track_id=track_id,
@@ -39,8 +46,7 @@ async def test_node_ignores_player_event_without_guild_id():
 @pytest.mark.asyncio
 async def test_stuck_recovery_does_not_replay_same_source_with_new_encoded_id():
     """A new Lavalink encoding of the same YouTube video is not a real fallback."""
-    bot = MagicMock()
-    listeners = Listeners(bot)
+    listeners = make_listener()
 
     player = MagicMock()
     player.guild.id = 12345
