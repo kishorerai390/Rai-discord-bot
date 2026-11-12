@@ -1077,8 +1077,20 @@ class Player(VoiceProtocol):
         """Dispatches an event based on the type of event data received."""
 
         event_type = data.get("type")
+        event_class = getattr(events, event_type, None) if isinstance(event_type, str) else None
 
-        event: VoicelinkEvent = getattr(events, event_type)(data, self)
+        # Lavalink forks/plugins may emit events unknown to this Voicelink build
+        # (for example PlayerConnectedEvent). Ignore them safely instead of
+        # crashing the websocket event task and interrupting subsequent playback.
+        if not callable(event_class):
+            self._logger.warning(
+                "Ignoring unsupported Voicelink event type %r from node %s",
+                event_type,
+                getattr(self._node, "_identifier", "unknown"),
+            )
+            return
+
+        event: VoicelinkEvent = event_class(data, self)
 
 
 
