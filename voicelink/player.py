@@ -2076,7 +2076,13 @@ class Player(VoiceProtocol):
         self.stop_progress_ticker()
         self._current = None
 
-        await self.send(method=RequestMethod.PATCH, data={'encodedTrack': None})
+        try:
+            await self.send(method=RequestMethod.PATCH, data={'track': {'encoded': None}})
+        except Exception:
+            try:
+                await self.send(method=RequestMethod.PATCH, data={'encodedTrack': None})
+            except Exception:
+                pass
 
 
 
@@ -2153,46 +2159,25 @@ class Player(VoiceProtocol):
 
 
         data = {
-
-            "encodedTrack": track.track_id,
-
+            "track": {"encoded": track.track_id},
             "position": int(start or 0)
-
         }
 
-
-
         if end or track.end_time:
-
             data["endTime"] = int(end or track.end_time)
 
-
-
         if self._voice_state.get("sessionId") and self._voice_state.get("event"):
-
             evt = self._voice_state["event"]
-
             if evt.get("token") and evt.get("endpoint"):
-
                 channel_id = str(self.channel.id) if self.channel else (str(self.guild.me.voice.channel.id) if self.guild.me and self.guild.me.voice and self.guild.me.voice.channel else None)
-
                 voice_payload = {
-
                     "token": evt["token"],
-
                     "endpoint": evt["endpoint"],
-
                     "sessionId": self._voice_state["sessionId"],
-
                 }
-
                 if channel_id:
-
                     voice_payload["channelId"] = channel_id
-
                 data["voice"] = voice_payload
-
-        
 
         try:
             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
@@ -2203,6 +2188,21 @@ class Player(VoiceProtocol):
             return self._current
         except Exception as e:
             err_str = str(e).lower()
+            # If a legacy node requires encodedTrack instead of track.encoded, fallback to legacy field
+            if "encodedtrack" in err_str:
+                try:
+                    legacy_data = dict(data)
+                    legacy_data.pop("track", None)
+                    legacy_data["encodedTrack"] = track.track_id
+                    await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=legacy_data)
+                    self._current = track
+                    self._last_position = int(start or 0)
+                    self._last_update = time.time() * 1000
+                    self._is_connected = True
+                    return self._current
+                except Exception:
+                    pass
+
             self._logger.warning(f"Playback initiation issue for '{track.title}' on node [{getattr(self._node, '_identifier', '')}]: {e}. Attempting seamless audio recovery...")
 
             # Tier 1: Immediate re-resolution on current node (e.g. for Spotify or foreign encoded tracks)
@@ -2215,7 +2215,8 @@ class Player(VoiceProtocol):
                     if resolved:
                         new_track = resolved[0] if isinstance(resolved, list) else (resolved.tracks[0] if hasattr(resolved, "tracks") and resolved.tracks else None)
                         if new_track and new_track.track_id != track.track_id:
-                            data["encodedTrack"] = new_track.track_id
+                            data["track"] = {"encoded": new_track.track_id}
+                            data.pop("encodedTrack", None)
                             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
                             track.track_id = new_track.track_id
                             self._current = track

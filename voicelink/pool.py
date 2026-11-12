@@ -119,7 +119,7 @@ class Node:
         
         self.yt_ratelimit: Optional[YTRatelimit] = STRATEGY.get(yt_ratelimit.get("strategy"))(self, yt_ratelimit) if yt_ratelimit and yt_ratelimit.get("tokens") else None
         self._last_error_time: float = 0.0
-        self.latency_ms: float = 0.0
+        self.latency_ms: float = 50.0
         self.is_healthy: bool = True
         self.server_players: int = 0
         self.last_probe_time: float = 0.0
@@ -803,6 +803,8 @@ class NodePool:
         def node_score(n):
             local_p = len(n.players.keys())
             lat = getattr(n, "latency_ms", 50.0) or 50.0
+            if not getattr(n, "is_healthy", True):
+                lat += 10000.0
             return (local_p * 40) + lat
 
         return min(available_nodes, key=node_score)
@@ -844,8 +846,9 @@ class NodePool:
             return True
         except Exception:
             node.consecutive_probe_failures = getattr(node, "consecutive_probe_failures", 0) + 1
-            if node.consecutive_probe_failures >= 2:
-                node.is_healthy = False
+            node.is_healthy = False
+            node.latency_ms = 9999.0
+            node._last_error_time = time.time()
             return False
 
     @classmethod
