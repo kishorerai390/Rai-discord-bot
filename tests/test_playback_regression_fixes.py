@@ -99,6 +99,7 @@ async def test_stuck_recovery_accepts_a_different_source_candidate():
         "encoded-original", "original-video",
         "https://www.youtube.com/watch?v=original-video",
     )
+    player._current = original
     alternative = make_track(
         "encoded-alternative", "alternative-video",
         "https://www.youtube.com/watch?v=alternative-video",
@@ -117,6 +118,35 @@ async def test_stuck_recovery_accepts_a_different_source_candidate():
     player.do_next.assert_not_awaited()
     assert player._track_is_stuck is False
 
+
+
+@pytest.mark.asyncio
+async def test_stale_stuck_event_does_not_clear_newer_track():
+    """A delayed event for an old track must not interrupt the current track."""
+    listeners = make_listener()
+    player = MagicMock()
+    player.guild.id = 12345
+    player._track_is_stuck = True
+    player.do_next = AsyncMock()
+    player.get_tracks = AsyncMock()
+    player.play = AsyncMock()
+
+    old_track = make_track(
+        "old-encoded", "old-video",
+        "https://www.youtube.com/watch?v=old-video",
+    )
+    current_track = make_track(
+        "current-encoded", "current-video",
+        "https://www.youtube.com/watch?v=current-video",
+    )
+    player._current = current_track
+
+    await listeners.on_voicelink_track_stuck(player, old_track)
+
+    assert player._current is current_track
+    assert player._track_is_stuck is False
+    player.do_next.assert_not_awaited()
+    player.get_tracks.assert_not_awaited()
 
 @pytest.mark.asyncio
 async def test_do_next_skips_a_track_that_failed_to_start():
