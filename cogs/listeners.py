@@ -389,6 +389,25 @@ class Listeners(commands.Cog):
             or getattr(track, "track_id", None)
             or getattr(track, "title", "unknown")
         )
+        current_track = getattr(player, "_current", None)
+        if current_track is not None and current_track is not track:
+            current_identifier = (
+                getattr(current_track, "identifier", None)
+                or getattr(current_track, "uri", None)
+                or getattr(current_track, "track_id", None)
+            )
+            if current_identifier and str(current_identifier) != str(track_identifier):
+                # A delayed stuck event from the previous track must not clear a
+                # newer track that has already started successfully.
+                player._track_is_stuck = False
+                return
+
+        track_identifier = (
+            getattr(track, "identifier", None)
+            or getattr(track, "uri", None)
+            or getattr(track, "track_id", None)
+            or getattr(track, "title", "unknown")
+        )
         recovery_key = (int(player.guild.id), str(track_identifier))
         now = time.time()
 
