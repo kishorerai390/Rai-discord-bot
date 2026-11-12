@@ -140,14 +140,13 @@ async def test_do_next_skips_a_track_that_failed_to_start():
     player.previous_votes = set()
     player.shuffle_votes = set()
     player.stop_votes = set()
-    player.autoplay = False
-    player.is_247 = False
+    player._ipc_client = None
+    player._ipc_connection = False
     player.context = MagicMock()
     player.context.send = AsyncMock()
     player.invoke_controller = AsyncMock()
     player.start_progress_ticker = MagicMock()
     player.update_voice_status = AsyncMock()
-    player.is_ipc_connected = False
 
     requester = MagicMock()
     requester.bot = True
