@@ -1,0 +1,173 @@
+"""Regression tests for silent playback and stuck-track recovery."""
+
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+import voicelink
+
+from cogs.listeners import Listeners
+
+
+def make_track(track_id, identifier, uri, title="Test Song"):
+    return voicelink.Track(
+        track_id=track_id,
+        info={
+            "identifier": identifier,
+            "title": title,
+            "author": "Test Artist",
+            "length": 180000,
+            "isStream": False,
+            "uri": uri,
+            "artworkUrl": None,
+            "sourceName": "youtube",
+            "isSeekable": True,
+            "position": 0,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_node_ignores_player_event_without_guild_id():
+    """Plugin/session events without guildId must not crash the websocket task."""
+    node = voicelink.Node.__new__(voicelink.Node)
+    node._players = {}
+    node._logger = MagicMock()
+
+    await node._handle_payload({"op": "event", "type": "PlayerConnectedEvent"})
+
+
+@pytest.mark.asyncio
+async def test_stuck_recovery_does_not_replay_same_source_with_new_encoded_id():
+    """A new Lavalink encoding of the same YouTube video is not a real fallback."""
+    bot = MagicMock()
+    listeners = Listeners(bot)
+
+    player = MagicMock()
+    player.guild.id = 12345
+    player._node = MagicMock()
+    player._track_is_stuck = True
+    player._current = None
+    player.position = 10000
+    player.get_tracks = AsyncMock()
+    player.play = AsyncMock()
+    player.change_node = AsyncMock()
+    player.do_next = AsyncMock()
+
+    original = make_track(
+        "encoded-original", "same-video-id",
+        "https://www.youtube.com/watch?v=same-video-id",
+    )
+    same_source_new_encoding = make_track(
+        "encoded-refreshed", "same-video-id",
+        "https://www.youtube.com/watch?v=same-video-id",
+    )
+    player._current = original
+    player.get_tracks.return_value = [same_source_new_encoding]
+
+    with patch.dict(voicelink.NodePool._nodes, {}, clear=True), patch(
+        "music_bot.services.resolver_service.AudioResolver.search",
+        new=AsyncMock(return_value=[]),
+    ):
+        await listeners.on_voicelink_track_stuck(player, original)
+
+    player.play.assert_not_awaited()
+    player.do_next.assert_awaited_once()
+    assert player._current is None
+    assert player._track_is_stuck is False
+
+
+@pytest.mark.asyncio
+async def test_stuck_recovery_accepts_a_different_source_candidate():
+    """A genuinely different media identifier may be used for one recovery attempt."""
+    bot = MagicMock()
+    listeners = Listeners(bot)
+
+    player = MagicMock()
+    player.guild.id = 12345
+    player._node = MagicMock()
+    player._track_is_stuck = True
+    player.position = 10000
+    player.change_node = AsyncMock()
+    player.do_next = AsyncMock()
+
+    original = make_track(
+        "encoded-original", "original-video",
+        "https://www.youtube.com/watch?v=original-video",
+    )
+    alternative = make_track(
+        "encoded-alternative", "alternative-video",
+        "https://www.youtube.com/watch?v=alternative-video",
+        title="Alternative Song",
+    )
+    player.get_tracks = AsyncMock(side_effect=[[original], [alternative]])
+    player.play = AsyncMock()
+
+    with patch.dict(voicelink.NodePool._nodes, {}, clear=True), patch(
+        "music_bot.services.resolver_service.AudioResolver.search",
+        new=AsyncMock(return_value=[]),
+    ):
+        await listeners.on_voicelink_track_stuck(player, original)
+
+    player.play.assert_awaited_once_with(alternative, start=0)
+    player.do_next.assert_not_awaited()
+    assert player._track_is_stuck is False
+
+
+@pytest.mark.asyncio
+async def test_do_next_skips_a_track_that_failed_to_start():
+    """A failed play() must not fall through and be announced as Now Playing."""
+    bot = MagicMock()
+    player = voicelink.Player.__new__(voicelink.Player)
+    player._bot = bot
+    player._guild = MagicMock()
+    player._guild.id = 12345
+    player._guild.name = "Test Guild"
+    player._guild.me.voice = MagicMock(channel=MagicMock())
+    player.channel = MagicMock()
+    player._node = MagicMock()
+    player._logger = MagicMock()
+    player._is_connected = True
+    player._paused = False
+    player._current = None
+    player._track_is_stuck = False
+    player._processing_next = False
+    player._volume = 80
+    player.settings = {}
+    player.queue = voicelink.Queue(size=10, allow_duplicate=True, get_msg=lambda *args: "")
+    player.pause_votes = set()
+    player.resume_votes = set()
+    player.skip_votes = set()
+    player.previous_votes = set()
+    player.shuffle_votes = set()
+    player.stop_votes = set()
+    player.autoplay = False
+    player.is_247 = False
+    player.context = MagicMock()
+    player.context.send = AsyncMock()
+    player.invoke_controller = AsyncMock()
+    player.start_progress_ticker = MagicMock()
+    player.update_voice_status = AsyncMock()
+    player.is_ipc_connected = False
+
+    requester = MagicMock()
+    requester.bot = True
+    failed_track = make_track("failed", "failed-id", "https://example.com/failed")
+    next_track = make_track("next", "next-id", "https://example.com/next")
+    failed_track.requester = requester
+    next_track.requester = requester
+    player.queue.put(failed_track)
+    player.queue.put(next_track)
+
+    async def play_side_effect(track, **kwargs):
+        if track is failed_track:
+            raise RuntimeError("Lavalink returned HTTP 500")
+        player._current = track
+        return track
+
+    player.play = AsyncMock(side_effect=play_side_effect)
+
+    await voicelink.Player.do_next(player)
+
+    assert player.play.await_count == 2
+    assert player._current is next_track
+    player.invoke_controller.assert_awaited_once()
