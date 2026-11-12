@@ -85,8 +85,7 @@ async def test_stuck_recovery_does_not_replay_same_source_with_new_encoded_id():
 @pytest.mark.asyncio
 async def test_stuck_recovery_accepts_a_different_source_candidate():
     """A genuinely different media identifier may be used for one recovery attempt."""
-    bot = MagicMock()
-    listeners = Listeners(bot)
+    listeners = make_listener()
 
     player = MagicMock()
     player.guild.id = 12345
