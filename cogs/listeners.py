@@ -230,6 +230,15 @@ class Listeners(commands.Cog):
     async def on_voicelink_track_start(self, player: voicelink.Player, track, _=None):
         """Announce active track with interactive music player controller, and update bot & voice status."""
         try:
+            if track and getattr(player, "context", None) and hasattr(player.context, "send"):
+                try:
+                    clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
+                    await player.context.send(
+                        f"🎶 **Now Playing:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
+                    )
+                except Exception:
+                    pass
+
             # 1. Post/repost the interactive music controller with playback buttons and track card
             if hasattr(player, "invoke_controller"):
                 res = player.invoke_controller(current_track=track, repost=True)

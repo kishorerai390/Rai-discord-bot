@@ -1229,12 +1229,15 @@ class Player(VoiceProtocol):
                         if self.is_247:
 
                             await self._play_idle_radio()
-
+                            return
                         else:
 
                             self._schedule_inactive_cleanup_timer()
                             asyncio.create_task(self.prompt_auto_dj())
 
+                    self.stop_progress_ticker()
+                    await self.invoke_controller()
+                    await self.update_voice_status()
                     return
 
                 else:
@@ -1707,7 +1710,7 @@ class Player(VoiceProtocol):
     async def _run_duck_transition(self, active: bool, duration: float = 0.2):
         try:
             comp = self.get_source_loudness_compensation() if getattr(self, "loudness_enabled", True) else 1.0
-            target_vol = int((getattr(self, "_target_volume", self._volume) or 80) * comp)
+            target_vol = int((getattr(self, "_target_volume", None) or getattr(self, "_volume", None) or 80) * comp)
             ducked_vol = max(5, int(target_vol * getattr(self, "ducking_level", 0.25)))
             start_vol = self._volume
             dest_vol = ducked_vol if active else target_vol
@@ -1805,7 +1808,7 @@ class Player(VoiceProtocol):
         if self.is_playing and not getattr(self, "ducking_active", False) and getattr(self, "node", None):
             try:
                 comp = self.get_source_loudness_compensation()
-                target_vol = int(getattr(self, "_target_volume", self._volume) * comp)
+                target_vol = int((getattr(self, "_target_volume", None) or getattr(self, "_volume", None) or 80) * comp)
                 vol_int = max(0, min(500, target_vol))
                 await self.send(method=RequestMethod.PATCH, data={"volume": vol_int})
                 self._volume = vol_int
@@ -2426,6 +2429,7 @@ class Player(VoiceProtocol):
 
 
         data = {
+            "encodedTrack": track.track_id,
             "track": {"encoded": track.track_id},
             "position": int(start or 0)
         }
@@ -2454,7 +2458,7 @@ class Player(VoiceProtocol):
                 data["voice"] = voice_payload
 
         try:
-            target_vol = getattr(self, "_target_volume", self._volume) or 80
+            target_vol = getattr(self, "_target_volume", None) or getattr(self, "_volume", None) or 80
             comp = self.get_source_loudness_compensation(track) if getattr(self, "loudness_enabled", True) else 1.0
             if getattr(self, "ducking_active", False):
                 comp *= getattr(self, "ducking_level", 0.25)
