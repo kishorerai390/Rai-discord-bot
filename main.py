@@ -1275,6 +1275,7 @@ class Rem(commands.Bot):
 
         # Connect and launch Rai Community OS Web Platform (Frontend, Backend, and Bot bridge)
         global _IMMEDIATE_SERVER
+        web_port = int(os.getenv("PORT", "8080"))
         if _IMMEDIATE_SERVER:
             try:
                 _IMMEDIATE_SERVER.shutdown()
@@ -1283,8 +1284,8 @@ class Rem(commands.Bot):
             except Exception as e:
                 func.logger.debug(f"[HEALTH] Temporary server shutdown notice: {e}")
             _IMMEDIATE_SERVER = None
+            await asyncio.sleep(0.5)
 
-        web_port = int(os.getenv("PORT", "8080"))
         try:
             from web.server import RaiCommunityOSServer
             self.web_server = RaiCommunityOSServer(bot=self, db=getattr(self, "app_db", None), port=web_port)
@@ -1293,6 +1294,12 @@ class Rem(commands.Bot):
             func.logger.info(f"✦ Rai Community OS Platform & Music Web connected and online on port {web_port} ✦")
         except Exception as e:
             func.logger.error(f"Failed to start Rai Community OS Web Server on port {web_port}: {e}", exc_info=True)
+            # RESCUE: If RaiCommunityOSServer fails to bind, immediately resurrect _start_immediate_health_server so UptimeRobot and Render never fail!
+            try:
+                _start_immediate_health_server()
+                func.logger.info("[HEALTH] Fallback health server resurrected to keep Render & UptimeRobot active.")
+            except Exception as res_err:
+                func.logger.error(f"[HEALTH] Could not resurrect fallback health server: {res_err}")
 
     async def close(self):
         if hasattr(self, "web_server") and self.web_server:
@@ -1470,6 +1477,11 @@ def check_lavalink_running(timeout=2) -> bool:
         return False
 
 def ensure_lavalink():
+    # Only bootstrap local Lavalink if explicitly enabled via environment variable
+    if os.getenv("ENABLE_LOCAL_LAVALINK", "false").lower() != "true":
+        func.logger.info("Local Lavalink bootstrap skipped (running on remote cluster: NODELINK, MILLOHOST, SERENETIA). Set ENABLE_LOCAL_LAVALINK=true to run local server.")
+        return
+
     if check_lavalink_running(timeout=2):
         func.logger.info("Lavalink is already running and responding on 127.0.0.1:2333.")
         return

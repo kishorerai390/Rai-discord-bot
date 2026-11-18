@@ -34,12 +34,12 @@ s['nodes'] = {
         'secure': True,
         'identifier': 'MILLOHOST_V4'
     },
-    'NAZHA_V4': {
-        'host': 'lavalink.nazha.online',
+    'SERENETIA_V4': {
+        'host': 'lavalinkv4.serenetia.com',
         'port': 443,
-        'password': 'nazhafreelava',
+        'password': 'https://seretia.link/discord',
         'secure': True,
-        'identifier': 'NAZHA_V4'
+        'identifier': 'SERENETIA_V4'
     }
 }
 
@@ -182,7 +182,7 @@ if [ "$ENABLE_LOCAL_LAVALINK" = "true" ]; then
         sleep 1
     done
 else
-    echo "Local Lavalink disabled (running on high-performance remote cluster: NODELINK, MILLOHOST, NAZHA)."
+    echo "Local Lavalink disabled (running on high-performance remote cluster: NODELINK, MILLOHOST, SERENETIA)."
 fi
 
 # 5. Start MusicMaid Bot

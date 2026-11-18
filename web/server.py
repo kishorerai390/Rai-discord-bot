@@ -32,6 +32,7 @@ from web.music_api import MusicApiRouter
 from typing import Any, Optional
 
 logger = logging.getLogger("Rai.WebServer")
+_CACHED_GIT_COMMIT: Optional[str] = None
 
 
 class RaiCommunityOSServer:
@@ -117,11 +118,13 @@ class RaiCommunityOSServer:
 
         opus_ok = discord.opus.is_loaded()
 
-        git_commit = os.getenv("RENDER_GIT_COMMIT")
+        global _CACHED_GIT_COMMIT
+        git_commit = os.getenv("RENDER_GIT_COMMIT") or _CACHED_GIT_COMMIT
         if not git_commit:
             try:
                 import subprocess
                 git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], timeout=1.0).decode().strip()
+                _CACHED_GIT_COMMIT = git_commit
             except Exception:
                 git_commit = "unknown"
 
@@ -815,7 +818,7 @@ class RaiCommunityOSServer:
             self.setup_routes(self.app)
             self.runner = web.AppRunner(self.app)
             await self.runner.setup()
-            self.site = web.TCPSite(self.runner, "0.0.0.0", self.port)
+            self.site = web.TCPSite(self.runner, "0.0.0.0", self.port, reuse_address=True, reuse_port=True)
             await self.site.start()
             self._is_running = True
             await self.realtime_gateway.start()

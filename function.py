@@ -102,12 +102,12 @@ def ensure_settings() -> dict:
             "secure": True,
             "identifier": "NODELINK_V4"
         },
-        "NAZHA_V4": {
-            "host": "lavalink.nazha.online",
+        "SERENETIA_V4": {
+            "host": "lavalinkv4.serenetia.com",
             "port": 443,
-            "password": "nazhafreelava",
+            "password": "https://seretia.link/discord",
             "secure": True,
-            "identifier": "NAZHA_V4"
+            "identifier": "SERENETIA_V4"
         }
     }
 
