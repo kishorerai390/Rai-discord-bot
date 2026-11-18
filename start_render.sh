@@ -20,12 +20,12 @@ s['mongodb_url'] = os.getenv('MONGODB_URL') or s.get('mongodb_url', 'mongodb+srv
 s['mongodb_name'] = os.getenv('MONGODB_NAME') or s.get('mongodb_name', 'MusicMaid')
 
 s['nodes'] = {
-    'NODELINK_V4': {
-        'host': 'nodelink.gdjkhp.com',
+    'SERENETIA_V4': {
+        'host': 'lavalinkv4.serenetia.com',
         'port': 443,
-        'password': 'youshallnotpass',
+        'password': 'https://seretia.link/discord',
         'secure': True,
-        'identifier': 'NODELINK_V4'
+        'identifier': 'SERENETIA_V4'
     },
     'MILLOHOST_V4': {
         'host': 'lava-v4.millohost.my.id',
@@ -34,12 +34,19 @@ s['nodes'] = {
         'secure': True,
         'identifier': 'MILLOHOST_V4'
     },
-    'SERENETIA_V4': {
-        'host': 'lavalinkv4.serenetia.com',
+    'TRINIUM_V4': {
+        'host': 'lavalink-v4.triniumhost.com',
         'port': 443,
-        'password': 'https://seretia.link/discord',
+        'password': 'free',
         'secure': True,
-        'identifier': 'SERENETIA_V4'
+        'identifier': 'TRINIUM_V4'
+    },
+    'JIRAYU_V4': {
+        'host': 'lavalink.jirayu.net',
+        'port': 443,
+        'password': 'youshallnotpass',
+        'secure': True,
+        'identifier': 'JIRAYU_V4'
     }
 }
 

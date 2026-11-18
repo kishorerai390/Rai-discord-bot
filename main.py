@@ -1156,6 +1156,51 @@ def _start_immediate_health_server():
 _IMMEDIATE_SERVER = None
 _start_immediate_health_server()
 
+def _start_continuous_health_watchdog():
+    port = os.getenv("PORT")
+    if not port:
+        return
+    import threading, time, urllib.request, gc
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
+
+    def _watchdog_loop():
+        time.sleep(15)
+        check_url = f"http://127.0.0.1:{port}/healthz"
+        while True:
+            try:
+                req = urllib.request.Request(check_url, headers={"User-Agent": "RenderHealthWatchdog/1.0"})
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    pass
+            except Exception:
+                # Port is not responding or connection refused: resurrect immediate health server!
+                try:
+                    global _IMMEDIATE_SERVER
+                    if _IMMEDIATE_SERVER is None:
+                        _start_immediate_health_server()
+                except Exception:
+                    pass
+
+            # Proactive Memory Shield for Render 512 MB Free Tier
+            try:
+                if psutil:
+                    rss_mb = psutil.Process().memory_info().rss / (1024 * 1024)
+                    if rss_mb > 350:
+                        gc.collect()
+                else:
+                    gc.collect()
+            except Exception:
+                pass
+
+            time.sleep(10)
+
+    t = threading.Thread(target=_watchdog_loop, daemon=True, name="HealthAndMemoryWatchdog")
+    t.start()
+
+_start_continuous_health_watchdog()
+
 import aiohttp
 import update
 import logging

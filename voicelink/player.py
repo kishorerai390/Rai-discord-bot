@@ -2429,7 +2429,6 @@ class Player(VoiceProtocol):
 
 
         data = {
-            "encodedTrack": track.track_id,
             "track": {"encoded": track.track_id},
             "position": int(start or 0)
         }
@@ -2488,6 +2487,7 @@ class Player(VoiceProtocol):
                     legacy_data["encodedTrack"] = track.track_id
                     await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=legacy_data)
                     self._current = track
+                    self._volume = final_vol
                     self._last_position = int(start or 0)
                     self._last_update = time.time() * 1000
                     self._is_connected = True

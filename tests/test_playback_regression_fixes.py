@@ -205,3 +205,29 @@ async def test_do_next_skips_a_track_that_failed_to_start():
     assert player.play.await_count == 2
     assert player._current is next_track
     player.invoke_controller.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_player_play_sends_clean_lavalink_v4_payload():
+    """Verify Player.play sends standard v4 payload track.encoded and never dual encodedTrack."""
+    player = voicelink.Player.__new__(voicelink.Player)
+    player._node = MagicMock()
+    player._voice_state = {}
+    player.channel = None
+    player._guild = MagicMock()
+    player._guild.me.voice = None
+    player.loudness_enabled = False
+    player.send = AsyncMock()
+    player._logger = MagicMock()
+
+    track = make_track("encoded-track-abc", "abc", "https://example.com/abc")
+
+    await player.play(track)
+
+    player.send.assert_awaited_once()
+    _, kwargs = player.send.call_args
+    sent_data = kwargs.get("data", {})
+    assert "track" in sent_data, "Lavalink v4 requires 'track' object in PATCH payload"
+    assert sent_data["track"] == {"encoded": "encoded-track-abc"}
+    assert "encodedTrack" not in sent_data, "Cannot specify both 'track' and 'encodedTrack' or Lavalink v4 rejects with 400 Bad Request"
+
