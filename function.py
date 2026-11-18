@@ -88,13 +88,6 @@ def ensure_settings() -> dict:
         changed = True
 
     desired_nodes = {
-        "SERENETIA_V4": {
-            "host": "lavalinkv4.serenetia.com",
-            "port": 443,
-            "password": "https://seretia.link/discord",
-            "secure": True,
-            "identifier": "SERENETIA_V4"
-        },
         "MILLOHOST_V4": {
             "host": "lava-v4.millohost.my.id",
             "port": 443,
@@ -115,6 +108,13 @@ def ensure_settings() -> dict:
             "password": "youshallnotpass",
             "secure": True,
             "identifier": "JIRAYU_V4"
+        },
+        "SERENETIA_V4": {
+            "host": "lavalinkv4.serenetia.com",
+            "port": 443,
+            "password": "https://seretia.link/discord",
+            "secure": True,
+            "identifier": "SERENETIA_V4"
         }
     }
 

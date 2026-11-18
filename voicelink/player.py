@@ -1280,6 +1280,12 @@ class Player(VoiceProtocol):
                                     self._logger.debug(f"change_node fallback error: {fn_err}")
                             await asyncio.sleep(0.5)
 
+                            # Halt rapid cascade so remaining queue is preserved
+                            self.stop_progress_ticker()
+                            await self.invoke_controller()
+                            await self.update_voice_status()
+                            return
+
                         # Do not announce a failed track as Now Playing or leave it
                         # as the active item. Move on to the next queued item instead.
                         continue

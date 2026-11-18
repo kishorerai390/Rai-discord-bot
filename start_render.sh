@@ -20,13 +20,6 @@ s['mongodb_url'] = os.getenv('MONGODB_URL') or s.get('mongodb_url', 'mongodb+srv
 s['mongodb_name'] = os.getenv('MONGODB_NAME') or s.get('mongodb_name', 'MusicMaid')
 
 s['nodes'] = {
-    'SERENETIA_V4': {
-        'host': 'lavalinkv4.serenetia.com',
-        'port': 443,
-        'password': 'https://seretia.link/discord',
-        'secure': True,
-        'identifier': 'SERENETIA_V4'
-    },
     'MILLOHOST_V4': {
         'host': 'lava-v4.millohost.my.id',
         'port': 443,
@@ -47,6 +40,13 @@ s['nodes'] = {
         'password': 'youshallnotpass',
         'secure': True,
         'identifier': 'JIRAYU_V4'
+    },
+    'SERENETIA_V4': {
+        'host': 'lavalinkv4.serenetia.com',
+        'port': 443,
+        'password': 'https://seretia.link/discord',
+        'secure': True,
+        'identifier': 'SERENETIA_V4'
     }
 }
 

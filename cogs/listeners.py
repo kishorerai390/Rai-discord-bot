@@ -298,11 +298,28 @@ class Listeners(commands.Cog):
         if hasattr(player, "stop_progress_ticker"):
             player.stop_progress_ticker()
 
-        if reason == "replaced":
+        if reason in ("replaced", "cleanup", "stopped"):
             return
 
         if getattr(track, "_recovered", False) and reason in ("loadFailed", "replaced", "stopped"):
             return
+
+        try:
+            track_len = int(getattr(track, "length", 0) or 0)
+        except (TypeError, ValueError):
+            track_len = 0
+        try:
+            track_pos = int(getattr(player, "position", 0) or getattr(player, "_last_position", 0) or 0)
+        except (TypeError, ValueError):
+            track_pos = 0
+        is_premature = (track_len > 25000 and track_pos < (track_len - 15000))
+
+        if is_premature and reason == "finished":
+            func.logger.warning(
+                f"[Playback] Track '{getattr(track, 'title', '')}' cut off prematurely at {track_pos/1000:.1f}s / {track_len/1000:.1f}s. "
+                "Upstream stream dropped. Triggering seamless audio recovery..."
+            )
+            reason = "loadFailed"
 
         if reason == "loadFailed":
             func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting cluster stream recovery.")
@@ -341,7 +358,7 @@ class Listeners(commands.Cog):
                 clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
                 author = getattr(track, "author", "")
                 base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
-                for recovery_query in [f"ytmsearch:{base_q}", f"ytsearch:{base_q}", f"scsearch:{base_q}"]:
+                for recovery_query in [f"scsearch:{base_q}", f"ytmsearch:{base_q}", f"ytsearch:{base_q}"]:
                     try:
                         alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
                         if alt_tracks:
@@ -351,7 +368,7 @@ class Listeners(commands.Cog):
                                 track._recovered = True
                             alt._recovered = True
                             func.logger.info(f"[Playback Recovery] Seamlessly playing fallback ({recovery_query}): {alt.title}")
-                            await player.play(alt)
+                            await player.play(alt, start=int(track_pos or 0))
                             return
                     except Exception as rec_err:
                         func.logger.warning(f"[Playback Recovery] Fallback failed on {recovery_query}: {rec_err}")
@@ -364,7 +381,7 @@ class Listeners(commands.Cog):
                         if direct_tracks:
                             d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
                             d_trk._recovered = True
-                            await player.play(d_trk)
+                            await player.play(d_trk, start=int(track_pos or 0))
                             return
                 except Exception:
                     pass
