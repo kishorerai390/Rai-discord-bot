@@ -61,7 +61,7 @@ def status_icon(status: bool) -> str:
 
 def owner_or_manage_guild(ctx: commands.Context) -> bool:
     """Allow the configured bot owner to manage Rem settings without server Manage Server permission."""
-    owner_ids = {1457380609641938981}
+    owner_ids = {1457380609641938981, 1558723324639445166}
     for env_name in ("BOT_OWNER_ID", "BOT_OWNER_IDS", "BOT_CREATOR_ID", "CREATOR_ID", "DEVELOPER_ID", "OWNER_ID", "FOUNDER_ID"):
         raw_ids = os.getenv(env_name, "")
         for raw_id in raw_ids.replace(";", ",").split(","):
@@ -383,7 +383,7 @@ class Settings(commands.Cog, name="settings"):
     @app_commands.command(name="debug")
     async def debug(self, interaction: discord.Interaction):
         # Keep debug restricted to configured bot-access users and the trusted owner.
-        if interaction.user.id != 1457380609641938981 and interaction.user.id not in voicelink.Config().bot_access_user:
+        if interaction.user.id not in {1457380609641938981, 1558723324639445166} and interaction.user.id not in voicelink.Config().bot_access_user:
             return await interaction.response.send_message("You are not able to use this command!", ephemeral=True)
 
         memory = psutil.virtual_memory()
