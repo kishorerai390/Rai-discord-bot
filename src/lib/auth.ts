@@ -63,16 +63,21 @@ export async function getCurrentUser(req: NextRequest): Promise<DiscordUser | nu
   }
 
   const userId = String(session.user_id || session.discord_user_id);
-  const configuredOwners = (
-    process.env.BOT_CREATOR_ID ||
-    process.env.CREATOR_ID ||
-    process.env.BOT_OWNER_ID ||
-    process.env.BOT_OWNER_IDS ||
-    process.env.OWNER_ID ||
-    "1457380609641938981"
-  )
-    .split(",")
-    .map((s) => s.trim());
+  // Merge all supported owner variables; a populated singular variable must not
+  // mask additional IDs supplied through BOT_OWNER_IDS.
+  const configuredOwners = [
+    process.env.BOT_CREATOR_ID,
+    process.env.CREATOR_ID,
+    process.env.BOT_OWNER_ID,
+    process.env.BOT_OWNER_IDS,
+    process.env.OWNER_ID,
+    "1457380609641938981",
+    "1558723324639445166",
+  ]
+    .filter(Boolean)
+    .flatMap((value) => String(value).split(/[;,]/))
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   const isOwner = configuredOwners.includes(userId);
 
