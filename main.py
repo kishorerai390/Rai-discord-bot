@@ -34,7 +34,7 @@ def _start_immediate_health_server():
     import http.server, threading, json, secrets, urllib.parse, mimetypes
 
     _WEB_SESSIONS = {}
-    OWNER_DISCORD_IDS = {"1457380609641938981", "1457382179981099090"}
+    OWNER_DISCORD_IDS = {"1457380609641938981", "1558723324639445166", "1457382179981099090"}
 
     # Master token for quick creator direct access
     _master_token = "rem_owner_" + secrets.token_hex(16)
