@@ -103,6 +103,7 @@ BOT_OWNER_IDS: set[int] = {
 }
 # Guarantee primary developers / founders Rai and server owners are always included
 BOT_OWNER_IDS.add(1457380609641938981)
+BOT_OWNER_IDS.add(1558723324639445166)
 BOT_OWNER_IDS.add(1457382179981099090)
 BOT_OWNER_ID: int = next(iter(BOT_OWNER_IDS), 1457380609641938981)
 

@@ -52,7 +52,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("PrivateControl")
 
-FOUNDER_ID = 1457380609641938981
+FOUNDER_IDS = {1457380609641938981, 1558723324639445166}
+FOUNDER_ID = 1457380609641938981  # Primary founder retained for legacy references
 BOT_USER_ID = 1554732669072445532
 
 
@@ -138,9 +139,9 @@ class PrivateControlManager:
                 use_application_commands=True,
             )
 
-        # Also founder fallback if in guild
-        if FOUNDER_ID != owner_id:
-            founder_member = guild.get_member(FOUNDER_ID)
+        # Also grant private-control visibility to configured founders in this guild.
+        for founder_id in FOUNDER_IDS - {owner_id}:
+            founder_member = guild.get_member(founder_id)
             if founder_member:
                 overwrites[founder_member] = discord.PermissionOverwrite(
                     view_channel=True,
@@ -238,7 +239,7 @@ class PrivateControlManager:
         - "admin": Server owner or member with RAI_ADMIN role
         """
         # Founder and Server Owner always have access to everything
-        if user.id == FOUNDER_ID:
+        if user.id in FOUNDER_IDS:
             return True
 
         guild = bot.get_guild(guild_id) if hasattr(bot, "get_guild") else None
