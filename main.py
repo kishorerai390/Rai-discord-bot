@@ -544,7 +544,7 @@ def _start_immediate_health_server():
                     self.wfile.write(b"No log file found yet.")
                 return
 
-            if path in ["/healthz", "/health", "/ping"]:
+            if path in ["/healthz", "/health", "/ping", "/api/health"]:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain")
                 self.end_headers()

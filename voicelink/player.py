@@ -481,7 +481,7 @@ class Player(VoiceProtocol):
     def position(self) -> float:
         """Property which returns the player's position in a track in milliseconds"""
         if not self._current:
-            return 0
+            return float(self._last_position or 0)
 
         discord_connected = bool(getattr(getattr(getattr(self.guild, "me", None), "voice", None), "channel", None))
         if not (self._is_connected or discord_connected):

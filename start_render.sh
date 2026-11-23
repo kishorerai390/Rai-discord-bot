@@ -27,19 +27,12 @@ s['nodes'] = {
         'secure': True,
         'identifier': 'MILLOHOST_V4'
     },
-    'TRINIUM_V4': {
-        'host': 'lavalink-v4.triniumhost.com',
+    'NAZHA_V4': {
+        'host': 'lavalink.nazha.online',
         'port': 443,
-        'password': 'free',
+        'password': 'nazhafreelava',
         'secure': True,
-        'identifier': 'TRINIUM_V4'
-    },
-    'JIRAYU_V4': {
-        'host': 'lavalink.jirayu.net',
-        'port': 443,
-        'password': 'youshallnotpass',
-        'secure': True,
-        'identifier': 'JIRAYU_V4'
+        'identifier': 'NAZHA_V4'
     },
     'SERENETIA_V4': {
         'host': 'lavalinkv4.serenetia.com',
@@ -47,6 +40,13 @@ s['nodes'] = {
         'password': 'https://seretia.link/discord',
         'secure': True,
         'identifier': 'SERENETIA_V4'
+    },
+    'JIRAYU_V4': {
+        'host': 'lavalink.jirayu.net',
+        'port': 443,
+        'password': 'youshallnotpass',
+        'secure': True,
+        'identifier': 'JIRAYU_V4'
     }
 }
 

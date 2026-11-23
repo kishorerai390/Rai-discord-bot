@@ -302,6 +302,8 @@ class Listeners(commands.Cog):
             return
 
         if getattr(track, "_recovered", False) and reason in ("loadFailed", "replaced", "stopped"):
+            if reason != "replaced":
+                await player.do_next()
             return
 
         try:
@@ -358,7 +360,7 @@ class Listeners(commands.Cog):
                 clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
                 author = getattr(track, "author", "")
                 base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
-                for recovery_query in [f"scsearch:{base_q}", f"ytmsearch:{base_q}", f"ytsearch:{base_q}"]:
+                for recovery_query in [f"scsearch:{base_q}", f"spsearch:{base_q}", f"ytmsearch:{base_q}", f"ytsearch:{base_q}"]:
                     try:
                         alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
                         if alt_tracks:
@@ -369,6 +371,10 @@ class Listeners(commands.Cog):
                             alt._recovered = True
                             func.logger.info(f"[Playback Recovery] Seamlessly playing fallback ({recovery_query}): {alt.title}")
                             await player.play(alt, start=int(track_pos or 0))
+                            if hasattr(player, "invoke_controller"):
+                                await player.invoke_controller(alt)
+                            if hasattr(player, "start_progress_ticker"):
+                                player.start_progress_ticker()
                             return
                     except Exception as rec_err:
                         func.logger.warning(f"[Playback Recovery] Fallback failed on {recovery_query}: {rec_err}")
@@ -382,6 +388,10 @@ class Listeners(commands.Cog):
                             d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
                             d_trk._recovered = True
                             await player.play(d_trk, start=int(track_pos or 0))
+                            if hasattr(player, "invoke_controller"):
+                                await player.invoke_controller(d_trk)
+                            if hasattr(player, "start_progress_ticker"):
+                                player.start_progress_ticker()
                             return
                 except Exception:
                     pass
