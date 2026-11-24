@@ -88,13 +88,6 @@ def ensure_settings() -> dict:
         changed = True
 
     desired_nodes = {
-        "RAI_PRIVATE_LAVALINK": {
-            "host": "rai-lavalink.onrender.com",
-            "port": 443,
-            "password": "youshallnotpass",
-            "secure": True,
-            "identifier": "RAI_PRIVATE_LAVALINK"
-        },
         "MILLOHOST_V4": {
             "host": "lava-v4.millohost.my.id",
             "port": 443,
@@ -115,6 +108,13 @@ def ensure_settings() -> dict:
             "password": "youshallnotpass",
             "secure": True,
             "identifier": "JIRAYU_V4"
+        },
+        "RAI_PRIVATE_LAVALINK": {
+            "host": "rai-lavalink.onrender.com",
+            "port": 443,
+            "password": "youshallnotpass",
+            "secure": True,
+            "identifier": "RAI_PRIVATE_LAVALINK"
         }
     }
 

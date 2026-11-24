@@ -523,6 +523,7 @@ class Node:
                     except Exception:
                         continue
 
+            self._last_error_time = time.time()
             err_msg = data.get('message', 'Failed to load track') if isinstance(data, dict) else 'Failed to load track'
             err_sev = data.get('severity', 'fault') if isinstance(data, dict) else 'fault'
             raise TrackLoadError(f"{err_msg} [{err_sev}]")
@@ -805,6 +806,8 @@ class NodePool:
             lat = getattr(n, "latency_ms", 50.0) or 50.0
             if not getattr(n, "is_healthy", True):
                 lat += 10000.0
+            if getattr(n, "_last_error_time", 0) and (now - n._last_error_time) < 120:
+                lat += 50000.0
             return (local_p * 40) + lat
 
         return min(available_nodes, key=node_score)
