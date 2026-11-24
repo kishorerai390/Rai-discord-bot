@@ -20,6 +20,13 @@ s['mongodb_url'] = os.getenv('MONGODB_URL') or s.get('mongodb_url', 'mongodb+srv
 s['mongodb_name'] = os.getenv('MONGODB_NAME') or s.get('mongodb_name', 'MusicMaid')
 
 s['nodes'] = {
+    'RAI_PRIVATE_LAVALINK': {
+        'host': 'rai-lavalink.onrender.com',
+        'port': 443,
+        'password': 'youshallnotpass',
+        'secure': True,
+        'identifier': 'RAI_PRIVATE_LAVALINK'
+    },
     'MILLOHOST_V4': {
         'host': 'lava-v4.millohost.my.id',
         'port': 443,
