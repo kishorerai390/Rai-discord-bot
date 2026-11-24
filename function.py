@@ -95,13 +95,6 @@ def ensure_settings() -> dict:
             "secure": True,
             "identifier": "MILLOHOST_V4"
         },
-        "NAZHA_V4": {
-            "host": "lavalink.nazha.online",
-            "port": 443,
-            "password": "nazhafreelava",
-            "secure": True,
-            "identifier": "NAZHA_V4"
-        },
         "SERENETIA_V4": {
             "host": "lavalinkv4.serenetia.com",
             "port": 443,
