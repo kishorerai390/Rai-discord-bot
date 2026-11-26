@@ -95,6 +95,7 @@ class Listeners(commands.Cog):
                 for node in list(self.voicelink._nodes.values()):
                     if (node._identifier not in self._node_auth_failures
                             and not node.is_connected
+                            and not getattr(node, "_connecting", False)
                             and getattr(node, "_websocket", None)
                             and node._websocket.closed):
                         func.logger.info(f"[Watchdog] Attempting reconnection for offline node [{node._identifier}]...")
@@ -128,6 +129,9 @@ class Listeners(commands.Cog):
                         f'Node [{ident}] authentication failed; retries disabled for this process. '
                         'Check the node password/authorization in the deployment environment.'
                     )
+                    break
+                if "429" in error_text or "rate-limited" in error_text:
+                    func.logger.warning(f"Node [{ident}] is temporarily rate-limited (429). Retries backed off.")
                     break
                 if attempt >= 10:
                     func.logger.warning(f'Node [{ident}] connection failed (will retry in watchdog): {e}')

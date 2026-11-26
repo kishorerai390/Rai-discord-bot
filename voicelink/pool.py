@@ -104,7 +104,8 @@ class Node:
 
         self.resume_key: str = resume_key or str(os.urandom(8).hex())
         self._session_id: str = None
-        self._available: bool = None
+        self._available: bool = False
+        self._connecting: bool = False
 
         user_id = str(bot.user.id) if (bot and bot.user) else str(getattr(bot, "client_id", 0) or os.getenv("CLIENT_ID", "1556676516274905218"))
         self._headers: Dict[str, str] = {
@@ -236,10 +237,14 @@ class Node:
             retry = backoff.delay()
             self._logger.info(f"Trying to reconnect node [{self._identifier}] in {round(retry)}s")
             await asyncio.sleep(retry)
+            if getattr(self, "_connecting", False):
+                continue
             try:
                 await self.connect()
             except Exception as e:
                 self._logger.error(f"Reconnection failed: {e}")
+                if "429" in str(e):
+                    await asyncio.sleep(45)
 
     async def _handle_payload(self, data: dict) -> None:
         op = data.get("op", None)
@@ -305,11 +310,15 @@ class Node:
     async def connect(self) -> Node:
         """Initiates a connection with a Lavalink node and adds it to the node pool."""
 
+        if self._available:
+            self._logger.info(f"Node [{self._identifier}] already connected.")
+            return self
+
+        if getattr(self, "_connecting", False):
+            return self
+
+        self._connecting = True
         try:
-            if self._available:
-                self._logger.info(f"Node [{self._identifier}] already connected.")
-                return
-            
             self._websocket = await self._session.ws_connect(
                 self._websocket_uri, headers=self._headers, heartbeat=self._heartbeat
             )
@@ -324,14 +333,26 @@ class Node:
             raise NodeConnectionFailure(
                 f"The connection to node '{self._identifier}' failed."
             )
-        except aiohttp.WSServerHandshakeError:
-            raise NodeConnectionFailure(
-                f"The password for node '{self._identifier}' is invalid."
-            )
+        except aiohttp.WSServerHandshakeError as e:
+            status = getattr(e, "status", None)
+            if status == 429:
+                raise NodeConnectionFailure(
+                    f"Node '{self._identifier}' is temporarily rate-limited (HTTP 429 Too Many Requests)."
+                )
+            elif status in (401, 403):
+                raise NodeConnectionFailure(
+                    f"The password for node '{self._identifier}' is invalid."
+                )
+            else:
+                raise NodeConnectionFailure(
+                    f"Node '{self._identifier}' handshake failed: HTTP {status}."
+                )
         except aiohttp.InvalidURL:
             raise NodeConnectionFailure(
                 f"The URI for node '{self._identifier}' is invalid."
             )
+        finally:
+            self._connecting = False
         
         if self.players:
             await self.reconnect()
