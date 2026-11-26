@@ -164,10 +164,10 @@ class Back(ControlButton):
         
 class PlayPause(ControlButton):
     def __init__(self, **kwargs):
-        self.playing_status = lambda player, reverse=False: "pause" if (player.is_paused and not reverse) or (not player.is_paused and reverse) else "resume"
+        self.playing_status = lambda player, reverse=False: "resume" if (player.is_paused and not reverse) or (not player.is_paused and reverse) else "pause"
 
         super().__init__(
-            default_states="pause",
+            default_states="resume" if kwargs["player"].is_paused else "pause",
             disabled=kwargs["player"].current is None and kwargs["player"].queue.is_empty,
             **kwargs
         )
@@ -180,7 +180,7 @@ class PlayPause(ControlButton):
             return await self.send(interaction, "player.errors.noTrackPlaying", ephemeral=True)
 
         is_paused = not self.player.is_paused
-        vote_type = self.playing_status(self.player, True)
+        vote_type = "pause" if is_paused else "resume"
         votes = getattr(self.player, f"{vote_type}_votes")
 
         if not self.player.is_privileged(interaction.user):
@@ -191,10 +191,10 @@ class PlayPause(ControlButton):
                 if len(votes) < (required := self.player.required()):
                     return await self.send(interaction, f"{vote_type}Vote", interaction.user, len(votes), required)
 
-        self.change_states(self.playing_status(self.player))
+        await self.player.set_pause(is_paused, interaction.user)
+        self.change_states("resume" if self.player.is_paused else "pause")
         if not interaction.response.is_done():
             await interaction.response.edit_message(view=self.view)
-        await self.player.set_pause(is_paused, interaction.user)
 
 class Skip(ControlButton):
     def __init__(self, **kwargs):
