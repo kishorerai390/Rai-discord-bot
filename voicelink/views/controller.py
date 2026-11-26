@@ -351,6 +351,10 @@ class AutoPlay(ControlButton):
         elif interaction.message:
             await interaction.message.edit(embed=self.player.build_embed(), view=self.view)
 
+        if check and (self.player.queue.is_empty or not self.player.is_playing):
+            import asyncio
+            asyncio.create_task(self.player.get_recommendations())
+
         if not self.player.is_playing:
             await self.player.do_next()
 
@@ -832,30 +836,18 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
 
 DEFAULT_BUTTONS = [
     {
-        "rewind": {"emoji": "⏪", "label": "15s"},
+        "back": {"emoji": "⏮️", "label": "Prev"},
         "play-pause": {
             "states": {
                 "pause": {"emoji": "⏸️", "label": "Pause"},
                 "resume": {"emoji": "▶️", "label": "Resume"}
             }
         },
-        "forward": {"emoji": "⏩", "label": "15s"},
-        "skip": {"emoji": "⏭️", "label": "Skip"}
+        "skip": {"emoji": "⏭️", "label": "Skip"},
+        "stop": {"emoji": "⏹️", "label": "Stop"}
     },
     {
-        "vibeshift": {"emoji": "🎲", "label": "Vibe"},
-        "remvoicedj": {"emoji": "🎙️", "label": "DJ"},
-        "roomhype": {"emoji": "💖", "label": "Hype"},
-        "dspstudio": {"emoji": "🎛️", "label": "DSP"}
-    },
-    {
-        "autoplay": {
-            "states": {
-                "on": {"emoji": "♾️", "label": "Auto"},
-                "off": {"emoji": "♾️", "label": "Auto"}
-            }
-        },
-        "shuffle": {"emoji": "🔀", "label": "Mix"},
+        "shuffle": {"emoji": "🔀", "label": "Shuffle"},
         "loop": {
             "states": {
                 "off": {"emoji": "🔁", "label": "Loop"},
@@ -863,13 +855,13 @@ DEFAULT_BUTTONS = [
                 "queue": {"emoji": "🔁", "label": "Queue"}
             }
         },
-        "idleradio": {"emoji": "📻", "label": "24/7"}
-    },
-    {
-        "airhorn": {"emoji": "💥", "label": "Horn"},
-        "applause": {"emoji": "👏", "label": "Clap"},
-        "badumtss": {"emoji": "🥁", "label": "Drum"},
-        "remcheer": {"emoji": "🌸", "label": "Cheer"}
+        "autoplay": {
+            "states": {
+                "on": {"emoji": "♾️", "label": "Auto: ON", "style": "green"},
+                "off": {"emoji": "♾️", "label": "Auto: OFF", "style": "gray"}
+            }
+        },
+        "add-fav": {"emoji": "⭐", "label": "Like"}
     }
 ]
 
@@ -879,7 +871,7 @@ class InteractiveController(discord.ui.View):
 
         self.player: voicelink.Player = player
         buttons_config = Config().controller.get("buttons") if isinstance(Config().controller, dict) else None
-        if not buttons_config or len(buttons_config) < 3:
+        if not buttons_config or len(buttons_config) < 2:
             buttons_config = DEFAULT_BUTTONS
 
         for row_num, btn_row in enumerate(buttons_config):

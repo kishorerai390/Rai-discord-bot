@@ -24,6 +24,8 @@ SOFTWARE.
 from __future__ import annotations
 
 from typing import Optional, List, Union, TYPE_CHECKING
+import asyncio
+import re
 from tldextract import extract
 from discord import Member, User
 
@@ -119,19 +121,50 @@ class Track:
         if not node or not node._available:
             return []
 
-        rec_type = TrackRecType.from_platform(self.source)
-        if not rec_type:
-            return []
-        
-        query = rec_type.format(track_id=self.identifier)
-        tracks = await node.get_tracks(query=query, requester=node.bot.user)
-        if not tracks:
-            return []
-        
-        if isinstance(tracks, Playlist):
-            tracks = tracks.tracks
+        tracks: List[Track] = []
+        source_low = (getattr(self, "source", "") or "").lower().replace("_", "").replace(" ", "")
 
-        return tracks
+        # 1. If not YouTube/YT Music (which blocks Mix RD playlists), try standard platform rec key with timeout
+        if source_low not in ("youtube", "youtubemusic", "yt", "ytm"):
+            rec_type = TrackRecType.from_platform(self.source)
+            if rec_type:
+                query = rec_type.format(track_id=self.identifier)
+                try:
+                    res = await asyncio.wait_for(node.get_tracks(query=query, requester=getattr(node.bot, "user", None)), timeout=4.0)
+                    if res:
+                        tracks = res.tracks if hasattr(res, "tracks") else (res if isinstance(res, list) else [res])
+                except Exception:
+                    tracks = []
+
+        # 2. Resilient Auto DJ: Search artist top tracks and related songs on YouTube Music or YouTube
+        if not tracks:
+            author = (getattr(self, "author", "") or "").strip()
+            title = (getattr(self, "title", "") or "").strip()
+            # Clean noise like (Official Video), [Music Video], feat., etc.
+            clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', title).strip()
+            clean_author = re.sub(r'\(.*?\)|\[.*?\]', '', author).strip()
+
+            queries = []
+            if clean_author:
+                queries.append(f"ytmsearch:{clean_author} songs")
+                queries.append(f"ytsearch:{clean_author} top tracks")
+            if clean_title and clean_author:
+                queries.append(f"ytmsearch:{clean_title} {clean_author}")
+
+            for q in queries:
+                try:
+                    res = await asyncio.wait_for(node.get_tracks(query=q, requester=getattr(node.bot, "user", None)), timeout=4.5)
+                    if res:
+                        found = res.tracks if hasattr(res, "tracks") else (res if isinstance(res, list) else [res])
+                        # Filter out exact duplicate of the current track
+                        filtered = [t for t in found if getattr(t, "title", "").strip().lower() != title.lower()]
+                        if filtered:
+                            tracks = filtered
+                            break
+                except Exception:
+                    continue
+
+        return tracks or []
 
     @property
     def track_id(self) -> str:

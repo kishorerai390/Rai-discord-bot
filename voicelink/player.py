@@ -1397,7 +1397,11 @@ class Player(VoiceProtocol):
 
                 try:
 
-                    await self.controller.edit(view=None)
+                    req_ch_id = self.settings.get("music_request_channel", {}).get("controller_msg_id")
+                    if self.controller.id == req_ch_id:
+                        await self.controller.edit(view=None)
+                    else:
+                        await self.controller.delete()
 
                 except errors.NotFound:
 
@@ -1405,7 +1409,7 @@ class Player(VoiceProtocol):
 
                 except Exception as e:
 
-                    self._logger.debug(f"Could not retire previous music controller: {e}")
+                    self._logger.debug(f"Could not retire/delete previous music controller: {e}")
 
                 self.controller = None
 
@@ -3263,13 +3267,19 @@ class Player(VoiceProtocol):
 
         if not track:
 
-            try:
+            if getattr(self, "current", None):
 
-                track = choice(self.queue.history(incTrack=True)[-5:])
+                track = self.current
 
-            except IndexError:
+            else:
 
-                return False
+                try:
+
+                    track = choice(self.queue.history(incTrack=True)[-5:])
+
+                except IndexError:
+
+                    return False
 
 
 
@@ -3379,31 +3389,18 @@ class Player(VoiceProtocol):
                 await self.add_track(allowed_tracks, duplicate=False)
                 self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) queued {len(allowed_tracks)} recommendations (limit: {max_autoplay}).")
 
-                # Announce the exact recommendations added by Auto On.
+                # Announce the exact recommendations added by Auto DJ cleanly without chat spam
                 try:
                     announce_channel = (
                         getattr(getattr(self, "controller", None), "channel", None)
                         or getattr(getattr(self, "context", None), "channel", None)
                     )
                     if announce_channel and hasattr(announce_channel, "send"):
-                        header = (
-                            f"♾️ **Auto On added {len(allowed_tracks)} "
-                            f"{'song' if len(allowed_tracks) == 1 else 'songs'} to the queue:**\n"
+                        embed = discord.Embed(
+                            description=f"♾️ **Auto DJ** added `{len(allowed_tracks)}` recommended songs to the queue.",
+                            color=0xa855f7
                         )
-                        lines = [
-                            f"• **{getattr(item, 'title', 'Unknown Track')}** — {getattr(item, 'author', 'Unknown Artist')}"
-                            for item in allowed_tracks
-                        ]
-                        # Post tracks separately line-by-line, chunking if length exceeds Discord's 2000-char limit
-                        current_chunk = header
-                        for line in lines:
-                            if len(current_chunk) + len(line) + 1 > 1900:
-                                await announce_channel.send(current_chunk.rstrip("\n"))
-                                current_chunk = line + "\n"
-                            else:
-                                current_chunk += line + "\n"
-                        if current_chunk.strip():
-                            await announce_channel.send(current_chunk.rstrip("\n"))
+                        await announce_channel.send(embed=embed, delete_after=6)
                 except Exception as announce_error:
                     self._logger.debug(
                         f"Could not announce autoplay recommendations in guild {self.guild.id}: {announce_error}"
