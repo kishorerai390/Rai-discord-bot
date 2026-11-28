@@ -20,19 +20,19 @@ s['mongodb_url'] = os.getenv('MONGODB_URL') or s.get('mongodb_url', 'mongodb+srv
 s['mongodb_name'] = os.getenv('MONGODB_NAME') or s.get('mongodb_name', 'MusicMaid')
 
 s['nodes'] = {
-    'JIRAYU_V4': {
-        'host': 'lavalink.jirayu.net',
-        'port': 443,
-        'password': 'youshallnotpass',
-        'secure': True,
-        'identifier': 'JIRAYU_V4'
-    },
     'SERENETIA_V4': {
         'host': 'lavalinkv4.serenetia.com',
         'port': 443,
         'password': 'https://seretia.link/discord',
         'secure': True,
         'identifier': 'SERENETIA_V4'
+    },
+    'JIRAYU_V4': {
+        'host': 'lavalink.jirayu.net',
+        'port': 443,
+        'password': 'youshallnotpass',
+        'secure': True,
+        'identifier': 'JIRAYU_V4'
     },
     'RAI_PRIVATE_LAVALINK': {
         'host': 'rai-lavalink.onrender.com',

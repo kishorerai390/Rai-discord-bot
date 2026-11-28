@@ -20,35 +20,21 @@ from voicelink.views.controller import (
     InteractiveController,
 )
 
-def test_default_buttons_has_four_rows_and_sound_stage_items():
-    assert len(DEFAULT_BUTTONS) == 4
+def test_default_buttons_has_two_rows_and_sound_stage_items():
+    assert len(DEFAULT_BUTTONS) == 2
     # Row 0: Playback
     assert len(DEFAULT_BUTTONS[0]) == 4
-    assert "rewind" in DEFAULT_BUTTONS[0]
+    assert "back" in DEFAULT_BUTTONS[0]
     assert "play-pause" in DEFAULT_BUTTONS[0]
-    assert "forward" in DEFAULT_BUTTONS[0]
     assert "skip" in DEFAULT_BUTTONS[0]
+    assert "stop" in DEFAULT_BUTTONS[0]
 
-    # Row 1: Rem Stage + Hype + DSP
+    # Row 1: Modes & Controls
     assert len(DEFAULT_BUTTONS[1]) == 4
-    assert "vibeshift" in DEFAULT_BUTTONS[1]
-    assert "remvoicedj" in DEFAULT_BUTTONS[1]
-    assert "roomhype" in DEFAULT_BUTTONS[1]
-    assert "dspstudio" in DEFAULT_BUTTONS[1]
-
-    # Row 2: Modes & Radio
-    assert len(DEFAULT_BUTTONS[2]) == 4
-    assert "autoplay" in DEFAULT_BUTTONS[2]
-    assert "shuffle" in DEFAULT_BUTTONS[2]
-    assert "loop" in DEFAULT_BUTTONS[2]
-    assert "idleradio" in DEFAULT_BUTTONS[2]
-
-    # Row 3: Soundboard Drops
-    assert len(DEFAULT_BUTTONS[3]) == 4
-    assert "airhorn" in DEFAULT_BUTTONS[3]
-    assert "applause" in DEFAULT_BUTTONS[3]
-    assert "badumtss" in DEFAULT_BUTTONS[3]
-    assert "remcheer" in DEFAULT_BUTTONS[3]
+    assert "shuffle" in DEFAULT_BUTTONS[1]
+    assert "loop" in DEFAULT_BUTTONS[1]
+    assert "autoplay" in DEFAULT_BUTTONS[1]
+    assert "add-fav" in DEFAULT_BUTTONS[1]
 
 @pytest.mark.asyncio
 async def test_room_hype_button_increments_vibe_counter(monkeypatch):

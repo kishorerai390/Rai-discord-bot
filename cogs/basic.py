@@ -83,15 +83,10 @@ async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
     """Announce queued tracks or starting status with suppressed video previews to avoid chat spam."""
     clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
     if not queued:
-        return await dispatch_message(
-            ctx,
-            f"⏳ **Starting:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)",
-            delete_after=6
-        )
+        return None
     return await dispatch_message(
         ctx,
-        f"⏳ **Queued:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)",
-        delete_after=6
+        f"⏳ **Queued:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
     )
 
 
@@ -274,7 +269,7 @@ class Basic(commands.Cog):
 
             if isinstance(tracks, voicelink.Playlist):
                 index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
-                await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index, delete_after=6)
+                await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index)
             else:
                 track_to_play = tracks[0]
                 position = await player.add_track(track_to_play, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
@@ -357,7 +352,7 @@ class Basic(commands.Cog):
 
             if isinstance(tracks, voicelink.Playlist):
                 index = await player.add_track(tracks.tracks, is_unlimited=is_vip)
-                await send_localized_message(interaction, "player.playback.playlistLoad", tracks.name, index, delete_after=6)
+                await send_localized_message(interaction, "player.playback.playlistLoad", tracks.name, index)
             else:
                 track_to_play = tracks[0]
                 position = await player.add_track(track_to_play, is_unlimited=is_vip)
@@ -453,7 +448,7 @@ class Basic(commands.Cog):
         try:
             if isinstance(tracks, voicelink.Playlist):
                 index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
-                await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index, delete_after=6)
+                await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index)
             else:
                 position = await player.add_track(tracks[0], start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
                 await announce_track(ctx, tracks[0], queued=position >= 1 and player.is_playing)
@@ -497,7 +492,7 @@ class Basic(commands.Cog):
         try:
             if isinstance(tracks, voicelink.Playlist):
                 index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
-                await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index, delete_after=6)
+                await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index)
             else:
                 texts = await LangHandler.get_lang(ctx.guild.id, "common.status.live", "player.playback.trackLoad")
                 await player.add_track(tracks[0], start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
@@ -746,7 +741,7 @@ class Basic(commands.Cog):
                 return await send_localized_message(ctx, "player.errors.noTrackFound")
 
             index = await player.add_track(tracks)
-            await send_localized_message(ctx, "player.playback.playlistLoad", attachment.filename, index, delete_after=6)
+            await send_localized_message(ctx, "player.playback.playlistLoad", attachment.filename, index)
         except Exception as e:
             logger.error("error", exc_info=e)
             raise e

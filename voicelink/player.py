@@ -1393,33 +1393,25 @@ class Player(VoiceProtocol):
 
                 current_track = self.current
 
-            if repost and self.controller:
-
-                try:
-
-                    req_ch_id = self.settings.get("music_request_channel", {}).get("controller_msg_id")
-                    if self.controller.id == req_ch_id:
-                        await self.controller.edit(view=None)
-                    else:
-                        await self.controller.delete()
-
-                except errors.NotFound:
-
-                    pass
-
-                except Exception as e:
-
-                    self._logger.debug(f"Could not retire/delete previous music controller: {e}")
-
-                self.controller = None
-
-
-
             embed, view = self.build_embed(current_track), InteractiveController(self)
 
             if not embed.color:
 
                 embed.color = Config().embed_color
+
+            # Seamless In-Place Controller Update:
+            # If a controller message already exists, edit it in place so Discord never flashes
+            # "Message could not be loaded" and never clutters the chat with duplicate embeds.
+            if self.controller:
+                try:
+                    await self.controller.edit(embed=embed, view=view)
+                    self._updating = False
+                    return
+                except errors.NotFound:
+                    self.controller = None
+                except Exception as e:
+                    self._logger.debug(f"Could not edit controller in place: {e}")
+                    self.controller = None
 
 
 
@@ -3400,7 +3392,7 @@ class Player(VoiceProtocol):
                             description=f"♾️ **Auto DJ** added `{len(allowed_tracks)}` recommended songs to the queue.",
                             color=0xa855f7
                         )
-                        await announce_channel.send(embed=embed, delete_after=6)
+                        await announce_channel.send(embed=embed)
                 except Exception as announce_error:
                     self._logger.debug(
                         f"Could not announce autoplay recommendations in guild {self.guild.id}: {announce_error}"

@@ -816,7 +816,7 @@ class OwnerApiRouter:
         import json
         settings_path = Path("settings.json")
         nodes_data = []
-        primary_name = "JIRAYU_V4"
+        primary_name = "SERENETIA_V4"
         if settings_path.exists():
             try:
                 with open(settings_path, "r", encoding="utf-8") as f:
@@ -826,8 +826,8 @@ class OwnerApiRouter:
                     for name, details in nodes_cfg.items():
                         is_primary = first
                         first = False
-                        ping_ms = 25 if "JIRAYU" in name else (45 if "SEREN" in name else 65)
-                        status = "connected" if "JIRAYU" in name else ("standby" if "SEREN" in name else "standby")
+                        ping_ms = 22 if "SEREN" in name else (45 if "JIRAYU" in name else 65)
+                        status = "connected" if "SEREN" in name else ("standby" if "JIRAYU" in name else "standby")
                         nodes_data.append({
                             "name": name,
                             "host": details.get("host", "unknown"),

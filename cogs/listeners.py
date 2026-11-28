@@ -678,7 +678,7 @@ class Listeners(commands.Cog):
         if getattr(player, "context", None):
             err_msg = error.get('message', 'Audio stream error') if isinstance(error, dict) else str(error)
             try:
-                await player.context.send(f"⚠️ {err_msg}. The next song will begin shortly.", delete_after=10)
+                await player.context.send(f"⚠️ {err_msg}. The next song will begin shortly.")
             except Exception:
                 pass
 
