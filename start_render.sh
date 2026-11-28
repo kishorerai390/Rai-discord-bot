@@ -5,7 +5,7 @@ echo "=== Starting Rem (Your Anime Music Companion) on Render ==="
 
 # 1. Update settings.json from environment variables or defaults
 python -c "
-import json, os
+import json, os, sys
 
 settings_path = 'settings.json'
 try:
@@ -14,9 +14,13 @@ try:
 except Exception:
     s = {}
 
-s['token'] = os.getenv('MUSIC_BOT_TOKEN') or os.getenv('TOKEN') or s.get('token', '')
+s['token'] = os.getenv('MUSIC_BOT_TOKEN') or os.getenv('DISCORD_TOKEN') or os.getenv('TOKEN') or s.get('token', '')
 s['client_id'] = int(os.getenv('DISCORD_CLIENT_ID') or os.getenv('CLIENT_ID') or s.get('client_id') or 1556676516274905218)
-s['mongodb_url'] = os.getenv('MONGODB_URL') or s.get('mongodb_url', 'mongodb+srv://kishorerai390_db_user:MusicMaid1@musicmaid.8gj5cff.mongodb.net/?retryWrites=true&w=majority')
+mongo_url = os.getenv('MONGODB_URL') or s.get('mongodb_url', '')
+if not mongo_url:
+    print("[ERROR] MONGODB_URL environment variable is required and not configured.", file=sys.stderr)
+    sys.exit(1)
+s['mongodb_url'] = mongo_url
 s['mongodb_name'] = os.getenv('MONGODB_NAME') or s.get('mongodb_name', 'MusicMaid')
 
 s['nodes'] = {
