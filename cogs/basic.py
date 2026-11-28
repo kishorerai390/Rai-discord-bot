@@ -1672,5 +1672,85 @@ class Basic(commands.Cog):
 
         await dispatch_message(ctx, content=embed, ephemeral=True)
 
+    @commands.hybrid_command(name="grab", aliases=["bookmark", "savetrack"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def grab(self, ctx: commands.Context) -> None:
+        """Bookmark the currently playing track by sending its details to your DMs."""
+        player: Optional[voicelink.Player] = getattr(ctx.guild, "voice_client", None)
+        curr = getattr(player, "current", None) if player else None
+        if not player or not curr:
+            return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+
+        duration = "🔴 LIVE" if getattr(curr, "is_stream", False) else format_ms(getattr(curr, "length", 0) or 0)
+        uri = getattr(curr, "uri", None) or ""
+        title_line = f"[{curr.title}]({uri})" if uri else f"**{curr.title}**"
+
+        embed = discord.Embed(
+            title="🔖 Saved Track Bookmark",
+            description=(
+                f"{title_line}\n"
+                f"**Artist:** `{getattr(curr, 'author', 'Unknown')}`\n"
+                f"**Duration:** `{duration}`\n"
+                f"**Server:** {ctx.guild.name}"
+            ),
+            color=voicelink.Config().embed_color,
+        )
+        if getattr(curr, "thumbnail", None):
+            embed.set_thumbnail(url=curr.thumbnail)
+
+        try:
+            await ctx.author.send(embed=embed)
+            await dispatch_message(ctx, f"📬 Sent **{curr.title}** to your DMs!", ephemeral=True)
+        except (discord.Forbidden, discord.HTTPException):
+            await dispatch_message(
+                ctx,
+                content=embed,
+                ephemeral=True,
+            )
+
+    @commands.hybrid_command(name="searchqueue", aliases=["qfind", "findqueue"])
+    @app_commands.describe(query="Title or artist keyword to search in the upcoming queue.")
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def searchqueue(self, ctx: commands.Context, *, query: str) -> None:
+        """Search the upcoming queue by title or artist."""
+        player: Optional[voicelink.Player] = getattr(ctx.guild, "voice_client", None)
+        if not player:
+            return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+
+        needle = query.strip().casefold()
+        if not needle:
+            return await dispatch_message(ctx, "⚠️ Please provide a search keyword.", ephemeral=True)
+
+        pos = getattr(player.queue, "_position", 0)
+        upcoming = list(player.queue._queue[pos:])
+        matches = []
+        for idx, track in enumerate(upcoming, start=1):
+            title = str(getattr(track, "title", ""))
+            author = str(getattr(track, "author", ""))
+            if needle in title.casefold() or needle in author.casefold():
+                matches.append((idx, track))
+
+        if not matches:
+            return await dispatch_message(ctx, f"🔍 No tracks matching **{query}** found in the upcoming queue.", ephemeral=True)
+
+        lines = []
+        for idx, track in matches[:15]:
+            dur = "LIVE" if getattr(track, "is_stream", False) else format_ms(getattr(track, "length", 0) or 0)
+            req = getattr(track, "requester", None)
+            req_text = getattr(req, "mention", str(req)) if req else "Unknown"
+            lines.append(f"`#{idx}` **[{track.title}]({getattr(track, 'uri', '')})** — `{dur}` • {req_text}")
+
+        embed = discord.Embed(
+            title=f"🔍 Queue Search: {query}",
+            description="\n".join(lines),
+            color=voicelink.Config().embed_color,
+        )
+        if len(matches) > 15:
+            embed.set_footer(text=f"Showing first 15 of {len(matches)} matching track(s)")
+        else:
+            embed.set_footer(text=f"{len(matches)} matching track(s) found")
+
+        await dispatch_message(ctx, content=embed, ephemeral=True)
+
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Basic(bot))
