@@ -31,7 +31,79 @@ from function import (
 from discord import app_commands
 from discord.ext import commands
 from voicelink import LangHandler
-from voicelink.utils import send_localized_message
+from voicelink.filters import Equalizer, Timescale, Rotation, LowPass
+from voicelink.utils import send_localized_message, dispatch_message
+
+AUDIO_PRESETS = {
+    "boost": ("🔊 Bass Boost", "Punchy low-end & crisp highs", lambda: Equalizer.bass_boost()),
+    "nightcore": ("⚡ Nightcore", "Faster tempo & higher pitch", lambda: Timescale.nightcore()),
+    "vaporwave": ("🌊 Vaporwave", "Slowed & pitched-down chill", lambda: Timescale.vaporwave()),
+    "8d": ("🎧 8D Surround", "Rotating stereo panning", lambda: Rotation.nightD()),
+    "metal": ("🎸 Metal", "Boosted mids & concert presence", lambda: Equalizer.metal()),
+    "piano": ("🎹 Piano", "Clear mids & sparkling highs", lambda: Equalizer.piano()),
+    "soft": ("☁️ Soft / Lo-Fi", "Warm low-pass smoothing", lambda: LowPass(tag="lowpass", smoothing=20.0)),
+}
+
+
+class AudioPresetsView(discord.ui.View):
+    """Interactive Discord-native audio preset & EQ hub."""
+
+    def __init__(self, player: "voicelink.Player", author: discord.Member) -> None:
+        super().__init__(timeout=180)
+        self.player = player
+        self.author = author
+
+        options = [
+            discord.SelectOption(label=label, value=key, description=desc)
+            for key, (label, desc, _) in AUDIO_PRESETS.items()
+        ]
+        select = discord.ui.Select(
+            placeholder="Choose an audio preset...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            custom_id="audio_preset_select",
+        )
+        select.callback = self._on_preset_select
+        self.add_item(select)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        channel = getattr(self.player, "channel", None)
+        members = getattr(channel, "members", []) if channel else []
+        if interaction.user in members or getattr(interaction.user.guild_permissions, "manage_guild", False):
+            return True
+        await interaction.response.send_message(
+            "You must be in the voice channel to adjust audio presets.",
+            ephemeral=True,
+        )
+        return False
+
+    def build_embed(self) -> discord.Embed:
+        active = [getattr(f, "tag", str(f)) for f in self.player.filters.get_filters()]
+        active_text = ", ".join(f"`{tag}`" for tag in active) if active else "None (Flat / Studio)"
+        embed = discord.Embed(
+            title="🎛️ Rem Audio Presets & DSP Hub",
+            description=(
+                f"**Active Effects:** {active_text}\n\n"
+                "Select a preset below to apply it immediately, or click **Clear All Effects** to reset."
+            ),
+            color=voicelink.Config().embed_color,
+        )
+        return embed
+
+    async def _on_preset_select(self, interaction: discord.Interaction) -> None:
+        preset_key = interaction.data["values"][0]
+        _, _, factory = AUDIO_PRESETS[preset_key]
+        effect = factory()
+        if self.player.filters.has_filter(filter_tag=effect.tag):
+            self.player.filters.remove_filter(filter_tag=effect.tag)
+        await self.player.add_filter(effect, interaction.user)
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    @discord.ui.button(label="Clear All Effects", style=discord.ButtonStyle.danger, emoji="🧹")
+    async def clear_all(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self.player.reset_filter()
+        await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
 
 async def check_access(ctx: commands.Context):
@@ -231,6 +303,14 @@ class Effect(commands.Cog):
             await player.reset_filter()
             
         await send_localized_message(ctx, "effects.cleared")
+
+    @commands.hybrid_command(name="effects", aliases=["presets"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def effects(self, ctx: commands.Context) -> None:
+        """Open the interactive audio presets & DSP hub."""
+        player = await check_access(ctx)
+        view = AudioPresetsView(player, ctx.author)
+        await dispatch_message(ctx, content=view.build_embed(), view=view, ephemeral=True)
 
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Effect(bot))

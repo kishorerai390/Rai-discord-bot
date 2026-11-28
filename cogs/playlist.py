@@ -767,5 +767,77 @@ class Playlists(commands.Cog, name="playlist"):
             logger.error("Decode Error", exc_info=e)
             raise e
 
+    @playlist.command(name="savequeue", aliases=["sq"])
+    @app_commands.describe(name="Playlist name to save the current queue into (creates it if new).")
+    @app_commands.autocomplete(name=playlist_autocomplete)
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def savequeue(self, ctx: commands.Context, name: str) -> None:
+        """Save the currently playing track and queue into a personal playlist."""
+        player: voicelink.Player = ctx.guild.voice_client
+        if not player or (not getattr(player, "current", None) and not len(player.queue)):
+            return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+
+        raw_tracks = []
+        if getattr(player, "current", None):
+            raw_tracks.append(player.current)
+        queued = getattr(player.queue, "_queue", None)
+        raw_tracks.extend(list(queued) if queued is not None else list(player.queue))
+
+        track_ids = [
+            t.track_id
+            for t in raw_tracks
+            if not getattr(t, "is_stream", False) and getattr(t, "track_id", None)
+        ]
+        if not track_ids:
+            return await send_localized_message(ctx, "player.errors.noTrackFound", ephemeral=True)
+
+        max_p, max_t, _ = Config().get_playlist_config()
+        result = await check_playlist(ctx, name.lower(), share=True, share_perm="write")
+
+        if result.get("playlist"):
+            playlist_doc = result["playlist"]
+            if playlist_doc.get("type") == "link":
+                return await send_localized_message(ctx, "playlist.errors.notAllowed", ephemeral=True)
+
+            existing = playlist_doc.get("tracks", [])
+            remaining = max(0, max_t - len(existing))
+            if remaining <= 0:
+                return await send_localized_message(ctx, "playlist.errors.trackLimitReached", max_t, ephemeral=True)
+
+            to_add = track_ids[:remaining]
+            owner_id = result.get("owner_id", ctx.author.id)
+            owner_playlist_id = result.get("owner_playlist_id", result["id"])
+            await MongoDBHandler.update_user(
+                owner_id,
+                {"$push": {f"playlist.{owner_playlist_id}.tracks": {"$each": to_add}}},
+            )
+            saved_name = playlist_doc["name"]
+        else:
+            if result.get("error") == "permission":
+                return await send_localized_message(ctx, "playlist.errors.noAccess", ephemeral=True)
+            if len(name) > 10:
+                return await send_localized_message(ctx, "playlist.errors.nameOverLimit", ephemeral=True)
+
+            user_playlists = await check_playlist(ctx, full=True)
+            if len(user_playlists) >= max_p:
+                return await send_localized_message(ctx, "playlist.errors.limitReached", max_p, ephemeral=True)
+
+            to_add = track_ids[:max_t]
+            new_id = assign_playlist_id(list(user_playlists.keys()))
+            data = {
+                "tracks": to_add,
+                "perms": {"read": [], "write": [], "remove": []},
+                "name": name,
+                "type": "playlist",
+            }
+            await MongoDBHandler.update_user(ctx.author.id, {"$set": {f"playlist.{new_id}": data}})
+            saved_name = name
+
+        await dispatch_message(
+            ctx,
+            f"💾 Saved **{len(to_add)}** track(s) from the current queue into playlist **{saved_name}**.",
+            ephemeral=True,
+        )
+
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Playlists(bot))
