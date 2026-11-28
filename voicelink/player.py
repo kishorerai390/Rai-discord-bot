@@ -838,51 +838,53 @@ class Player(VoiceProtocol):
 
             embed.url = None
 
-        # Distinct Paused State Indicator & Sound Studio Title
+        # Cyberpunk Synthwave / Waveform Scrubber & Status Card
         ch_name = getattr(getattr(self, "channel", None), "name", "Voice")
         if current_track and getattr(self, "is_paused", False):
-            embed.title = f"⏸️ Playback Paused in #{ch_name}"
+            embed.title = f"⏸️ PLAYBACK PAUSED • #{ch_name}"
         elif current_track:
-            embed.title = f"✦ REM SOUND STUDIO | HI-FI 320KBPS"
+            embed.title = f"🟣 NOW STREAMING • #{ch_name}"
 
-        # Rem Sound Stage Description & Spectrum Scrubber
         if current_track and embed.description:
             pos = getattr(self, "position", 0) or 0
             dur = getattr(current_track, "length", 0) or 0
             pos_sec = max(0, int(pos / 1000))
             dur_sec = max(1, int(dur / 1000))
             progress_ratio = min(1.0, max(0.0, pos_sec / dur_sec))
-            bar_len = 8
+            
+            bar_len = 10
             filled = int(progress_ratio * bar_len)
-            bar = "".join("━" if i < filled else ("🔘" if i == filled else "─") for i in range(bar_len + 1))
+            wave = "".join("━" if i < filled else ("🔘" if i == filled else "─") for i in range(bar_len + 1))
             pos_str = f"{pos_sec // 60}:{pos_sec % 60:02d}"
             dur_str = f"{dur_sec // 60}:{dur_sec % 60:02d}"
 
             track_url = getattr(current_track, "uri", "") or ""
             track_title = getattr(current_track, "title", "Unknown Track")
             author = getattr(current_track, "author", "Unknown Artist")
-            req_mention = f"<@{current_track.requester.id}>" if getattr(current_track, "requester", None) else "@User"
+            req_name = getattr(getattr(current_track, "requester", None), "display_name", None) or "User"
 
-            hype = getattr(self, "hype_count", 0)
-            auto_state = "On" if getattr(self, "autoplay", False) else "Off"
-            personality = getattr(self, "maid_personality", "maid")
-            quotes = {
-                "maid": "\"Master, let the rhythm soothe your soul nya~ Rem is by your side! ✨\"",
-                "tsundere": "\"B-Baka! It's not like Rem queued this just for you... enjoy it! 💢\"",
-                "hype": "\"Turn up the volume! The vibe in here is electric! Let's GOOO! 🔥🎧\"",
-                "chill": "\"Midnight vibes. Sink in and let the warm melodies carry you away... 🌙🕯️\"",
-            }
-            quote = quotes.get(personality, quotes["maid"])
-            p_display = {"maid": "Maid", "tsundere": "Tsundere", "hype": "Hype DJ", "chill": "Lo-Fi"}.get(personality, "Rem")
+            vol = getattr(self, "volume", 100)
+            auto_state = "Continuous Flow" if getattr(self, "autoplay", False) else "Off"
+            queue_len = len(self.queue)
+            queue_dur_ms = sum(getattr(t, "length", 0) for t in self.queue.tracks())
+            queue_dur_min = int(queue_dur_ms / 60000)
+            queue_info = f"{queue_len} Tracks ({queue_dur_min}m left)" if queue_len else "Empty (Auto DJ ready)"
 
+            next_track = self.queue.first_track if not self.queue.is_empty else None
+            next_info = f"\n⏭️ **Up Next:** `{next_track.title[:45]}` — *{next_track.author[:25]}*" if next_track else ""
+
+            embed.color = discord.Color.from_rgb(168, 85, 247)
             embed.description = (
                 f"### [{track_title}](<{track_url}>)\n" if track_url else f"### **{track_title}**\n"
             ) + (
-                f"> 👤 **Artist:** `{author}`\n"
-                f"> 🎧 **Requester:** {req_mention}\n\n"
-                f"`{pos_str}` {bar} `{dur_str}`\n"
-                f"💖 **Hype:** `{hype}` • ♾️ **Auto DJ:** `{auto_state}`\n\n"
-                f"💬 **Rem ({p_display}):**\n> *{quote}*"
+                f"**{author}**\n\n"
+                f"▶ `{pos_str}` {wave} `{dur_str}` • `🔊 {vol}%`\n\n"
+                f"```yaml\n"
+                f"🎧 Requester : {req_name}\n"
+                f"♾️ Auto DJ   : {auto_state}\n"
+                f"📦 Queue     : {queue_info}\n"
+                f"```"
+                f"{next_info}"
             )
 
         return embed

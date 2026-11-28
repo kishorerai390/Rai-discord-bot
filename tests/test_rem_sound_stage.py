@@ -22,19 +22,21 @@ from voicelink.views.controller import (
 
 def test_default_buttons_has_two_rows_and_sound_stage_items():
     assert len(DEFAULT_BUTTONS) == 2
-    # Row 0: Playback
-    assert len(DEFAULT_BUTTONS[0]) == 4
+    # Row 0: Playback & Favorites (5 buttons)
+    assert len(DEFAULT_BUTTONS[0]) == 5
     assert "back" in DEFAULT_BUTTONS[0]
     assert "play-pause" in DEFAULT_BUTTONS[0]
     assert "skip" in DEFAULT_BUTTONS[0]
-    assert "stop" in DEFAULT_BUTTONS[0]
+    assert "shuffle" in DEFAULT_BUTTONS[0]
+    assert "add-fav" in DEFAULT_BUTTONS[0]
 
-    # Row 1: Modes & Controls
-    assert len(DEFAULT_BUTTONS[1]) == 4
-    assert "shuffle" in DEFAULT_BUTTONS[1]
+    # Row 1: Volume & Modes (5 buttons)
+    assert len(DEFAULT_BUTTONS[1]) == 5
+    assert "volumedown" in DEFAULT_BUTTONS[1]
+    assert "volumeup" in DEFAULT_BUTTONS[1]
     assert "loop" in DEFAULT_BUTTONS[1]
     assert "autoplay" in DEFAULT_BUTTONS[1]
-    assert "add-fav" in DEFAULT_BUTTONS[1]
+    assert "stop" in DEFAULT_BUTTONS[1]
 
 @pytest.mark.asyncio
 async def test_room_hype_button_increments_vibe_counter(monkeypatch):
@@ -258,9 +260,8 @@ def test_sound_stage_description_layout_no_wrap():
 
     embed = Player.build_embed(player, current_track=track)
     assert embed.description is not None
-    # Verify requester line is clean and not causing Hype/Auto DJ to break
-    assert "> 🎧 **Requester:** <@98765>" in embed.description
-    assert "💖 **Hype:** `0` • ♾️ **Auto DJ:** `On`" in embed.description
+    assert "🎧 Requester :" in embed.description
+    assert "♾️ Auto DJ   : Continuous Flow" in embed.description
     assert "`0:01`" in embed.description
     assert "`4:19`" in embed.description
 

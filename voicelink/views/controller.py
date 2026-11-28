@@ -290,7 +290,7 @@ class VolumeUp(ControlButton):
         if not self.player.is_privileged(interaction.user):
             return await self.send(interaction, "permissions.missingFunction")
 
-        value = value if (value := self.player.volume + 20) <= 150 else 150
+        value = min(150, self.player.volume + 10)
         await self.player.set_volume(value, interaction.user)
         # Update the existing controller instead of posting a new confirmation per click.
         if not interaction.response.is_done():
@@ -306,13 +306,13 @@ class VolumeDown(ControlButton):
         if not self.player.is_privileged(interaction.user):
             return await self.send(interaction, "permissions.missingFunction")
 
-        value = value if (value := self.player.volume - 20) >= 0 else 0
+        value = max(0, self.player.volume - 10)
         await self.player.set_volume(value, interaction.user)
         # Update the existing controller instead of posting a new confirmation per click.
         if not interaction.response.is_done():
-            await interaction.response.edit_message(embed=self.player.build_embed(), view=self.view)
+            await interaction.response.edit_message(embed=self.player.build_embed(self.player.current), view=self.view)
         elif interaction.message:
-            await interaction.message.edit(embed=self.player.build_embed(), view=self.view)
+            await interaction.message.edit(embed=self.player.build_embed(self.player.current), view=self.view)
 
 class VolumeMute(ControlButton):
     def __init__(self, **kwargs):
@@ -844,10 +844,12 @@ DEFAULT_BUTTONS = [
             }
         },
         "skip": {"emoji": "⏭️", "label": "Skip"},
-        "stop": {"emoji": "⏹️", "label": "Stop"}
+        "shuffle": {"emoji": "🔀", "label": "Mix"},
+        "add-fav": {"emoji": "⭐", "label": "Like"}
     },
     {
-        "shuffle": {"emoji": "🔀", "label": "Shuffle"},
+        "volumedown": {"emoji": "🔉", "label": "-10%"},
+        "volumeup": {"emoji": "🔊", "label": "+10%"},
         "loop": {
             "states": {
                 "off": {"emoji": "🔁", "label": "Loop"},
@@ -861,7 +863,7 @@ DEFAULT_BUTTONS = [
                 "off": {"emoji": "♾️", "label": "Auto: OFF", "style": "gray"}
             }
         },
-        "add-fav": {"emoji": "⭐", "label": "Like"}
+        "stop": {"emoji": "⏹️", "label": "Stop"}
     }
 ]
 
