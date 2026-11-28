@@ -22,21 +22,21 @@ from voicelink.views.controller import (
 
 def test_default_buttons_has_two_rows_and_sound_stage_items():
     assert len(DEFAULT_BUTTONS) == 2
-    # Row 0: Playback & Favorites (5 buttons)
+    # Row 0: Playback & Lyrics (5 buttons)
     assert len(DEFAULT_BUTTONS[0]) == 5
     assert "back" in DEFAULT_BUTTONS[0]
     assert "play-pause" in DEFAULT_BUTTONS[0]
     assert "skip" in DEFAULT_BUTTONS[0]
     assert "shuffle" in DEFAULT_BUTTONS[0]
-    assert "add-fav" in DEFAULT_BUTTONS[0]
+    assert "lyrics" in DEFAULT_BUTTONS[0]
 
-    # Row 1: Volume & Modes (5 buttons)
+    # Row 1: Volume, Modes & Queue (5 buttons)
     assert len(DEFAULT_BUTTONS[1]) == 5
     assert "volumedown" in DEFAULT_BUTTONS[1]
     assert "volumeup" in DEFAULT_BUTTONS[1]
     assert "loop" in DEFAULT_BUTTONS[1]
     assert "autoplay" in DEFAULT_BUTTONS[1]
-    assert "stop" in DEFAULT_BUTTONS[1]
+    assert "queue" in DEFAULT_BUTTONS[1]
 
 @pytest.mark.asyncio
 async def test_room_hype_button_increments_vibe_counter(monkeypatch):

@@ -803,6 +803,26 @@ class RemCheerButton(ControlButton):
         import random
         await dispatch_message(interaction, random.choice(cheers))
 
+class QueueButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        from .queue import QueueView
+        if not self.player:
+            return await self.send(interaction, "player.errors.noPlayer", ephemeral=True)
+
+        view = QueueView(player=self.player, author=interaction.user)
+        embed = await view.build_embed()
+        if not interaction.response.is_done():
+            await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+            try:
+                view.response = await interaction.original_response()
+            except Exception:
+                pass
+        else:
+            view.response = await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+
 BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "back": Back,
     "play-pause": PlayPause,
@@ -832,6 +852,7 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "applause": CrowdCheersButton,
     "badumtss": BaDumTssButton,
     "remcheer": RemCheerButton,
+    "queue": QueueButton,
 }
 
 DEFAULT_BUTTONS = [
@@ -845,7 +866,7 @@ DEFAULT_BUTTONS = [
         },
         "skip": {"emoji": "⏭️", "label": "Skip"},
         "shuffle": {"emoji": "🔀", "label": "Mix"},
-        "add-fav": {"emoji": "⭐", "label": "Like"}
+        "lyrics": {"emoji": "🎤", "label": "Lyrics"}
     },
     {
         "volumedown": {"emoji": "🔉", "label": "-10%"},
@@ -863,7 +884,7 @@ DEFAULT_BUTTONS = [
                 "off": {"emoji": "♾️", "label": "Auto: OFF", "style": "gray"}
             }
         },
-        "stop": {"emoji": "⏹️", "label": "Stop"}
+        "queue": {"emoji": "📜", "label": "Queue"}
     }
 ]
 

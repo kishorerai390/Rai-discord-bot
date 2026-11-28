@@ -77,6 +77,147 @@ def owner_or_manage_guild(ctx: commands.Context) -> bool:
     )
 
 
+async def _build_settings_embed(bot: commands.Bot, guild: discord.Guild) -> discord.Embed:
+    """Build the live per-server settings embed."""
+    settings = await MongoDBHandler.get_settings(guild.id)
+    texts = await LangHandler.get_lang(
+        guild.id,
+        "settings.menu", "settings.basic.title", "settings.basic.value",
+        "settings.queue.title", "settings.queue.value", "settings.voice.title",
+        "settings.permissions.title", "settings.permissions.value"
+    )
+    embed = discord.Embed(color=voicelink.Config().embed_color)
+    if bot and bot.user:
+        embed.set_author(name=texts[0].format(guild.name), icon_url=bot.user.display_avatar.url)
+    if guild.icon:
+        embed.set_thumbnail(url=guild.icon.url)
+
+    dj_role = guild.get_role(settings.get('dj', 0))
+    embed.add_field(name=texts[1], value=texts[2].format(
+        settings.get('prefix', voicelink.Config().bot_prefix) or 'None',
+        settings.get('lang', LangHandler._default_lang),
+        settings.get('controller', True),
+        dj_role.name if dj_role else 'None',
+        settings.get('disabled_vote', False),
+        settings.get('24/7', False),
+        settings.get('volume', 100),
+        format_ms(settings.get('played_time', 0) * 60 * 1000),
+        inline=True)
+    )
+    embed.add_field(name=texts[3], value=texts[4].format(
+        settings.get("queue_type", "Queue"),
+        settings.get("max_queue", voicelink.Config().max_queue),
+        settings.get("duplicate_track", True)
+    ))
+
+    if stage_template := settings.get("stage_announce_template"):
+        embed.add_field(name=texts[5], value=f"```{stage_template}```", inline=False)
+
+    if guild.me:
+        perms = guild.me.guild_permissions
+        embed.add_field(name=texts[6], value=texts[7].format(
+                status_icon(perms.administrator),
+                status_icon(perms.manage_guild),
+                status_icon(perms.manage_channels),
+                status_icon(perms.manage_messages)
+            ),
+            inline=False
+        )
+    return embed
+
+
+class SettingsValueModal(discord.ui.Modal):
+    """Modal for entering numeric server settings (volume or max queue)."""
+    value_input = discord.ui.TextInput(label="Value", placeholder="Enter a number", required=True, max_length=5)
+
+    def __init__(self, hub_view: "DiscordSettingsHubView", field: str, title: str, min_val: int, max_val: int) -> None:
+        super().__init__(title=title)
+        self.hub_view = hub_view
+        self.field = field
+        self.min_val = min_val
+        self.max_val = max_val
+        self.value_input.label = f"Enter value ({min_val} - {max_val})"
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            val = int(self.value_input.value.strip())
+        except ValueError:
+            return await interaction.response.send_message("❌ Please enter a valid whole number.", ephemeral=True)
+
+        if not (self.min_val <= val <= self.max_val):
+            return await interaction.response.send_message(
+                f"❌ Value must be between `{self.min_val}` and `{self.max_val}`.", ephemeral=True
+            )
+
+        await MongoDBHandler.update_settings(interaction.guild_id, {"$set": {self.field: val}})
+        player: voicelink.Player = interaction.guild.voice_client if interaction.guild else None
+        if player:
+            player.settings[self.field] = val
+            if self.field == "volume":
+                await player.set_volume(val, interaction.user)
+
+        embed = await _build_settings_embed(self.hub_view.bot, interaction.guild)
+        await interaction.response.edit_message(embed=embed, view=self.hub_view)
+
+
+class DiscordSettingsHubView(discord.ui.View):
+    """Interactive Discord-native server music settings hub."""
+
+    def __init__(self, bot: commands.Bot, author_id: int) -> None:
+        super().__init__(timeout=180)
+        self.bot = bot
+        self.author_id = author_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        owner_ids = {1457380609641938981}
+        for env_name in ("BOT_OWNER_ID", "BOT_OWNER_IDS"):
+            for raw_id in os.getenv(env_name, "").replace(";", ",").split(","):
+                if raw_id.strip().isdigit():
+                    owner_ids.add(int(raw_id.strip()))
+        if interaction.user.id in owner_ids:
+            return True
+        if interaction.guild and getattr(getattr(interaction.user, "guild_permissions", None), "manage_guild", False):
+            return True
+        await interaction.response.send_message("❌ Manage Server permission is required to change music settings.", ephemeral=True)
+        return False
+
+    @discord.ui.select(
+        placeholder="⚙️ Configure Server Music Settings...",
+        options=[
+            discord.SelectOption(label="Set Default Volume (1-150%)", value="volume", emoji="🔊"),
+            discord.SelectOption(label="Set Maximum Queue Size", value="max_queue", emoji="📦"),
+            discord.SelectOption(label="Toggle Duplicate Track Shield", value="duplicate_track", emoji="🛡️"),
+            discord.SelectOption(label="Toggle 24/7 Voice Mode", value="24/7", emoji="📻"),
+            discord.SelectOption(label="Toggle Music Controller", value="controller", emoji="🎛️"),
+            discord.SelectOption(label="Toggle Vote-Skip Bypass", value="disabled_vote", emoji="🗳️"),
+            discord.SelectOption(label="Toggle Autoplay Default", value="autoplay", emoji="♾️"),
+        ],
+    )
+    async def setting_select(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
+        choice = select.values[0]
+        if choice == "volume":
+            return await interaction.response.send_modal(
+                SettingsValueModal(self, "volume", "Set Default Volume", 1, 150)
+            )
+        if choice == "max_queue":
+            return await interaction.response.send_modal(
+                SettingsValueModal(self, "max_queue", "Set Max Queue Size", 10, 1000)
+            )
+
+        settings = await MongoDBHandler.get_settings(interaction.guild_id)
+        current = bool(settings.get(choice, choice in ("controller", "duplicate_track")))
+        new_val = not current
+        await MongoDBHandler.update_settings(interaction.guild_id, {"$set": {choice: new_val}})
+        player: voicelink.Player = interaction.guild.voice_client if interaction.guild else None
+        if player:
+            player.settings[choice] = new_val
+            if choice == "autoplay":
+                player.autoplay = new_val
+
+        embed = await _build_settings_embed(self.bot, interaction.guild)
+        await interaction.response.edit_message(embed=embed, view=self)
+
+
 class Settings(commands.Cog, name="settings"):
     def __init__(self, bot) -> None:
         self.bot: commands.Bot = bot
@@ -192,45 +333,9 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def view(self, ctx: commands.Context):
         "Show all the bot settings in your server."
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
-
-        texts = await LangHandler.get_lang(ctx.guild.id, "settings.menu", "settings.basic.title", "settings.basic.value", "settings.queue.title", "settings.queue.value", "settings.voice.title", "settings.permissions.title", "settings.permissions.value")
-        embed = discord.Embed(color=voicelink.Config().embed_color)
-        embed.set_author(name=texts[0].format(ctx.guild.name), icon_url=self.bot.user.display_avatar.url)
-        if ctx.guild.icon:
-            embed.set_thumbnail(url=ctx.guild.icon.url)
-
-        dj_role = ctx.guild.get_role(settings.get('dj', 0))
-        embed.add_field(name=texts[1], value=texts[2].format(
-            settings.get('prefix', voicelink.Config().bot_prefix) or 'None',
-            settings.get('lang', LangHandler._default_lang),
-            settings.get('controller', True),
-            dj_role.name if dj_role else 'None',
-            settings.get('disabled_vote', False),
-            settings.get('24/7', False),
-            settings.get('volume', 100),
-            format_ms(settings.get('played_time', 0) * 60 * 1000),
-            inline=True)
-        )
-        embed.add_field(name=texts[3], value=texts[4].format(
-            settings.get("queue_type", "Queue"),
-            voicelink.Config().max_queue,
-            settings.get("duplicate_track", True)
-        ))
-
-        if stage_template := settings.get("stage_announce_template"):
-            embed.add_field(name=texts[5], value=f"```{stage_template}```", inline=False)
-
-        perms = ctx.guild.me.guild_permissions
-        embed.add_field(name=texts[6], value=texts[7].format(
-                status_icon(perms.administrator),
-                status_icon(perms.manage_guild),
-                status_icon(perms.manage_channels),
-                status_icon(perms.manage_messages)
-            ),
-            inline=False
-        )
-        await dispatch_message(ctx, embed)
+        embed = await _build_settings_embed(self.bot, ctx.guild)
+        view = DiscordSettingsHubView(self.bot, ctx.author.id)
+        await dispatch_message(ctx, embed, view=view)
 
     @settings.command(name="volume", aliases=get_aliases("volume"))
     @app_commands.describe(value="Input a integer.")

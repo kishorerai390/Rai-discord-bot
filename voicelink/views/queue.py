@@ -64,6 +64,55 @@ class QueueView(PaginationView):
         self.is_queue: bool = is_queue
         self.total_duration = self.calculate_total_duration()
         self.response: discord.Message = None
+        self._sync_remove_select()
+
+    def _sync_remove_select(self) -> None:
+        """Refresh the track-removal dropdown options from current queue items."""
+        for child in list(self.children):
+            if isinstance(child, RemoveTrackSelect):
+                self.remove_item(child)
+
+        if self.is_queue and not self.player.queue.is_empty:
+            tracks = self.player.queue.tracks()[:25]
+            if tracks:
+                self.add_item(RemoveTrackSelect(self, tracks))
+
+    def _reload_items(self) -> None:
+        items = self.player.queue.tracks() if self.is_queue else list(reversed(self.player.queue.history(not self.player.current)))
+        self.pagination.items = items
+        self.pagination.current_page = 1
+        self.total_duration = self.calculate_total_duration()
+        self._sync_remove_select()
+
+    @discord.ui.button(label="Shuffle", emoji="🔀", style=discord.ButtonStyle.secondary, row=1)
+    async def shuffle_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not self.player.is_privileged(interaction.user):
+            return await interaction.response.send_message("❌ Only DJs or authorized users can shuffle the queue.", ephemeral=True)
+        await self.player.shuffle("queue", interaction.user)
+        self._reload_items()
+        await self.update_message(interaction)
+
+    @discord.ui.button(label="Move", emoji="↕️", style=discord.ButtonStyle.secondary, row=1)
+    async def move_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not self.player.is_privileged(interaction.user):
+            return await interaction.response.send_message("❌ Only DJs or authorized users can reorder the queue.", ephemeral=True)
+        if self.player.queue.count < 2:
+            return await interaction.response.send_message("ℹ️ Need at least 2 tracks in the queue to move.", ephemeral=True)
+        await interaction.response.send_modal(MoveTrackModal(self))
+
+    @discord.ui.button(label="Clear", emoji="🧹", style=discord.ButtonStyle.danger, row=1)
+    async def clear_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not self.player.is_privileged(interaction.user):
+            return await interaction.response.send_message("❌ Only DJs or authorized users can clear the queue.", ephemeral=True)
+        await self.player.clear_queue("queue", interaction.user)
+        self._reload_items()
+        await self.update_message(interaction)
+
+    @discord.ui.button(label="History / Queue", emoji="🕒", style=discord.ButtonStyle.primary, row=1)
+    async def toggle_history_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        self.is_queue = not self.is_queue
+        self._reload_items()
+        await self.update_message(interaction)
 
     def calculate_total_duration(self) -> str:
         """Calculate the total duration of the tracks."""
@@ -125,6 +174,59 @@ class QueueView(PaginationView):
         super().update_view()
 
         if interaction.response.is_done():
-            await interaction.followup.edit_message(self.response.id, embed=await self.build_embed(), view=self)
+            if self.response:
+                await interaction.followup.edit_message(self.response.id, embed=await self.build_embed(), view=self)
         else:
             await interaction.response.edit_message(embed=await self.build_embed(), view=self)
+
+
+class RemoveTrackSelect(discord.ui.Select):
+    def __init__(self, queue_view: QueueView, tracks: list["Track"]) -> None:
+        options = [
+            discord.SelectOption(
+                label=f"{idx}. {truncate_string(t.title, 45)}",
+                description=f"{truncate_string(t.author, 30)} ({format_ms(t.length) if not t.is_stream else 'Live'})",
+                value=str(idx),
+            )
+            for idx, t in enumerate(tracks, start=1)
+        ]
+        super().__init__(
+            placeholder="🗑️ Remove a track from queue...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=2,
+        )
+        self.queue_view = queue_view
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not self.queue_view.player.is_privileged(interaction.user):
+            return await interaction.response.send_message("❌ Only DJs or authorized users can remove tracks.", ephemeral=True)
+        pos = int(self.values[0])
+        await self.queue_view.player.remove_track(pos, member=interaction.user)
+        self.queue_view._reload_items()
+        await self.queue_view.update_message(interaction)
+
+
+class MoveTrackModal(discord.ui.Modal, title="Move Track in Queue"):
+    from_pos = discord.ui.TextInput(label="Current Position #", placeholder="e.g. 3", required=True, max_length=4)
+    to_pos = discord.ui.TextInput(label="New Position #", placeholder="e.g. 1", required=True, max_length=4)
+
+    def __init__(self, queue_view: QueueView) -> None:
+        super().__init__()
+        self.queue_view = queue_view
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            src = int(self.from_pos.value.strip())
+            dst = int(self.to_pos.value.strip())
+        except ValueError:
+            return await interaction.response.send_message("❌ Positions must be valid numbers.", ephemeral=True)
+
+        q_len = self.queue_view.player.queue.count
+        if not (1 <= src <= q_len and 1 <= dst <= q_len):
+            return await interaction.response.send_message(f"❌ Positions must be between 1 and {q_len}.", ephemeral=True)
+
+        await self.queue_view.player.move_track(src, dst, member=interaction.user)
+        self.queue_view._reload_items()
+        await self.queue_view.update_message(interaction)
