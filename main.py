@@ -32,22 +32,11 @@ def _start_immediate_health_server():
     port = os.getenv("PORT")
     if not port:
         return
-    import http.server, threading, json, secrets, urllib.parse, mimetypes
+    import http.server, threading, json, secrets, urllib.parse, mimetypes, time
 
     _WEB_SESSIONS = {}
+    _SESSION_TTL_SECONDS = 86400  # 24 hours
     OWNER_DISCORD_IDS = {"1457380609641938981", "1457382179981099090"}
-
-    # Master token for quick creator direct access
-    _master_token = "rem_owner_" + secrets.token_hex(16)
-    _WEB_SESSIONS[_master_token] = {
-        "id": "1457380609641938981",
-        "username": "kishorerai390",
-        "display_name": "Kishore (Rem Creator)",
-        "avatar_url": "https://cdn.discordapp.com/embed/avatars/0.png",
-        "is_owner": True,
-        "is_premium": True,
-        "flags": 1,
-    }
 
     _ACTIVE_SESSION = {
         "current_track": {
@@ -107,49 +96,68 @@ def _start_immediate_health_server():
 
     class _H(http.server.BaseHTTPRequestHandler):
         def _get_auth_session(self):
+            token = None
             # Check Authorization header: Bearer <token>
             auth_header = self.headers.get("Authorization", "")
             if auth_header.startswith("Bearer "):
-                tok = auth_header[7:].strip()
-                if tok in _WEB_SESSIONS:
-                    return _WEB_SESSIONS[tok]
+                token = auth_header[7:].strip()
 
             # Check X-Session-Token header
-            x_tok = self.headers.get("X-Session-Token", "").strip()
-            if x_tok in _WEB_SESSIONS:
-                return _WEB_SESSIONS[x_tok]
-
-            # Check query params: ?token=<token> or ?session_token=<token>
-            parsed = urllib.parse.urlparse(self.path)
-            qs = urllib.parse.parse_qs(parsed.query)
-            for param in ("token", "session_token"):
-                if param in qs:
-                    tok = qs[param][0]
-                    if tok in _WEB_SESSIONS:
-                        return _WEB_SESSIONS[tok]
-                    if tok in ("owner", "creator", "rem-owner-direct"):
-                        return _WEB_SESSIONS[_master_token]
+            if not token:
+                token = self.headers.get("X-Session-Token", "").strip()
 
             # Check Cookie header: rai_session_token, rai_session, or rai_discord_session
-            cookie_header = self.headers.get("Cookie", "")
-            for part in cookie_header.split(";"):
-                if "=" in part:
-                    k, v = part.strip().split("=", 1)
-                    if k in ("rai_session_token", "rai_session", "rai_discord_session"):
-                        if v in _WEB_SESSIONS:
-                            return _WEB_SESSIONS[v]
-                        if v in ("owner", "creator", "rem-owner-direct"):
-                            return _WEB_SESSIONS[_master_token]
+            if not token:
+                cookie_header = self.headers.get("Cookie", "")
+                for part in cookie_header.split(";"):
+                    if "=" in part:
+                        k, v = part.strip().split("=", 1)
+                        if k in ("rai_session_token", "rai_session", "rai_discord_session") and v.strip():
+                            token = v.strip()
+                            break
+
+            if not token or token not in _WEB_SESSIONS:
+                return None
+
+            session = _WEB_SESSIONS[token]
+            expires_at = session.get("expires_at")
+            if expires_at is not None and time.time() > expires_at:
+                _WEB_SESSIONS.pop(token, None)
+                return None
+            return session
+
+        def _require_owner_session(self):
+            session = self._get_auth_session()
+            if not session:
+                self._send_json({"success": False, "error": "Unauthorized"}, status=401)
+                return None
+            if not session.get("is_owner") or str(session.get("id", "")) not in OWNER_DISCORD_IDS:
+                self._send_json({"success": False, "error": "Forbidden: Owner access required"}, status=403)
+                return None
+            return session
+
+        def _get_allowed_origin(self):
+            origin = (self.headers.get("Origin") or "").strip()
+            if not origin:
+                return None
+            parsed_o = urllib.parse.urlparse(origin)
+            host = (parsed_o.hostname or "").lower()
+            public_url = (os.getenv("PUBLIC_BASE_URL") or "").lower()
+            if host in ("localhost", "127.0.0.1") or host.endswith(".onrender.com") or (public_url and origin.lower().startswith(public_url)):
+                return origin
             return None
 
         def _send_json(self, data, status=200, cookie_token=None):
             body = json.dumps(data).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Access-Control-Allow-Origin", "*")
+            allowed_origin = self._get_allowed_origin()
+            if allowed_origin:
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-            self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Session-Token")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
             if cookie_token:
                 self.send_header("Set-Cookie", f"rai_session_token={cookie_token}; Path=/; HttpOnly; SameSite=Lax")
@@ -158,10 +166,13 @@ def _start_immediate_health_server():
 
         def do_OPTIONS(self):
             self.send_response(204)
-            self.send_header("Access-Control-Allow-Origin", "*")
+            allowed_origin = self._get_allowed_origin()
+            if allowed_origin:
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-            self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Session-Token")
             self.end_headers()
 
         def do_POST(self):
@@ -176,75 +187,10 @@ def _start_immediate_health_server():
                 payload = {}
 
             if path in ["/api/auth/passkey", "/api/auth/dev-login"]:
-                user_id = str(payload.get("user_id", "")).strip()
-                passcode = str(payload.get("passcode", "")).strip().lower()
-
-                # Owner authentication
-                is_owner = (
-                    user_id in OWNER_DISCORD_IDS
-                    or user_id.lower() in ("owner", "creator", "admin", "rem")
-                    or passcode in ("owner", "creator", "admin", "rem", "kishore")
+                return self._send_json(
+                    {"success": False, "error": "Direct passkey authentication is disabled. Sign in with Discord OAuth2."},
+                    status=403
                 )
-                token = secrets.token_urlsafe(32)
-                user_data = {
-                    "id": user_id if user_id.isdigit() else "1457380609641938981",
-                    "username": "kishorerai390" if is_owner else f"User-{user_id[:6]}",
-                    "display_name": "Kishore (Rem Creator)" if is_owner else f"Rem Member ({user_id})",
-                    "avatar_url": "https://cdn.discordapp.com/embed/avatars/0.png",
-                    "is_owner": is_owner,
-                    "is_premium": True,
-                    "flags": 1 if is_owner else 0,
-                }
-                _WEB_SESSIONS[token] = user_data
-
-                # Record persistent login history in SQLite and MongoDB
-                try:
-                    client_ip = self.headers.get("X-Forwarded-For", "").split(",")[0].strip() or self.client_address[0]
-                    user_agent = self.headers.get("User-Agent", "")
-                    db_p = os.path.join(os.path.dirname(__file__), "data", "bot.db")
-                    if os.path.exists(os.path.dirname(db_p)):
-                        import sqlite3, datetime
-                        conn = sqlite3.connect(db_p)
-                        cur = conn.cursor()
-                        cur.execute("""
-                            CREATE TABLE IF NOT EXISTS user_login_history (
-                                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                user_id TEXT NOT NULL,
-                                username TEXT NOT NULL,
-                                display_name TEXT,
-                                avatar_url TEXT,
-                                login_method TEXT NOT NULL,
-                                ip_address TEXT,
-                                user_agent TEXT,
-                                status TEXT NOT NULL DEFAULT 'success',
-                                session_id TEXT,
-                                created_at TEXT NOT NULL
-                            );
-                        """)
-                        now_str = datetime.datetime.now(datetime.timezone.utc).isoformat()
-                        cur.execute("""
-                            INSERT INTO user_login_history (
-                                user_id, username, display_name, avatar_url, login_method,
-                                ip_address, user_agent, status, session_id, created_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """, (
-                            str(user_data["id"]),
-                            str(user_data["username"]),
-                            str(user_data["display_name"]),
-                            str(user_data["avatar_url"]),
-                            "passkey",
-                            str(client_ip),
-                            str(user_agent),
-                            "success",
-                            str(token),
-                            now_str
-                        ))
-                        conn.commit()
-                        conn.close()
-                except Exception:
-                    pass
-
-                return self._send_json({"success": True, "data": {"token": token, "user": user_data}}, cookie_token=token)
 
             if path == "/api/auth/logout":
                 cookie_header = self.headers.get("Cookie", "")
@@ -260,30 +206,36 @@ def _start_immediate_health_server():
                 self.wfile.write(b'{"success": true}')
                 return
 
-            if path == "/api/owner/incidents/acknowledge":
-                return self._send_json({"success": True, "data": {"acknowledged": True}})
+            if path.startswith("/api/owner/"):
+                if not self._require_owner_session():
+                    return
 
-            if path == "/api/owner/feature-flags":
-                return self._send_json({"success": True, "data": {"saved": True, "flags": payload.get("flags", {})}})
+                if path == "/api/owner/incidents/acknowledge":
+                    return self._send_json({"success": True, "data": {"acknowledged": True}})
 
-            if path == "/api/owner/backups/create":
-                import time
-                return self._send_json({"success": True, "data": {"backup_id": f"rem-bak-{int(time.time())}", "status": "created"}})
+                if path == "/api/owner/feature-flags":
+                    return self._send_json({"success": True, "data": {"saved": True, "flags": payload.get("flags", {})}})
 
-            if path == "/api/owner/presence":
-                return self._send_json({"success": True, "message": "Presence updated successfully", "data": {"status": "updated"}})
+                if path == "/api/owner/backups/create":
+                    import time
+                    return self._send_json({"success": True, "data": {"backup_id": f"rem-bak-{int(time.time())}", "status": "created"}})
 
-            if path == "/api/owner/users/entitlement":
-                u_id = str(payload.get("user_id", ""))
-                act = str(payload.get("action", "grant")).lower()
-                tr = str(payload.get("tier", "premium")).lower()
-                return self._send_json({"success": True, "message": f"Entitlement {act}ed for user {u_id}", "data": {"user_id": u_id, "tier": tr, "action": act}})
+                if path == "/api/owner/presence":
+                    return self._send_json({"success": True, "message": "Presence updated successfully", "data": {"status": "updated"}})
 
-            if path == "/api/owner/announcement":
-                msg = str(payload.get("message", ""))
-                typ = str(payload.get("type", "info"))
-                act = bool(payload.get("active", False))
-                return self._send_json({"success": True, "message": "Global announcement updated", "data": {"message": msg, "type": typ, "active": act}})
+                if path == "/api/owner/users/entitlement":
+                    u_id = str(payload.get("user_id", ""))
+                    act = str(payload.get("action", "grant")).lower()
+                    tr = str(payload.get("tier", "premium")).lower()
+                    return self._send_json({"success": True, "message": f"Entitlement {act}ed for user {u_id}", "data": {"user_id": u_id, "tier": tr, "action": act}})
+
+                if path == "/api/owner/announcement":
+                    msg = str(payload.get("message", ""))
+                    typ = str(payload.get("type", "info"))
+                    act = bool(payload.get("active", False))
+                    return self._send_json({"success": True, "message": "Global announcement updated", "data": {"message": msg, "type": typ, "active": act}})
+
+                return self._send_json({"success": False, "error": "Not Found"}, status=404)
 
             if path in ["/api/music/control", "/api/music/controls"]:
                 act = str(payload.get("action", "")).upper()
@@ -526,6 +478,8 @@ def _start_immediate_health_server():
             qs = urllib.parse.parse_qs(parsed.query)
 
             if path == "/api/logs":
+                if not self._require_owner_session():
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache")
@@ -593,73 +547,12 @@ def _start_immediate_health_server():
                 self.end_headers()
                 return
 
-            # Auth API: OAuth callback
+            # Auth API: OAuth callback (handled by main RaiCommunityOSServer once startup completes)
             if path.startswith("/api/auth/callback"):
-                tok = secrets.token_urlsafe(32)
-                user_data = {
-                    "id": "1457380609641938981",
-                    "username": "kishorerai390",
-                    "display_name": "Kishore (Rem Creator)",
-                    "avatar_url": "https://cdn.discordapp.com/embed/avatars/0.png",
-                    "is_owner": True,
-                    "is_premium": True,
-                    "flags": 1
-                }
-                _WEB_SESSIONS[tok] = user_data
-
-                # Record persistent login history in SQLite
-                try:
-                    client_ip = self.headers.get("X-Forwarded-For", "").split(",")[0].strip() or self.client_address[0]
-                    user_agent = self.headers.get("User-Agent", "")
-                    db_p = os.path.join(os.path.dirname(__file__), "data", "bot.db")
-                    if os.path.exists(os.path.dirname(db_p)):
-                        import sqlite3, datetime
-                        conn = sqlite3.connect(db_p)
-                        cur = conn.cursor()
-                        cur.execute("""
-                            CREATE TABLE IF NOT EXISTS user_login_history (
-                                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                user_id TEXT NOT NULL,
-                                username TEXT NOT NULL,
-                                display_name TEXT,
-                                avatar_url TEXT,
-                                login_method TEXT NOT NULL,
-                                ip_address TEXT,
-                                user_agent TEXT,
-                                status TEXT NOT NULL DEFAULT 'success',
-                                session_id TEXT,
-                                created_at TEXT NOT NULL
-                            );
-                        """)
-                        now_str = datetime.datetime.now(datetime.timezone.utc).isoformat()
-                        cur.execute("""
-                            INSERT INTO user_login_history (
-                                user_id, username, display_name, avatar_url, login_method,
-                                ip_address, user_agent, status, session_id, created_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """, (
-                            str(user_data["id"]),
-                            str(user_data["username"]),
-                            str(user_data["display_name"]),
-                            str(user_data["avatar_url"]),
-                            "discord_oauth",
-                            str(client_ip),
-                            str(user_agent),
-                            "success",
-                            str(tok),
-                            now_str
-                        ))
-                        conn.commit()
-                        conn.close()
-                except Exception:
-                    pass
-
-                self.send_response(302)
-                self.send_header("Set-Cookie", f"rai_session_token={tok}; Path=/; HttpOnly; SameSite=Lax")
-                target = "/owner" if user_data.get("is_owner") else "/dashboard"
-                self.send_header("Location", f"{target}?token={tok}&auth=success")
-                self.end_headers()
-                return
+                return self._send_json(
+                    {"success": False, "error": "Service is still starting up. Please retry Discord OAuth in a few seconds."},
+                    status=503
+                )
 
             # Auth API: Login history
             if path == "/api/auth/login-history":
@@ -701,8 +594,8 @@ def _start_immediate_health_server():
 
             # Owner Dashboard REST APIs
             if path.startswith("/api/owner/"):
-                session = self._get_auth_session()
-                is_owner = session.get("is_owner", False) if session else ("owner" in self.path or "creator" in self.path)
+                if not self._require_owner_session():
+                    return
 
                 if path == "/api/owner/login-history":
                     records = []
@@ -1599,5 +1492,9 @@ if __name__ == "__main__":
     update.check_version(with_msg=True)
     token = bot_config.token or func.resolve_token()
     if not token:
-        print(f"[ERROR] No Discord bot token found! Checked MUSIC_BOT_TOKEN, DISCORD_TOKEN, TOKEN. Env keys: {[k for k in os.environ.keys() if 'TOKEN' in k]}")
+        print("[ERROR] Discord bot token is missing! Configure DISCORD_TOKEN or MUSIC_BOT_TOKEN in your environment.", file=sys.stderr)
+        sys.exit(1)
+    if not getattr(bot_config, "mongodb_url", None) and not os.getenv("MONGODB_URL"):
+        print("[ERROR] MONGODB_URL is missing! Configure MONGODB_URL in your environment.", file=sys.stderr)
+        sys.exit(1)
     bot.run(token, root_logger=True)

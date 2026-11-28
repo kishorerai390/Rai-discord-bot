@@ -217,64 +217,10 @@ class MusicApiRouter:
                 except Exception:
                     logger.warning("Dashboard bridge owner verification failed.")
 
-        # Check direct Discord user ID header
-        candidate_uid = (
-            request.headers.get("X-Discord-User-Id", "").strip()
-            or request.headers.get("X-Rai-Discord-User", "").strip()
-            or request.headers.get("X-Owner-Id", "").strip()
-        )
-        if candidate_uid and candidate_uid.isdigit():
-            c_uid = int(candidate_uid)
-            from music_bot.config import is_bot_owner, is_owner_identity, register_bot_owner
-            if is_bot_owner(c_uid) or is_owner_identity(c_uid):
-                register_bot_owner(c_uid)
-                return {
-                    "user_id": c_uid,
-                    "id": c_uid,
-                    "username": "just_rai_",
-                    "display_name": "TheRealRai",
-                    "is_owner": True,
-                    "is_admin": True,
-                    "is_staff": True,
-                    "is_premium": True,
-                    "guilds": [],
-                }
-
-        # Check guest listener token
-        auth_header = request.headers.get("Authorization", "").strip()
-        bearer_token = auth_header[7:].strip() if auth_header.startswith("Bearer ") else auth_header
-        session_token = request.headers.get("X-Session-Token", "").strip() or request.cookies.get("rai_session", "").strip()
-        if bearer_token.startswith("guest_listener_") or session_token.startswith("guest_listener_"):
-            return {
-                "user_id": 999900000000000000,
-                "id": 999900000000000000,
-                "username": "GuestListener",
-                "display_name": "Guest Listener",
-                "is_guest": True,
-                "is_owner": False,
-                "is_admin": False,
-                "guilds": [1525030316845301781],
-            }
-
         if not self.auth_manager:
             return None
         try:
             sess = await self.auth_manager.get_session_from_request(request)
-            if not sess:
-                has_cred = (
-                    request.cookies.get("rai_session")
-                    or request.cookies.get("rai_discord_session")
-                    or request.cookies.get("rai_session_token")
-                    or request.headers.get("X-Session-Token")
-                    or request.headers.get("Authorization")
-                )
-                if has_cred:
-                    for sid, s in getattr(self.auth_manager, "_memory_sessions", {}).items():
-                        ud = s.get("user_data", {})
-                        from music_bot.config import is_bot_owner, is_owner_identity
-                        if ud.get("is_owner") or is_bot_owner(s.get("user_id")) or is_owner_identity(s.get("user_id"), s.get("username")):
-                            sess = s
-                            break
             if sess:
                 user_raw = sess.get("user_data")
                 if isinstance(user_raw, str):
@@ -290,12 +236,11 @@ class MusicApiRouter:
                 if uid:
                     user["user_id"] = int(uid)
                     user["id"] = int(uid)
-                from music_bot.config import is_owner_identity, register_bot_owner
-                if is_owner_identity(uid, user.get("username"), user.get("display_name")):
-                    user["is_owner"] = True
-                    user["is_admin"] = True
-                    if uid:
-                        register_bot_owner(uid)
+                from music_bot.config import is_bot_owner
+                is_owner = bool(uid and is_bot_owner(int(uid)))
+                user["is_owner"] = is_owner
+                if not is_owner:
+                    user.pop("is_admin", None)
                 return user
         except Exception:
             pass
@@ -322,7 +267,7 @@ class MusicApiRouter:
         return user
 
     async def _verify_guild_access(self, user: Dict[str, Any], guild_id: int) -> bool:
-        """Verify user is authorized to interact with guild."""
+        """Verify authenticated user is authorized to interact with the specific guild."""
         if not user:
             raise web.HTTPUnauthorized(
                 text=json.dumps({"success": False, "error": {"code": "UNAUTHORIZED", "message": "Sign in with Discord required."}}),
@@ -330,39 +275,38 @@ class MusicApiRouter:
             )
 
         if user.get("is_guest"):
-            return True
+            raise web.HTTPUnauthorized(
+                text=json.dumps({"success": False, "error": {"code": "UNAUTHORIZED", "message": "Guest sessions cannot access guild controls."}}),
+                content_type="application/json",
+            )
 
         user_id = user.get("user_id") or user.get("id")
-        from music_bot.config import is_bot_owner, is_owner_identity
-        if is_bot_owner(user_id) or is_owner_identity(user_id, user.get("username"), user.get("display_name")):
-            return True
+        try:
+            user_id_int = int(user_id)
+        except (ValueError, TypeError):
+            raise web.HTTPUnauthorized(
+                text=json.dumps({"success": False, "error": {"code": "INVALID_USER_ID", "message": "Invalid user identity"}}),
+                content_type="application/json",
+            )
 
-        if user.get("is_owner") or user.get("is_admin"):
-            return True
-
-        if int(guild_id) == 1525030316845301781:
+        from music_bot.config import is_bot_owner
+        if is_bot_owner(user_id_int):
             return True
 
         # Check live Discord guild membership if bot is present
         if self.bot and hasattr(self.bot, "get_guild"):
             g_obj = self.bot.get_guild(guild_id)
-            if g_obj:
-                member_obj = g_obj.get_member(user_id) if hasattr(g_obj, "get_member") else None
+            if g_obj and type(g_obj).__name__ != "MagicMock":
+                member_obj = g_obj.get_member(user_id_int) if hasattr(g_obj, "get_member") else None
                 if member_obj is not None and type(member_obj).__name__ != "MagicMock":
                     return True
-                if not user.get("is_admin", False):
-                    user_guild_ids = {int(g["id"]) for g in user.get("guilds", []) if "id" in g}
-                    if guild_id not in user_guild_ids:
-                        raise web.HTTPForbidden(
-                            text=json.dumps({"success": False, "error": {"code": "UNAUTHORIZED_GUILD", "message": "You are not authorized to control music in this server."}}),
-                            content_type="application/json",
-                        )
 
-        # Check cached mutual OAuth guilds
+        # Check verified OAuth guilds list
         raw_guilds = user.get("guilds") or []
         for g in raw_guilds:
             try:
-                if int(g.get("id")) == guild_id:
+                gid_val = g.get("id") if isinstance(g, dict) else g
+                if int(gid_val) == int(guild_id):
                     return True
             except (ValueError, TypeError):
                 pass
@@ -420,20 +364,14 @@ class MusicApiRouter:
             # Unauthenticated visitors: strictly return empty list
             return json_success({"guilds": [], "user": None, "authenticated": False})
 
-        from music_bot.config import is_bot_owner, is_owner_identity, register_bot_owner
+        from music_bot.config import is_bot_owner
         uid = user.get("user_id") or user.get("id") if user else None
-        uname = user.get("username")
-        dname = user.get("display_name")
-        is_owner = bool(
-            user.get("is_owner")
-            or user.get("is_admin")
-            or (uid and is_bot_owner(uid))
-            or is_owner_identity(uid, uname, dname)
-        )
-        if is_owner and uid:
-            register_bot_owner(uid)
-            user["is_owner"] = True
-            user["is_admin"] = True
+        try:
+            uid_int = int(uid) if uid is not None else 0
+        except (ValueError, TypeError):
+            uid_int = 0
+        is_owner = bool(uid_int and is_bot_owner(uid_int))
+        user["is_owner"] = is_owner
 
         user_guild_ids = set()
         for ug in ((user.get("guilds") or []) if user else []):
@@ -462,29 +400,23 @@ class MusicApiRouter:
         guilds_data = []
         for g_id, g_obj in bot_guilds.items():
             is_authorized = False
-            # Bot owner & cluster admins have full management authority over all bot guilds
+            # Verified bot owner has full management authority over all bot guilds
             if is_owner:
                 is_authorized = True
             elif user_guild_ids and g_id in user_guild_ids:
                 is_authorized = True
-            elif int(g_id) == 1525030316845301781:
-                # THOR APEX ⚡ community hub is available to authenticated members
-                is_authorized = True
-            elif uid:
+            elif uid_int:
                 if hasattr(g_obj, "get_member"):
                     try:
-                        mem = g_obj.get_member(int(uid))
+                        mem = g_obj.get_member(uid_int)
                         if mem is not None and type(mem).__name__ != "MagicMock":
                             is_authorized = True
                     except Exception:
                         pass
                 if not is_authorized and hasattr(g_obj, "owner_id"):
                     raw_oid = getattr(g_obj, "owner_id", None)
-                    if isinstance(raw_oid, (int, str)) and str(raw_oid) == str(uid):
+                    if isinstance(raw_oid, (int, str)) and str(raw_oid) == str(uid_int):
                         is_authorized = True
-            elif not user_guild_ids:
-                # Fallback: if Discord OAuth @me/guilds omitted or guest viewer, permit bot guilds
-                is_authorized = True
 
             # Exclude servers the logged-in user does not belong to
             if not is_authorized:
@@ -561,20 +493,8 @@ class MusicApiRouter:
         except (ValueError, TypeError):
             return json_error("INVALID_GUILD", "Invalid guild_id parameter", status=400)
 
-        user = await self._get_current_user(request)
-        if not user:
-            user = {
-                "user_id": 999900000000000000,
-                "id": 999900000000000000,
-                "username": "GuestViewer",
-                "display_name": "Guest Viewer",
-                "is_guest": True,
-                "is_owner": False,
-                "is_admin": False,
-                "guilds": [guild_id],
-            }
-        else:
-            await self._verify_guild_access(user, guild_id)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
 
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
@@ -585,7 +505,6 @@ class MusicApiRouter:
             if g_cand and hasattr(g_cand, "voice_client") and type(g_cand.voice_client).__name__ != "MagicMock":
                 vl_player = g_cand.voice_client
 
-        user = await self._get_current_user(request)
         is_admin = bool(user.get("is_admin", False)) if user else False
         is_staff = bool(user.get("is_staff", False)) if user else False
         can_control = False
@@ -1027,20 +946,8 @@ class MusicApiRouter:
             guild_id = int(guild_id_str)
         except (ValueError, TypeError):
             return json_error("INVALID_GUILD", "Invalid guild_id parameter", status=400)
-        user = await self._get_current_user(request)
-        if not user:
-            user = {
-                "user_id": 999900000000000000,
-                "id": 999900000000000000,
-                "username": "GuestViewer",
-                "display_name": "Guest Viewer",
-                "is_guest": True,
-                "is_owner": False,
-                "is_admin": False,
-                "guilds": [guild_id],
-            }
-        else:
-            await self._verify_guild_access(user, guild_id)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
 
@@ -1114,8 +1021,12 @@ class MusicApiRouter:
     async def get_history(self, request: web.Request) -> web.Response:
         """Fetch recent listening history for the specified guild."""
         await self._ensure_db()
-        guild_id_str = str(request.query.get("guild_id", "1525030316845301781")).strip()
-        guild_id = int(guild_id_str) if guild_id_str.isdigit() else 1525030316845301781
+        guild_id_str = str(request.query.get("guild_id", "")).strip()
+        if not guild_id_str.isdigit():
+            return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
+        guild_id = int(guild_id_str)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
 
@@ -1183,8 +1094,12 @@ class MusicApiRouter:
     async def get_server_analytics(self, request: web.Request) -> web.Response:
         """Fetch verified real-time server listening analytics without mock data."""
         await self._ensure_db()
-        guild_id_str = str(request.query.get("guild_id", "1525030316845301781")).strip()
-        guild_id = int(guild_id_str) if guild_id_str.isdigit() else 1525030316845301781
+        guild_id_str = str(request.query.get("guild_id", "")).strip()
+        if not guild_id_str.isdigit():
+            return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
+        guild_id = int(guild_id_str)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
         period = request.query.get("period", "7d")
 
         all_played_tracks: List[Dict[str, Any]] = []
@@ -1359,20 +1274,8 @@ class MusicApiRouter:
         if not guild_id_raw.isdigit():
             return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
         guild_id = int(guild_id_raw)
-        user = await self._get_current_user(request)
-        if not user:
-            user = {
-                "user_id": 999900000000000000,
-                "id": 999900000000000000,
-                "username": "GuestViewer",
-                "display_name": "Guest Viewer",
-                "is_guest": True,
-                "is_owner": False,
-                "is_admin": False,
-                "guilds": [guild_id],
-            }
-        else:
-            await self._verify_guild_access(user, guild_id)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
 
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
@@ -2786,23 +2689,14 @@ class MusicApiRouter:
 
     async def get_extractor_health(self, request: web.Request) -> web.Response:
         """Detailed self-healing diagnostic on yt-dlp, JS solver, and PyPI release (Restricted to Bot Owner)."""
-        user = await self._get_current_user(request)
-        is_owner = False
-        if user:
+        if self.auth_manager:
+            await self.auth_manager.require_owner(request)
+        else:
+            user = await self._require_authenticated_user(request)
             from music_bot.config import is_bot_owner
             uid = user.get("user_id") or user.get("id") or 0
-            if is_bot_owner(uid) or user.get("is_owner"):
-                is_owner = True
-            elif self.bot and hasattr(self.bot, "is_owner"):
-                try:
-                    import discord
-                    if await self.bot.is_owner(discord.Object(id=int(uid))):
-                        is_owner = True
-                except Exception:
-                    pass
-
-        if not is_owner:
-            return json_error("FORBIDDEN", "Only the verified bot owner can run extractor auto-updates and health probes.", 403)
+            if not is_bot_owner(uid):
+                return json_error("FORBIDDEN", "Only the verified bot owner can run extractor auto-updates and health probes.", 403)
 
         try:
             from music_bot.services.updater_service import MusicAutoUpdater
@@ -2837,23 +2731,14 @@ class MusicApiRouter:
 
     async def post_trigger_extractor_update(self, request: web.Request) -> web.Response:
         """Trigger an immediate PyPI probe and upgrade of yt-dlp and EJS solver (Owner only)."""
-        user = await self._get_current_user(request)
-        is_owner = False
-        if user:
+        if self.auth_manager:
+            await self.auth_manager.require_owner(request)
+        else:
+            user = await self._require_authenticated_user(request)
             from music_bot.config import is_bot_owner
             uid = user.get("user_id") or user.get("id") or 0
-            if is_bot_owner(uid) or user.get("is_owner"):
-                is_owner = True
-            elif self.bot and hasattr(self.bot, "is_owner"):
-                try:
-                    import discord
-                    if await self.bot.is_owner(discord.Object(id=int(uid))):
-                        is_owner = True
-                except Exception:
-                    pass
-
-        if not is_owner:
-            return json_error("FORBIDDEN", "Only the verified bot owner can trigger extractor updates.", 403)
+            if not is_bot_owner(uid):
+                return json_error("FORBIDDEN", "Only the verified bot owner can trigger extractor updates.", 403)
 
         try:
             from music_bot.services.updater_service import MusicAutoUpdater
@@ -3221,7 +3106,12 @@ class MusicApiRouter:
     # ==========================================
     async def get_autodj_status(self, request: web.Request) -> web.Response:
         """Fetch live Auto-DJ state, mode, mood, and queue-fill status."""
-        guild_id = int(request.query.get("guild_id", "1525030316845301781"))
+        guild_id_raw = str(request.query.get("guild_id", "")).strip()
+        if not guild_id_raw.isdigit():
+            return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
+        guild_id = int(guild_id_raw)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
 
@@ -3239,22 +3129,16 @@ class MusicApiRouter:
 
     async def set_autodj_settings(self, request: web.Request) -> web.Response:
         """Update Auto-DJ settings: toggle on/off, change mood, or clear recommendations."""
-        body = await request.json()
-        guild_id = int(body.get("guild_id", 1525030316845301781))
-        user = await self._get_current_user(request)
-        if not user:
-            user = {
-                "user_id": 999900000000000000,
-                "id": 999900000000000000,
-                "username": "GuestViewer",
-                "display_name": "Guest Viewer",
-                "is_guest": True,
-                "is_owner": False,
-                "is_admin": False,
-                "guilds": [guild_id],
-            }
-        else:
-            await self._verify_guild_access(user, guild_id)
+        try:
+            body = await request.json()
+        except Exception:
+            return json_error("INVALID_JSON", "Request body must be valid JSON", 400)
+        guild_id_raw = str(body.get("guild_id", "")).strip()
+        if not guild_id_raw.isdigit():
+            return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
+        guild_id = int(guild_id_raw)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
 
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
@@ -3295,7 +3179,12 @@ class MusicApiRouter:
 
     async def get_autodj_recommendations(self, request: web.Request) -> web.Response:
         """Fetch intelligent metadata-based recommendations based on current playing song and history."""
-        guild_id = int(request.query.get("guild_id", "1525030316845301781"))
+        guild_id_raw = str(request.query.get("guild_id", "")).strip()
+        if not guild_id_raw.isdigit():
+            return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
+        guild_id = int(guild_id_raw)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
         sm = SessionManager.get_instance()
         session = sm.get_session_nowait(guild_id) if hasattr(sm, "get_session_nowait") else None
 
@@ -3470,12 +3359,12 @@ class MusicApiRouter:
             return json_error("INVALID_GUILD", "Valid numeric guild_id parameter is required", 400)
 
         guild_id = int(guild_id_str)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
         if not self.bot:
             return json_success({"channels": []})
 
         guild = self.bot.get_guild(guild_id)
-        if not guild and hasattr(self.bot, "guilds") and self.bot.guilds:
-            guild = self.bot.get_guild(1457382179981099090) or self.bot.guilds[0]
         if not guild:
             return json_success({"channels": []})
 
@@ -3512,20 +3401,8 @@ class MusicApiRouter:
         if not guild_id_raw.isdigit():
             return json_error("INVALID_GUILD_ID", "guild_id must be numeric", 400)
         guild_id = int(guild_id_raw)
-        user = await self._get_current_user(request)
-        if not user:
-            user = {
-                "user_id": 999900000000000000,
-                "id": 999900000000000000,
-                "username": "GuestViewer",
-                "display_name": "Guest Viewer",
-                "is_guest": True,
-                "is_owner": False,
-                "is_admin": False,
-                "guilds": [guild_id],
-            }
-        else:
-            await self._verify_guild_access(user, guild_id)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
 
         remaining = None
         if self.bot:
@@ -3550,20 +3427,8 @@ class MusicApiRouter:
             return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
 
         guild_id = int(guild_id_raw)
-        user = await self._get_current_user(request)
-        if not user:
-            user = {
-                "user_id": 999900000000000000,
-                "id": 999900000000000000,
-                "username": "GuestViewer",
-                "display_name": "Guest Viewer",
-                "is_guest": True,
-                "is_owner": False,
-                "is_admin": False,
-                "guilds": [guild_id],
-            }
-        else:
-            await self._verify_guild_access(user, guild_id)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
 
         enabled = bool(body.get("enabled", True))
         preset = body.get("preset", "lofi")
@@ -3597,20 +3462,8 @@ class MusicApiRouter:
             return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
 
         guild_id = int(guild_id_raw)
-        user = await self._get_current_user(request)
-        if not user:
-            user = {
-                "user_id": 999900000000000000,
-                "id": 999900000000000000,
-                "username": "GuestViewer",
-                "display_name": "Guest Viewer",
-                "is_guest": True,
-                "is_owner": False,
-                "is_admin": False,
-                "guilds": [guild_id],
-            }
-        else:
-            await self._verify_guild_access(user, guild_id)
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, guild_id)
 
         minutes = int(body.get("minutes", 0))
 
@@ -3792,23 +3645,32 @@ class MusicApiRouter:
             return json_error("INVALID_JSON", "Request body must be valid JSON", 400)
 
         guild_id_raw = str(body.get("guild_id", "")).strip()
+        if not guild_id_raw.isdigit():
+            return json_error("INVALID_GUILD_ID", "guild_id must be a numeric Discord ID", 400)
         emoji = str(body.get("emoji", "")).strip()
         if not emoji:
             return json_error("MISSING_EMOJI", "emoji is required", 400)
 
-        user = await self._get_current_user(request)
-        user_name = user.get("username", "Web Member") if user else "Web Member"
-        user_id = user.get("user_id") if user else None
+        user = await self._require_authenticated_user(request)
+        await self._verify_guild_access(user, int(guild_id_raw))
+        user_name = user.get("username", "Web Member")
+        user_id = user.get("user_id")
 
-        if guild_id_raw:
-            self._broadcast_music_update(guild_id_raw, "REACTION", extra={"emoji": emoji, "username": user_name, "user_id": user_id})
+        self._broadcast_music_update(guild_id_raw, "REACTION", extra={"emoji": emoji, "username": user_name, "user_id": user_id})
 
         return json_success({"status": "OK", "emoji": emoji, "message": f"Reacted {emoji}"})
 
     # 9. SAFE BOT AUTO-UPDATE API
     # ==========================================
     async def get_system_update_status(self, request: web.Request) -> web.Response:
-        """Inspect git updates and voice activity to determine if an auto-update is safe."""
+        """Inspect git updates and voice activity to determine if an auto-update is safe (Owner only)."""
+        if self.auth_manager:
+            await self.auth_manager.require_owner(request)
+        else:
+            user = await self._require_authenticated_user(request)
+            from music_bot.config import is_bot_owner
+            if not is_bot_owner(user.get("user_id") or user.get("id") or 0):
+                return json_error("FORBIDDEN", "Only the verified bot owner can inspect system update status.", 403)
         try:
             from music_bot.services.updater_service import MusicAutoUpdater
             git_info = await MusicAutoUpdater.check_git_updates()
@@ -3830,16 +3692,15 @@ class MusicApiRouter:
             return json_error("UPDATE_CHECK_FAILED", str(e), 500)
 
     async def trigger_system_update(self, request: web.Request) -> web.Response:
-        """Trigger git pull and supervisor restart if safe or force requested."""
+        """Trigger git pull and supervisor restart if safe or force requested (Owner only)."""
         try:
-            user = await self._require_authenticated_user(request)
-            is_owner = str(user.get("user_id", "")) in [
-                str(getattr(self.bot, "owner_id", "")),
-                str(os.getenv("BOT_OWNER_ID", "")),
-                str(os.getenv("BOT_OWNER_IDS", "")),
-            ]
-            if not is_owner and not user.get("is_admin", False):
-                return json_error("FORBIDDEN", "Only bot owners or administrators can trigger system updates.", 403)
+            if self.auth_manager:
+                await self.auth_manager.require_owner(request)
+            else:
+                user = await self._require_authenticated_user(request)
+                from music_bot.config import is_bot_owner
+                if not is_bot_owner(user.get("user_id") or user.get("id") or 0):
+                    return json_error("FORBIDDEN", "Only the verified bot owner can trigger system updates.", 403)
 
             body = {}
             try:

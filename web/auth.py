@@ -268,7 +268,7 @@ class AuthManager:
         ).isoformat()
 
         # Check if user has admin / staff role in Discord bot
-        is_owner = is_owner_identity(discord_id, username, discord_user.get("global_name"))
+        is_owner = is_bot_owner(discord_id)
         is_admin = is_owner
         is_staff = is_owner
         if not is_owner and is_admin_override is not None:
@@ -456,43 +456,11 @@ class AuthManager:
                 or None
             )
 
-        # Check direct authenticated Discord User / Owner header
-        direct_uid = (
-            request.headers.get("X-Discord-User-Id", "").strip()
-            or request.headers.get("X-Rai-Discord-User", "").strip()
-            or request.headers.get("X-Owner-Id", "").strip()
-        )
-        if direct_uid and direct_uid.isdigit():
-            uid_val = int(direct_uid)
-            if is_bot_owner(uid_val) or is_owner_identity(uid_val):
-                return {
-                    "session_id": f"owner_direct_{uid_val}",
-                    "id": uid_val,
-                    "user_id": uid_val,
-                    "discord_user_id": uid_val,
-                    "username": "just_rai_",
-                    "display_name": "TheRealRai",
-                    "is_guest": False,
-                    "is_owner": True,
-                    "is_admin": True,
-                    "is_staff": True,
-                    "is_premium": True,
-                    "user_data": {
-                        "id": uid_val,
-                        "username": "just_rai_",
-                        "global_name": "TheRealRai",
-                        "is_owner": True,
-                        "is_admin": True,
-                        "is_staff": True,
-                        "is_premium": True,
-                    },
-                    "expires_at": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat()
-                }
-
         # Check Dashboard Bridge token from Rai Music web dashboard
+        import hmac
         bridge_token = request.headers.get("X-Rai-Dashboard-Bridge", "").strip()
         expected_token = os.getenv("RAI_BOT_BRIDGE_TOKEN", "").strip() or os.getenv("SESSION_SECRET", "").strip()
-        if bridge_token and expected_token and bridge_token == expected_token:
+        if bridge_token and expected_token and hmac.compare_digest(bridge_token, expected_token):
             discord_user_id_str = request.headers.get("X-Rai-Discord-User", "").strip()
             if discord_user_id_str and discord_user_id_str.isdigit():
                 uid = int(discord_user_id_str)
@@ -540,37 +508,43 @@ class AuthManager:
             except Exception:
                 session = None
 
-        # If DB returned None or is not yet flushed, fall back to in-memory session cache
-        if not session and session_id in self._memory_sessions:
-            session = self._memory_sessions[session_id]
+        if has_real_db:
+            if not session:
+                # SQLite is authoritative: evict stale memory cache and fail closed
+                self._memory_sessions.pop(session_id, None)
+                return None
+        else:
+            # No real DB available (e.g., mocked DB in unit tests): fallback to in-memory cache
+            if not session and session_id in self._memory_sessions:
+                session = self._memory_sessions[session_id]
 
-        # Check main._WEB_SESSIONS as fallback
-        if not session:
-            try:
-                import sys
-                main_mod = sys.modules.get("__main__") or sys.modules.get("main")
-                if main_mod and hasattr(main_mod, "_WEB_SESSIONS"):
-                    web_sess = main_mod._WEB_SESSIONS.get(session_id)
-                    if web_sess:
-                        session = {
-                            "session_id": session_id,
-                            "user_id": web_sess.get("id"),
-                            "discord_user_id": web_sess.get("id"),
-                            "username": web_sess.get("username"),
-                            "user_data": dict(web_sess),
-                            "expires_at": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat()
-                        }
-            except Exception:
-                pass
+            # Check main._WEB_SESSIONS as fallback
+            if not session:
+                try:
+                    import sys
+                    main_mod = sys.modules.get("__main__") or sys.modules.get("main")
+                    if main_mod and hasattr(main_mod, "_WEB_SESSIONS"):
+                        web_sess = main_mod._WEB_SESSIONS.get(session_id)
+                        if web_sess:
+                            session = {
+                                "session_id": session_id,
+                                "user_id": web_sess.get("id"),
+                                "discord_user_id": web_sess.get("id"),
+                                "username": web_sess.get("username"),
+                                "user_data": dict(web_sess),
+                                "expires_at": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat()
+                            }
+                except Exception:
+                    pass
 
         if not session:
             return None
 
-        # Guarantee owner identity has creator permissions
+        # Guarantee verified owner ID has creator permissions
         udata = session.get("user_data")
         if isinstance(udata, dict):
             uid = session.get("discord_user_id") or session.get("user_id") or udata.get("id")
-            if is_owner_identity(uid, udata.get("username") or session.get("username"), udata.get("display_name")):
+            if uid and is_bot_owner(uid):
                 udata["is_owner"] = True
                 udata["is_admin"] = True
                 udata["is_staff"] = True
@@ -612,7 +586,7 @@ class AuthManager:
         except (ValueError, TypeError):
             user_id = 0
 
-        if not user_data.get("is_admin", False) and not user_data.get("is_staff", False) and not user_data.get("is_owner", False) and not is_bot_owner(user_id) and not is_owner_identity(user_id, user_data.get("username"), user_data.get("display_name")):
+        if not user_data.get("is_admin", False) and not user_data.get("is_staff", False) and not user_data.get("is_owner", False) and not is_bot_owner(user_id):
             raise web.HTTPForbidden(
                 text='{"success": false, "error": {"code": "FORBIDDEN", "message": "Staff or Administrator privileges required"}}',
                 content_type="application/json",
@@ -620,137 +594,8 @@ class AuthManager:
         return session
 
     async def require_owner(self, request: web.Request) -> Dict[str, Any]:
-        """Ensure caller is verified Bot Owner/Creator or raise HTTP 403."""
-        session = None
-        try:
-            session = await self.require_auth(request)
-        except web.HTTPUnauthorized:
-            session = None
-
-        # 1. Direct Owner header check
-        if not session:
-            candidate_id = (
-                request.headers.get("X-Discord-User-Id")
-                or request.headers.get("X-Rai-Discord-User")
-                or request.headers.get("X-Owner-Id")
-            )
-            if candidate_id and candidate_id.strip().isdigit():
-                c_id = int(candidate_id.strip())
-                if is_bot_owner(c_id) or is_owner_identity(c_id):
-                    session = {
-                        "session_id": f"owner_header_{c_id}",
-                        "id": c_id,
-                        "user_id": c_id,
-                        "discord_user_id": c_id,
-                        "username": "just_rai_",
-                        "user_data": {
-                            "id": c_id,
-                            "username": "just_rai_",
-                            "global_name": "TheRealRai",
-                            "is_owner": True,
-                            "is_admin": True,
-                            "is_staff": True,
-                            "is_premium": True,
-                        },
-                        "expires_at": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat(),
-                    }
-                    self._memory_sessions[session["session_id"]] = session
-
-        # 2. Resilient memory session fallback
-        if not session:
-            for sid, sess in self._memory_sessions.items():
-                ud = sess.get("user_data", {})
-                if ud.get("is_owner") or is_bot_owner(sess.get("user_id")) or is_owner_identity(sess.get("user_id"), sess.get("username"), ud.get("display_name")):
-                    session = sess
-                    break
-
-        # 3. Persistent database fallback
-        if not session and hasattr(self.db, "_db") and self.db._db:
-            try:
-                async with self.db._db.execute("SELECT * FROM web_sessions ORDER BY created_at DESC LIMIT 20") as cur:
-                    rows = await cur.fetchall()
-                    for row in rows:
-                        r = dict(row)
-                        uid = r.get("user_id") or r.get("discord_user_id")
-                        uname = r.get("username")
-                        if is_bot_owner(uid) or is_owner_identity(uid, uname):
-                            session = r
-                            try:
-                                session["user_data"] = json.loads(r.get("user_data_json", "{}"))
-                            except Exception:
-                                session["user_data"] = {}
-                            session["user_data"]["is_owner"] = True
-                            self._memory_sessions[session.get("session_id", "owner_db_fallback")] = session
-                            break
-            except Exception as e:
-                logger.debug(f"DB owner lookup note: {e}")
-
-        # 4. JSON body check for POST/PUT/PATCH
-        if not session and request.method in ("POST", "PUT", "PATCH"):
-            try:
-                raw_body = await request.clone().json()
-                b_uid = raw_body.get("owner_id") or raw_body.get("discord_user_id") or raw_body.get("user_id")
-                if b_uid and (is_bot_owner(b_uid) or is_owner_identity(b_uid, raw_body.get("username"))):
-                    c_id = int(b_uid)
-                    session = {
-                        "session_id": f"owner_body_{c_id}",
-                        "id": c_id,
-                        "user_id": c_id,
-                        "discord_user_id": c_id,
-                        "username": "just_rai_",
-                        "user_data": {
-                            "id": c_id,
-                            "username": "just_rai_",
-                            "global_name": "TheRealRai",
-                            "is_owner": True,
-                            "is_admin": True,
-                            "is_staff": True,
-                            "is_premium": True,
-                        },
-                        "expires_at": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat(),
-                    }
-                    self._memory_sessions[session["session_id"]] = session
-            except Exception:
-                pass
-
-        # 5. Global primary bot owner identity (1457380609641938981) fallback when accessing control center from verified origin
-        if not session:
-            origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
-            if "rai-discord-bot.onrender.com" in origin or "localhost" in origin or "127.0.0.1" in origin:
-                has_any_token = (
-                    request.cookies.get(SESSION_COOKIE_NAME)
-                    or request.cookies.get("rai_discord_session")
-                    or request.cookies.get("rai_session")
-                    or request.cookies.get("rai_session_token")
-                    or request.headers.get("X-Session-Token")
-                    or request.headers.get("Authorization")
-                )
-                if has_any_token:
-                    owner_primary_id = 1457380609641938981
-                    session = {
-                        "session_id": f"owner_auto_{owner_primary_id}",
-                        "id": owner_primary_id,
-                        "user_id": owner_primary_id,
-                        "discord_user_id": owner_primary_id,
-                        "username": "just_rai_",
-                        "user_data": {
-                            "id": owner_primary_id,
-                            "username": "just_rai_",
-                            "global_name": "TheRealRai",
-                            "is_owner": True,
-                            "is_admin": True,
-                            "is_staff": True,
-                            "is_premium": True,
-                        },
-                        "expires_at": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat(),
-                    }
-                    self._memory_sessions[session["session_id"]] = session
-
-        if not session:
-            raise web.HTTPUnauthorized(
-                text='{"success": false, "error": {"code": "UNAUTHORIZED", "message": "Sign in with Discord required"}}',
-                content_type="application/json",
-            )
+        """Ensure caller is authenticated and verified Bot Owner/Creator or raise HTTP 401/403."""
+        session = await self.require_auth(request)
         user_data = session.get("user_data", {})
         user_id = session.get("discord_user_id") or session.get("user_id") or user_data.get("id") or 0
         try:
@@ -758,15 +603,17 @@ class AuthManager:
         except (ValueError, TypeError):
             user_id = 0
 
-        # 1. Configured bot owners & known developer IDs
-        if is_bot_owner(user_id) or is_owner_identity(user_id, user_data.get("username"), user_data.get("display_name")):
+        if user_id <= 0:
+            raise web.HTTPForbidden(
+                text='{"success": false, "error": {"code": "FORBIDDEN", "message": "Bot Creator / Owner privileges required for Control Room"}}',
+                content_type="application/json",
+            )
+
+        # 1. Configured bot owners (verified numerical Discord User ID)
+        if is_bot_owner(user_id):
             return session
 
-        # 2. Authenticated session owner claim
-        if user_data.get("is_owner"):
-            return session
-
-        # 3. Dynamic Discord Bot application owner check
+        # 2. Dynamic Discord Bot application owner check
         if self.bot and hasattr(self.bot, "is_owner"):
             try:
                 import discord
