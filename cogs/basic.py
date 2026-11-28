@@ -1596,5 +1596,81 @@ class Basic(commands.Cog):
 
         await ctx.send(embed=embed, view=JamLaunchView())
 
+    @commands.hybrid_command(name="dedupe", aliases=["removedupes", "dedup"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def dedupe(self, ctx: commands.Context) -> None:
+        """Remove duplicate tracks from the upcoming queue while preserving order."""
+        player: Optional[voicelink.Player] = getattr(ctx.guild, "voice_client", None)
+        if not player:
+            return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+
+        if not player.is_privileged(ctx.author):
+            return await send_localized_message(ctx, "player.errors.missingPerms.function", ephemeral=True)
+
+        from voicelink.duplicate import is_duplicate_track
+
+        pos = getattr(player.queue, "_position", 0)
+        upcoming = list(player.queue._queue[pos:])
+        if not upcoming:
+            return await dispatch_message(ctx, "📭 The upcoming queue is empty — nothing to deduplicate.", ephemeral=True)
+
+        seen = []
+        unique_upcoming = []
+        removed = 0
+        for track in upcoming:
+            if is_duplicate_track(track, seen):
+                removed += 1
+            else:
+                seen.append(track)
+                unique_upcoming.append(track)
+
+        player.queue._queue[pos:] = unique_upcoming
+        if removed == 0:
+            return await dispatch_message(ctx, "✨ No duplicate tracks found in the upcoming queue.", ephemeral=True)
+
+        await dispatch_message(
+            ctx,
+            f"🧹 Removed **{removed}** duplicate track(s) from the queue (**{len(unique_upcoming)}** unique track(s) remaining).",
+        )
+
+    @commands.hybrid_command(name="session", aliases=["sessionstats", "recap"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def session(self, ctx: commands.Context) -> None:
+        """Show a live recap of the current voice session, queue, filters, and node health."""
+        player: Optional[voicelink.Player] = getattr(ctx.guild, "voice_client", None)
+        if not player:
+            return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+
+        upcoming_tracks = list(player.queue._queue[getattr(player.queue, "_position", 0):])
+        total_ms = sum(getattr(t, "length", 0) or 0 for t in upcoming_tracks if not getattr(t, "is_stream", False))
+        history_count = len(player.queue.history()) if hasattr(player.queue, "history") else 0
+
+        node = getattr(player, "node", None)
+        node_id = getattr(node, "_identifier", "Unknown")
+        latency = getattr(node, "latency", None)
+        node_text = f"`{node_id}` ({round(latency * 1000)}ms)" if isinstance(latency, (int, float)) and latency >= 0 else f"`{node_id}`"
+
+        active_filters = [getattr(f, "tag", str(f)) for f in player.filters.get_filters()] if hasattr(player, "filters") else []
+        filters_text = ", ".join(f"`{t}`" for t in active_filters) if active_filters else "None"
+
+        curr = getattr(player, "current", None)
+        now_playing = f"**{curr.title}**" if curr else "*Idle*"
+        quorum = player.settings.get("vote_skip_ratio", 50)
+        autoplay_state = "On" if getattr(player, "autoplay", False) or player.settings.get("autoplay", False) else "Off"
+        mode_247 = "On" if player.settings.get("24/7", False) else "Off"
+
+        embed = discord.Embed(
+            title="📊 Live Voice Session Recap",
+            color=voicelink.Config().embed_color,
+        )
+        embed.add_field(name="🔊 Channel & Node", value=f"{player.channel.mention}\nNode: {node_text}", inline=True)
+        embed.add_field(name="🎶 Now Playing", value=now_playing, inline=True)
+        embed.add_field(name="📜 Queue", value=f"`{len(upcoming_tracks)}` track(s) • `{format_ms(total_ms)}`", inline=True)
+        embed.add_field(name="🕒 Played History", value=f"`{history_count}` track(s)", inline=True)
+        embed.add_field(name="⚙️ Modes", value=f"Auto DJ: `{autoplay_state}`\n24/7: `{mode_247}`\nVote-Skip: `{quorum}%`", inline=True)
+        embed.add_field(name="🎛️ Active DSP Filters", value=filters_text, inline=True)
+
+        await dispatch_message(ctx, content=embed, ephemeral=True)
+
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Basic(bot))
