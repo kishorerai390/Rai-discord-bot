@@ -698,15 +698,22 @@ class Player(VoiceProtocol):
 
             return 0
 
+        members = getattr(getattr(self, "channel", None), "members", []) or []
+        human_count = sum(1 for m in members if not getattr(m, "bot", False))
+        if human_count <= 0:
+            return 1
 
+        try:
+            ratio = int(self.settings.get("vote_skip_ratio", 50))
+        except (TypeError, ValueError):
+            ratio = 50
+        ratio = max(10, min(100, ratio))
 
-        required = ceil((len(self.channel.members) - 1) / 2.5)
+        required = max(1, ceil(human_count * (ratio / 100.0)))
 
-        if leave:
+        if leave and human_count >= 3:
 
-            required += 1
-
-        
+            required = max(required, 2)
 
         return required
 

@@ -69,6 +69,7 @@ class LyricsView(PaginationView):
         text = await LangHandler.get_lang(self.author.guild.id, "search.title")
         embed=discord.Embed(description=page[0], color=Config().embed_color)
         embed.set_author(name=text.format(self.name), icon_url=self.author.display_avatar.url)
+        embed.set_footer(text=f"Page {self.pagination.current_page} / {self.pagination.total_pages} • Lyrics")
         return embed
     
     async def update_message(self, interaction: discord.Interaction) -> None:
