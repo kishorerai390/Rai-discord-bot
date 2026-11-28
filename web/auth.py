@@ -268,7 +268,7 @@ class AuthManager:
         ).isoformat()
 
         # Check if user has admin / staff role in Discord bot
-        is_owner = is_owner_identity(discord_id, username, discord_user.get("global_name"))
+        is_owner = is_bot_owner(discord_id)
         is_admin = is_owner
         is_staff = is_owner
         if not is_owner and is_admin_override is not None:
@@ -457,9 +457,10 @@ class AuthManager:
             )
 
         # Check Dashboard Bridge token from Rai Music web dashboard
+        import hmac
         bridge_token = request.headers.get("X-Rai-Dashboard-Bridge", "").strip()
         expected_token = os.getenv("RAI_BOT_BRIDGE_TOKEN", "").strip() or os.getenv("SESSION_SECRET", "").strip()
-        if bridge_token and expected_token and bridge_token == expected_token:
+        if bridge_token and expected_token and hmac.compare_digest(bridge_token, expected_token):
             discord_user_id_str = request.headers.get("X-Rai-Discord-User", "").strip()
             if discord_user_id_str and discord_user_id_str.isdigit():
                 uid = int(discord_user_id_str)
@@ -539,11 +540,11 @@ class AuthManager:
         if not session:
             return None
 
-        # Guarantee owner identity has creator permissions
+        # Guarantee verified owner ID has creator permissions
         udata = session.get("user_data")
         if isinstance(udata, dict):
             uid = session.get("discord_user_id") or session.get("user_id") or udata.get("id")
-            if is_owner_identity(uid, udata.get("username") or session.get("username"), udata.get("display_name")):
+            if uid and is_bot_owner(uid):
                 udata["is_owner"] = True
                 udata["is_admin"] = True
                 udata["is_staff"] = True
@@ -585,7 +586,7 @@ class AuthManager:
         except (ValueError, TypeError):
             user_id = 0
 
-        if not user_data.get("is_admin", False) and not user_data.get("is_staff", False) and not user_data.get("is_owner", False) and not is_bot_owner(user_id) and not is_owner_identity(user_id, user_data.get("username"), user_data.get("display_name")):
+        if not user_data.get("is_admin", False) and not user_data.get("is_staff", False) and not user_data.get("is_owner", False) and not is_bot_owner(user_id):
             raise web.HTTPForbidden(
                 text='{"success": false, "error": {"code": "FORBIDDEN", "message": "Staff or Administrator privileges required"}}',
                 content_type="application/json",

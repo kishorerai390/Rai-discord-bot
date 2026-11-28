@@ -364,20 +364,14 @@ class MusicApiRouter:
             # Unauthenticated visitors: strictly return empty list
             return json_success({"guilds": [], "user": None, "authenticated": False})
 
-        from music_bot.config import is_bot_owner, is_owner_identity, register_bot_owner
+        from music_bot.config import is_bot_owner
         uid = user.get("user_id") or user.get("id") if user else None
-        uname = user.get("username")
-        dname = user.get("display_name")
-        is_owner = bool(
-            user.get("is_owner")
-            or user.get("is_admin")
-            or (uid and is_bot_owner(uid))
-            or is_owner_identity(uid, uname, dname)
-        )
-        if is_owner and uid:
-            register_bot_owner(uid)
-            user["is_owner"] = True
-            user["is_admin"] = True
+        try:
+            uid_int = int(uid) if uid is not None else 0
+        except (ValueError, TypeError):
+            uid_int = 0
+        is_owner = bool(uid_int and is_bot_owner(uid_int))
+        user["is_owner"] = is_owner
 
         user_guild_ids = set()
         for ug in ((user.get("guilds") or []) if user else []):
@@ -406,29 +400,23 @@ class MusicApiRouter:
         guilds_data = []
         for g_id, g_obj in bot_guilds.items():
             is_authorized = False
-            # Bot owner & cluster admins have full management authority over all bot guilds
+            # Verified bot owner has full management authority over all bot guilds
             if is_owner:
                 is_authorized = True
             elif user_guild_ids and g_id in user_guild_ids:
                 is_authorized = True
-            elif int(g_id) == 1525030316845301781:
-                # THOR APEX ⚡ community hub is available to authenticated members
-                is_authorized = True
-            elif uid:
+            elif uid_int:
                 if hasattr(g_obj, "get_member"):
                     try:
-                        mem = g_obj.get_member(int(uid))
+                        mem = g_obj.get_member(uid_int)
                         if mem is not None and type(mem).__name__ != "MagicMock":
                             is_authorized = True
                     except Exception:
                         pass
                 if not is_authorized and hasattr(g_obj, "owner_id"):
                     raw_oid = getattr(g_obj, "owner_id", None)
-                    if isinstance(raw_oid, (int, str)) and str(raw_oid) == str(uid):
+                    if isinstance(raw_oid, (int, str)) and str(raw_oid) == str(uid_int):
                         is_authorized = True
-            elif not user_guild_ids:
-                # Fallback: if Discord OAuth @me/guilds omitted or guest viewer, permit bot guilds
-                is_authorized = True
 
             # Exclude servers the logged-in user does not belong to
             if not is_authorized:
@@ -3675,7 +3663,14 @@ class MusicApiRouter:
     # 9. SAFE BOT AUTO-UPDATE API
     # ==========================================
     async def get_system_update_status(self, request: web.Request) -> web.Response:
-        """Inspect git updates and voice activity to determine if an auto-update is safe."""
+        """Inspect git updates and voice activity to determine if an auto-update is safe (Owner only)."""
+        if self.auth_manager:
+            await self.auth_manager.require_owner(request)
+        else:
+            user = await self._require_authenticated_user(request)
+            from music_bot.config import is_bot_owner
+            if not is_bot_owner(user.get("user_id") or user.get("id") or 0):
+                return json_error("FORBIDDEN", "Only the verified bot owner can inspect system update status.", 403)
         try:
             from music_bot.services.updater_service import MusicAutoUpdater
             git_info = await MusicAutoUpdater.check_git_updates()
@@ -3697,16 +3692,15 @@ class MusicApiRouter:
             return json_error("UPDATE_CHECK_FAILED", str(e), 500)
 
     async def trigger_system_update(self, request: web.Request) -> web.Response:
-        """Trigger git pull and supervisor restart if safe or force requested."""
+        """Trigger git pull and supervisor restart if safe or force requested (Owner only)."""
         try:
-            user = await self._require_authenticated_user(request)
-            is_owner = str(user.get("user_id", "")) in [
-                str(getattr(self.bot, "owner_id", "")),
-                str(os.getenv("BOT_OWNER_ID", "")),
-                str(os.getenv("BOT_OWNER_IDS", "")),
-            ]
-            if not is_owner and not user.get("is_admin", False):
-                return json_error("FORBIDDEN", "Only bot owners or administrators can trigger system updates.", 403)
+            if self.auth_manager:
+                await self.auth_manager.require_owner(request)
+            else:
+                user = await self._require_authenticated_user(request)
+                from music_bot.config import is_bot_owner
+                if not is_bot_owner(user.get("user_id") or user.get("id") or 0):
+                    return json_error("FORBIDDEN", "Only the verified bot owner can trigger system updates.", 403)
 
             body = {}
             try:
