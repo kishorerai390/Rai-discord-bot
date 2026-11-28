@@ -109,6 +109,11 @@ async def _build_settings_embed(bot: commands.Bot, guild: discord.Guild) -> disc
         settings.get("max_queue", voicelink.Config().max_queue),
         settings.get("duplicate_track", True)
     ))
+    embed.add_field(
+        name="🗳️ Vote-Skip Quorum",
+        value=f"`{settings.get('vote_skip_ratio', 50)}%` of active human listeners",
+        inline=True,
+    )
 
     if stage_template := settings.get("stage_announce_template"):
         embed.add_field(name=texts[5], value=f"```{stage_template}```", inline=False)
@@ -185,6 +190,7 @@ class DiscordSettingsHubView(discord.ui.View):
         placeholder="⚙️ Configure Server Music Settings...",
         options=[
             discord.SelectOption(label="Set Default Volume (1-150%)", value="volume", emoji="🔊"),
+            discord.SelectOption(label="Set Vote-Skip Percentage (10-100%)", value="vote_skip_ratio", emoji="🗳️"),
             discord.SelectOption(label="Set Maximum Queue Size", value="max_queue", emoji="📦"),
             discord.SelectOption(label="Toggle Duplicate Track Shield", value="duplicate_track", emoji="🛡️"),
             discord.SelectOption(label="Toggle 24/7 Voice Mode", value="24/7", emoji="📻"),
@@ -198,6 +204,10 @@ class DiscordSettingsHubView(discord.ui.View):
         if choice == "volume":
             return await interaction.response.send_modal(
                 SettingsValueModal(self, "volume", "Set Default Volume", 1, 150)
+            )
+        if choice == "vote_skip_ratio":
+            return await interaction.response.send_modal(
+                SettingsValueModal(self, "vote_skip_ratio", "Set Vote-Skip Threshold (%)", 10, 100)
             )
         if choice == "max_queue":
             return await interaction.response.send_modal(

@@ -1337,7 +1337,8 @@ class Basic(commands.Cog):
             "piano": ("Piano & Ghibli Peace 🎹", "ghibli piano relaxing music live 24/7")
         }
 
-        info = stations.get(station.lower(), stations["lofi"])
+        key = station.strip().lower()
+        info = stations.get(key) or (f"{station.strip()} Radio 📻", f"ytmsearch:{station.strip()} mix")
         player: voicelink.Player = ctx.guild.voice_client
         if not player:
             try:
@@ -1352,8 +1353,14 @@ class Basic(commands.Cog):
         if not tracks:
             return await dispatch_message(ctx, f"⚠️ Unable to connect to radio station `{info[0]}`.")
 
-        track = tracks.tracks[0] if hasattr(tracks, "tracks") and tracks.tracks else (tracks[0] if isinstance(tracks, list) and tracks else tracks)
-        await player.add_track(track, at_front=True)
+        track_list = tracks.tracks if hasattr(tracks, "tracks") and tracks.tracks else (tracks if isinstance(tracks, list) else [tracks])
+        if key in stations:
+            await player.add_track(track_list[0], at_front=True)
+        else:
+            # Custom artist/genre radio: queue up to 5 matching tracks and enable Auto DJ
+            await player.add_track(track_list[:5], at_front=True)
+            player.autoplay = True
+            player.settings["autoplay"] = True
         if not player.is_playing:
             await player.do_next()
 
