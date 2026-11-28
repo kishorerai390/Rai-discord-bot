@@ -2124,7 +2124,19 @@ class Player(VoiceProtocol):
 
                 last_err = sp_err
 
-
+        # Multi-platform search fallback for plain-text queries (ytmsearch -> scsearch)
+        if query and not query.startswith(("http://", "https://")) and not is_spotify:
+            for fallback_type in (SearchType.YOUTUBE_MUSIC, SearchType.SOUNDCLOUD):
+                if fallback_type == search_type:
+                    continue
+                for node in candidates:
+                    try:
+                        tracks = await node.get_tracks(query, requester=requester, search_type=fallback_type)
+                        if tracks:
+                            self._logger.info(f"[ResolverFallback] Resolved '{query}' via {fallback_type.name} on [{node._identifier}]")
+                            return tracks
+                    except Exception:
+                        continue
 
         if last_err:
 
@@ -2723,23 +2735,14 @@ class Player(VoiceProtocol):
 
 
 
-        # If duplicate prevention is enabled and player is actively playing, track active URIs
-
-        duplicate_uris = set()
-
+        # If duplicate prevention is enabled, track active/queued tracks across sources
+        from .duplicate import is_duplicate_track
+        existing_tracks = []
         if duplicate_prevention:
-
-            duplicate_uris = {
-
-                track.uri
-
-                for track in ([self._current] if (self._current and self.is_playing) else []) + list(self.queue._queue)
-
-                if track and getattr(track, "uri", None)
-
-            }
-
-
+            existing_tracks = [
+                t for t in ([self._current] if (self._current and self.is_playing) else []) + list(self.queue._queue)
+                if t is not None
+            ]
 
         position = 0
 
@@ -2747,9 +2750,7 @@ class Player(VoiceProtocol):
 
             for track in raw_tracks:
 
-                uri = getattr(track, "uri", None)
-
-                if uri and uri in duplicate_uris:
+                if duplicate_prevention and is_duplicate_track(track, existing_tracks):
 
                     continue
 
@@ -2759,19 +2760,15 @@ class Player(VoiceProtocol):
 
                 tracks.append(track)
 
-                if uri:
+                if duplicate_prevention:
 
-                    duplicate_uris.add(uri)
+                    existing_tracks.append(track)
 
         else:
 
-            uri = getattr(raw_tracks, "uri", None)
-
-            if uri and uri in duplicate_uris:
+            if duplicate_prevention and is_duplicate_track(raw_tracks, existing_tracks):
 
                 raise DuplicateTrack(self.get_msg("queue.errors.duplicateTrack"))
-
-
 
             self._validate_time(raw_tracks, start_time, end_time)
 
