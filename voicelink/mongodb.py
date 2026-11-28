@@ -114,7 +114,7 @@ class MongoDBHandler:
                 logger.warning("MongoDB client is already initialized. Skipping reinitialization.")
                 return
 
-            logger.debug("Initializing MongoDB client with URI: %s and DB name: %s", uri, db_name)
+            logger.debug("Initializing MongoDB client for DB name: %s", db_name)
 
             try:
                 cls._client = AsyncIOMotorClient(
