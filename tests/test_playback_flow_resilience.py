@@ -240,6 +240,69 @@ async def test_track_exception_keeps_successful_soundcloud_fallback_playing():
     player.do_next.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_track_exception_yt_400_prioritizes_soundcloud_and_sanitizes_stacktrace():
+    """YouTube 400 / All clients failed errors try scsearch first and strip Java stack traces."""
+    bot = MagicMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    player.context.send = AsyncMock()
+
+    failed = MagicMock()
+    failed.title = "Mascara"
+    failed.author = "Vijay Antony"
+    failed._recovered = False
+
+    seen_queries = []
+
+    async def fake_get_tracks(q, requester=None):
+        seen_queries.append(q)
+        return None
+
+    player.get_tracks = AsyncMock(side_effect=fake_get_tracks)
+
+    java_err = (
+        "(yts.version: 1.18.2) All clients failed to load the item. "
+        "Client [ANDROID] failed: Invalid status code for player api response: 400 "
+        "at com.sedmelluq.discord.lavaplayer.tools.io.HttpClientTools.assertSuccessWithContent(HttpClientTools.java:168)"
+    )
+    await listeners.on_voicelink_track_exception(
+        player=player,
+        track=failed,
+        error={"message": java_err},
+    )
+
+    assert seen_queries[0].startswith("scsearch:")
+    player.context.send.assert_awaited_once()
+    sent_msg = player.context.send.await_args.args[0]
+    assert "HttpClientTools" not in sent_msg
+    assert "YouTube stream temporarily unavailable" in sent_msg
+
+
+@pytest.mark.asyncio
+async def test_track_exception_skips_recovery_for_already_recovered_track():
+    """Tracks already marked _recovered=True must not re-enter recovery and loop."""
+    bot = MagicMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    player.context.send = AsyncMock()
+    player.get_tracks = AsyncMock()
+
+    recovered_track = MagicMock()
+    recovered_track.title = "Hey Amigo"
+    recovered_track.author = "Harris Jayaraj"
+    recovered_track._recovered = True
+
+    await listeners.on_voicelink_track_exception(
+        player=player,
+        track=recovered_track,
+        error={"message": "All clients failed to load the item"},
+    )
+
+    player.get_tracks.assert_not_awaited()
+    player.do_next.assert_awaited_once()
+
+
 # =====================================================================
 # 5. Embed URL sanitization preventing scheme 'none'
 # =====================================================================

@@ -91,6 +91,43 @@ async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
 
 
 class Basic(commands.Cog):
+    
+    @commands.hybrid_command(name="exporthistory", description="Export your playback history")
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def exporthistory(self, ctx: commands.Context) -> None:
+        """Export a user's playback history as a DM.
+        The history is retrieved from MongoDB, formatted, and sent privately.
+        If the content is long, it is sent as a text file attachment.
+        """
+        await ctx.defer()
+        # Retrieve raw history entries (stored as encoded track dicts)
+        raw_history = await MongoDBHandler.get_user(ctx.author.id, d_type="history")
+        if not raw_history:
+            embed = discord.Embed(title="No playback history", description="You have no recorded playback history.", color=Config().embed_color)
+            await dispatch_message(ctx, embed=embed, ephemeral=True)
+            return
+        # Decode each entry and build human‑readable lines
+        lines = []
+        for entry in reversed(raw_history):
+            try:
+                track = voicelink.Track.decode(entry)
+                lines.append(f"{track.title} - {track.author} ({track.formatted_length}) {track.uri}")
+            except Exception:
+                # Skip malformed entries
+                continue
+        content = "\n".join(lines)
+        # Send as a DM – file if too long for an embed
+        try:
+            if len(content) > 1900:
+                file_obj = discord.File(StringIO(content), filename="history.txt")
+                await ctx.author.send(file=file_obj, embed=discord.Embed(title="Your playback history", description="File attached.", color=Config().embed_color))
+            else:
+                embed = discord.Embed(title="Your playback history", description=content or "(empty)", color=Config().embed_color)
+                await ctx.author.send(embed=embed)
+            await dispatch_message(ctx, "✅ History sent via DM.", ephemeral=True)
+        except Exception as e:
+            logger.exception("Failed to send history DM", exc_info=e)
+            return await send_localized_message(ctx, f"⚠️ Could not send DM: {e}", ephemeral=True)
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.description = "This category is available to anyone on this server. Voting is required in certain commands."

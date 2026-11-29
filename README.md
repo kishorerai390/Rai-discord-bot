@@ -70,6 +70,8 @@ Auto-DJ      DSP Equalizer   Lyrics View  Guild Settings Incidents   DB Backups
 | `/loop <off|track|queue>` | Set repeat mode for track or entire queue |
 | `/shuffle` | Randomize upcoming playlist tracks |
 | `/clear` | Clear upcoming tracks from the queue |
+| `/exporthistory` | Export your playback history privately via DM |
+| `/settings` | Configure server settings including Vote-Skip Percentage |
 | `/setup` | Quick server audio channel setup wizard |
 
 ---
