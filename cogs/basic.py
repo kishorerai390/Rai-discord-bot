@@ -101,10 +101,14 @@ class Basic(commands.Cog):
         """
         await ctx.defer()
         # Retrieve raw history entries (stored as encoded track dicts)
-        raw_history = await MongoDBHandler.get_user(ctx.author.id, d_type="history")
+        try:
+            raw_history = await MongoDBHandler.get_user(ctx.author.id, d_type="history")
+        except Exception as db_err:
+            logger.warning("Failed to retrieve playback history for user %s: %s", ctx.author.id, db_err)
+            return await dispatch_message(ctx, "⚠️ Playback history is temporarily unavailable. Please try again later.", ephemeral=True)
         if not raw_history:
             embed = discord.Embed(title="No playback history", description="You have no recorded playback history.", color=Config().embed_color)
-            await dispatch_message(ctx, embed=embed, ephemeral=True)
+            await dispatch_message(ctx, content=embed, ephemeral=True)
             return
         # Decode each entry and build human‑readable lines
         lines = []
@@ -1821,6 +1825,72 @@ class Basic(commands.Cog):
 
         player.queue._queue = history_slice + deduped
         await dispatch_message(ctx, f"🧹 Removed **{removed_count}** duplicate track(s) from the queue.", ephemeral=True)
+
+    @commands.hybrid_command(name="playnext", aliases=["pn"])
+    @app_commands.describe(query="Input a track query or URL to insert at the front of the queue.")
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def playnext(self, ctx: commands.Context, *, query: str) -> None:
+        """Load a track and insert it at the front of the upcoming queue."""
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            try:
+                await ctx.defer()
+            except Exception:
+                pass
+
+        player: Optional[voicelink.Player] = getattr(ctx.guild, "voice_client", None)
+        if not player:
+            player = await voicelink.connect_channel(ctx)
+        else:
+            player.context = ctx
+
+        if not player.is_user_join(ctx.author):
+            return await send_localized_message(ctx, "voice.connection.notInChannel", ctx.author.mention, player.channel.mention, ephemeral=True)
+
+        try:
+            tracks = await player.get_tracks(query, requester=ctx.author)
+        except voicelink.TrackLoadError as tle:
+            return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
+        except Exception as e:
+            return await dispatch_message(ctx, f"❌ **Error:** Failed to load track: {e}")
+
+        if not tracks:
+            return await send_localized_message(ctx, "player.errors.noTrackFound")
+
+        selected = tracks.tracks if isinstance(tracks, voicelink.Playlist) else tracks[0]
+        await player.add_track(selected, at_front=True)
+        if not player.is_playing:
+            await player.do_next()
+
+        title = getattr(selected, "title", None) or getattr(tracks, "name", query)
+        await dispatch_message(ctx, f"⏭️ Queued **{title}** to play next!")
+
+    @commands.hybrid_command(name="nodehealth", aliases=["nodes"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def nodehealth(self, ctx: commands.Context) -> None:
+        """Display Lavalink node connection status, latency, and active players."""
+        nodes = list(getattr(voicelink.NodePool, "_nodes", {}).values())
+        if not nodes:
+            return await dispatch_message(ctx, "⚠️ No Lavalink nodes are currently registered.", ephemeral=True)
+
+        lines = []
+        for node in nodes:
+            ident = getattr(node, "_identifier", "unknown")
+            connected = getattr(node, "is_connected", False)
+            healthy = getattr(node, "is_healthy", True)
+            latency = getattr(node, "latency", None)
+            if latency is None:
+                latency = getattr(node, "latency_ms", None)
+            lat_text = f"{latency:.0f}ms" if isinstance(latency, (int, float)) else "n/a"
+            players_count = len(getattr(node, "_players", {}) or {})
+            status_icon = "🟢" if (connected and healthy) else ("🟡" if connected else "🔴")
+            lines.append(f"{status_icon} **{ident}** — Latency: `{lat_text}` • Players: `{players_count}`")
+
+        embed = discord.Embed(
+            title="🛰️ Lavalink Node Health",
+            description="\n".join(lines),
+            color=Config().embed_color,
+        )
+        await dispatch_message(ctx, content=embed, ephemeral=True)
 
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Basic(bot))

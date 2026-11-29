@@ -112,3 +112,13 @@ async def test_exporthistory_dm_forbidden_handled(basic_cog, mock_ctx, mock_disp
             assert mock_dispatch.called
             sent_text = mock_dispatch.await_args.args[1] if len(mock_dispatch.await_args.args) > 1 else ""
             assert "Could not send DM" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_exporthistory_db_unavailable_handled(basic_cog, mock_ctx, mock_dispatch):
+    with patch("voicelink.MongoDBHandler.get_user", AsyncMock(side_effect=ConnectionError("DB offline"))):
+        await basic_cog.exporthistory.callback(basic_cog, mock_ctx)
+        mock_ctx.author.send.assert_not_awaited()
+        assert mock_dispatch.called
+        sent_text = mock_dispatch.await_args.args[1] if len(mock_dispatch.await_args.args) > 1 else ""
+        assert "temporarily unavailable" in sent_text

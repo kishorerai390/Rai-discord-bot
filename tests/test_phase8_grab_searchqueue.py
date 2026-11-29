@@ -113,3 +113,52 @@ async def test_removedupes_clears_duplicates_preserving_order(monkeypatch):
     ctx.response.send_message = AsyncMock()
     await Basic.removedupes.callback(cog, ctx)
     assert "No duplicate tracks found" in ctx.response.send_message.call_args.kwargs["content"]
+
+
+@pytest.mark.asyncio
+async def test_playnext_inserts_track_at_front(monkeypatch):
+    """Verify /playnext calls player.add_track with at_front=True."""
+    from cogs.basic import Basic
+    from voicelink.mongodb import MongoDBHandler
+
+    monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={}))
+
+    cog = Basic(bot=MagicMock())
+    track = MagicMock(title="Priority Song", author="Artist")
+    player = MagicMock()
+    player.is_user_join.return_value = True
+    player.is_playing = True
+    player.get_tracks = AsyncMock(return_value=[track])
+    player.add_track = AsyncMock(return_value=1)
+
+    ctx = MagicMock()
+    ctx.interaction = None
+    ctx.guild = MagicMock(id=1, voice_client=player)
+    ctx.response.send_message = AsyncMock()
+
+    await Basic.playnext.callback(cog, ctx, query="priority song")
+    player.add_track.assert_awaited_once_with(track, at_front=True)
+    assert "Priority Song" in ctx.response.send_message.call_args.kwargs["content"]
+
+
+@pytest.mark.asyncio
+async def test_nodehealth_reports_nodes(monkeypatch):
+    """Verify /nodehealth reports registered Lavalink nodes."""
+    from cogs.basic import Basic
+    from voicelink.mongodb import MongoDBHandler
+    import voicelink
+
+    monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={}))
+    node_ok = MagicMock(_identifier="SERENETIA_V4", is_connected=True, is_healthy=True, latency=42.0, _players={1: MagicMock()})
+    monkeypatch.setattr(voicelink.NodePool, "_nodes", {"SERENETIA_V4": node_ok})
+
+    cog = Basic(bot=MagicMock())
+    ctx = MagicMock()
+    ctx.interaction = None
+    ctx.guild = MagicMock(id=1)
+    ctx.response.send_message = AsyncMock()
+
+    await Basic.nodehealth.callback(cog, ctx)
+    embed = ctx.response.send_message.call_args.kwargs["embed"]
+    assert "SERENETIA_V4" in embed.description
+    assert "42ms" in embed.description

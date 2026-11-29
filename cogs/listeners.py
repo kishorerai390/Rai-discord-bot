@@ -394,8 +394,10 @@ class Listeners(commands.Cog):
                 try:
                     from music_bot.services.resolver_service import AudioResolver
                     res_list = await AudioResolver.search(base_q, limit=1)
-                    if res_list and res_list[0].get("url"):
-                        direct_tracks = await player.get_tracks(res_list[0]["url"], requester=getattr(track, "requester", None))
+                    if res_list:
+                        candidate_url = res_list[0].get("stream_url") or res_list[0].get("url")
+                        if candidate_url:
+                            direct_tracks = await player.get_tracks(candidate_url, requester=getattr(track, "requester", None))
                         if direct_tracks:
                             d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
                             d_trk._recovered = True
@@ -683,8 +685,10 @@ class Listeners(commands.Cog):
                 try:
                     from music_bot.services.resolver_service import AudioResolver
                     res_list = await AudioResolver.search(base_q, limit=1)
-                    if res_list and res_list[0].get("url"):
-                        direct_tracks = await player.get_tracks(res_list[0]["url"], requester=getattr(track, "requester", None))
+                    if res_list:
+                        candidate_url = res_list[0].get("stream_url") or res_list[0].get("url")
+                        if candidate_url:
+                            direct_tracks = await player.get_tracks(candidate_url, requester=getattr(track, "requester", None))
                         if direct_tracks:
                             d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
                             d_trk._recovered = True

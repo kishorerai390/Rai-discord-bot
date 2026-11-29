@@ -60,6 +60,7 @@ Auto-DJ      DSP Equalizer   Lyrics View  Guild Settings Incidents   DB Backups
 | Command | Description |
 | :--- | :--- |
 | `/play <query>` | Play a track from YouTube, Spotify, or audio URL |
+| `/playnext <query>` | Insert a track at the front of the queue |
 | `/pause` / `/resume` | Pause or resume current playback |
 | `/skip` | Skip the current track |
 | `/queue` | View the upcoming playlist and pagination |
@@ -73,6 +74,7 @@ Auto-DJ      DSP Equalizer   Lyrics View  Guild Settings Incidents   DB Backups
 | `/clear` | Clear upcoming tracks from the queue |
 | `/exporthistory` | Export your playback history privately via DM |
 | `/settings` | Configure server settings including Vote-Skip Percentage |
+| `/nodehealth` | Check Lavalink node status, latency, and player count |
 | `/setup` | Quick server audio channel setup wizard |
 
 ---
