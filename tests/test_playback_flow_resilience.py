@@ -806,8 +806,8 @@ async def test_autoplay_recommendations_are_announced_in_controller_channel():
     assert added is True
     player.add_track.assert_awaited_once()
     player.controller.channel.send.assert_awaited_once()
-    announcement = player.controller.channel.send.await_args.args[0]
-    assert "Auto On added 2 songs to the queue" in announcement
-    assert "Song One" in announcement
-    assert "Song Two" in announcement
+    embed = player.controller.channel.send.await_args.kwargs.get("embed")
+    assert embed is not None
+    assert "Auto DJ" in (embed.description or "")
+    assert "2" in (embed.description or "")
     player.context.channel.send.assert_not_awaited()

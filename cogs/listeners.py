@@ -306,8 +306,6 @@ class Listeners(commands.Cog):
             return
 
         if getattr(track, "_recovered", False) and reason in ("loadFailed", "replaced", "stopped"):
-            if reason != "replaced":
-                await player.do_next()
             return
 
         try:
