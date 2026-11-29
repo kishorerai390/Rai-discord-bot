@@ -132,6 +132,23 @@ class RaiCommunityOSServer:
         from music_bot.services.resolver_service import get_cookie_diagnostics
         cookie_diag = get_cookie_diagnostics()
 
+        try:
+            from voicelink.pool import NodePool
+            nodes = list(getattr(NodePool, "_nodes", {}).values())
+        except Exception:
+            nodes = []
+        lavalink_diag = {
+            "nodes_total": len(nodes),
+            "nodes_connected": sum(1 for n in nodes if getattr(n, "is_connected", False)),
+            "nodes": {
+                getattr(n, "_identifier", "unknown"): {
+                    "connected": bool(getattr(n, "is_connected", False)),
+                    "healthy": bool(getattr(n, "is_healthy", True)),
+                }
+                for n in nodes
+            },
+        }
+
         return web.json_response({
             "status": "healthy",
             "bot_name": "Rem",
@@ -159,6 +176,7 @@ class RaiCommunityOSServer:
                 "status": "connected" if bool(self.db) else "disconnected",
                 "wal_mode": True,
             },
+            "lavalink": lavalink_diag,
             "checkpoint": {
                 "verified_branch": "checkpoint-pre-phase1",
                 "base_commit": "98a62bfaf1f632fa2ea83a1a796f5b47bb3e08da",

@@ -1,0 +1,51 @@
+name: Bot Tests & Cog Smoke Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  bot-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest pytest-asyncio
+      - name: Verify all cogs load cleanly
+        run: |
+          python - << 'EOF'
+          import asyncio, os, discord
+          from discord.ext import commands
+
+          async def main():
+              bot = commands.Bot(command_prefix="?", intents=discord.Intents.default(), help_command=None)
+              await bot._async_setup_hook()
+              for m in sorted(os.listdir("cogs")):
+                  if m.endswith(".py"):
+                      await bot.load_extension(f"cogs.{m[:-3]}")
+              print("Loaded cogs cleanly. Tree commands:", len(bot.tree.get_commands()))
+
+          asyncio.run(main())
+          EOF
+      - name: Run active music & command tests
+        run: |
+          python -m pytest -q \
+            tests/test_exporthistory.py \
+            tests/test_phase8_grab_searchqueue.py \
+            tests/test_phase6_dedupe_session.py \
+            tests/test_playback_flow_resilience.py \
+            tests/test_youtube_playback_resilience.py \
+            tests/test_skip_loop_and_listener_repair.py \
+            tests/test_spotify_production_lookup_and_playback.py
