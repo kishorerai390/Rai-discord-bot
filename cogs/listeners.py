@@ -235,13 +235,23 @@ class Listeners(commands.Cog):
         """Announce active track with interactive music player controller, and update bot & voice status."""
         try:
             if track and getattr(player, "context", None) and hasattr(player.context, "send"):
-                try:
-                    clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
-                    await player.context.send(
-                        f"🎶 **Now Playing:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
-                    )
-                except Exception:
-                    pass
+                announce_key = (
+                    getattr(track, "title", None),
+                    getattr(track, "uri", None) or getattr(track, "track_id", None),
+                )
+                now = time.time()
+                last_key = getattr(player, "_last_announced_key", None)
+                last_ts = getattr(player, "_last_announced_ts", 0.0)
+                if announce_key != last_key or (now - last_ts) > 15.0:
+                    player._last_announced_key = announce_key
+                    player._last_announced_ts = now
+                    try:
+                        clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
+                        await player.context.send(
+                            f"🎶 **Now Playing:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
+                        )
+                    except Exception:
+                        pass
 
             # 1. Post/repost the interactive music controller with playback buttons and track card
             if hasattr(player, "invoke_controller"):

@@ -811,3 +811,28 @@ async def test_autoplay_recommendations_are_announced_in_controller_channel():
     assert "Auto DJ" in (embed.description or "")
     assert "2" in (embed.description or "")
     player.context.channel.send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_on_voicelink_track_start_deduplicates_rapid_now_playing():
+    """Repeated TrackStartEvent for the same track within 15s must not spam Now Playing."""
+    bot = MagicMock()
+    bot.change_presence = AsyncMock()
+    bot.http = MagicMock()
+    bot.http.request = AsyncMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    player.context.send = AsyncMock()
+    player.invoke_controller = AsyncMock()
+
+    track = MagicMock()
+    track.title = "Hey Amigo"
+    track.author = "Harris Jayaraj"
+    track.uri = "https://open.spotify.com/track/6YNh7d9B3Jlwlzkvq2MMbb"
+    track.formatted_length = "04:34"
+    track.track_id = "trk_1"
+
+    await listeners.on_voicelink_track_start(player, track)
+    await listeners.on_voicelink_track_start(player, track)
+
+    player.context.send.assert_awaited_once()
