@@ -91,6 +91,43 @@ async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
 
 
 class Basic(commands.Cog):
+    
+    @commands.hybrid_command(name="exporthistory", description="Export your playback history")
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def exporthistory(self, ctx: commands.Context) -> None:
+        """Export a user's playback history as a DM.
+        The history is retrieved from MongoDB, formatted, and sent privately.
+        If the content is long, it is sent as a text file attachment.
+        """
+        await ctx.defer()
+        # Retrieve raw history entries (stored as encoded track dicts)
+        raw_history = await MongoDBHandler.get_user(ctx.author.id, d_type="history")
+        if not raw_history:
+            embed = discord.Embed(title="No playback history", description="You have no recorded playback history.", color=Config().embed_color)
+            await dispatch_message(ctx, embed=embed, ephemeral=True)
+            return
+        # Decode each entry and build human‑readable lines
+        lines = []
+        for entry in reversed(raw_history):
+            try:
+                track = voicelink.Track.decode(entry)
+                lines.append(f"{track.title} - {track.author} ({track.formatted_length}) {track.uri}")
+            except Exception:
+                # Skip malformed entries
+                continue
+        content = "\n".join(lines)
+        # Send as a DM – file if too long for an embed
+        try:
+            if len(content) > 1900:
+                file_obj = discord.File(StringIO(content), filename="history.txt")
+                await ctx.author.send(file=file_obj, embed=discord.Embed(title="Your playback history", description="File attached.", color=Config().embed_color))
+            else:
+                embed = discord.Embed(title="Your playback history", description=content or "(empty)", color=Config().embed_color)
+                await ctx.author.send(embed=embed)
+            await dispatch_message(ctx, "✅ History sent via DM.", ephemeral=True)
+        except Exception as e:
+            logger.exception("Failed to send history DM", exc_info=e)
+            return await send_localized_message(ctx, f"⚠️ Could not send DM: {e}", ephemeral=True)
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.description = "This category is available to anyone on this server. Voting is required in certain commands."
@@ -1669,6 +1706,86 @@ class Basic(commands.Cog):
         embed.add_field(name="🕒 Played History", value=f"`{history_count}` track(s)", inline=True)
         embed.add_field(name="⚙️ Modes", value=f"Auto DJ: `{autoplay_state}`\n24/7: `{mode_247}`\nVote-Skip: `{quorum}%`", inline=True)
         embed.add_field(name="🎛️ Active DSP Filters", value=filters_text, inline=True)
+
+        await dispatch_message(ctx, content=embed, ephemeral=True)
+
+    @commands.hybrid_command(name="grab", aliases=["bookmark", "savetrack"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def grab(self, ctx: commands.Context) -> None:
+        """Bookmark the currently playing track by sending its details to your DMs."""
+        player: Optional[voicelink.Player] = getattr(ctx.guild, "voice_client", None)
+        curr = getattr(player, "current", None) if player else None
+        if not player or not curr:
+            return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+
+        duration = "🔴 LIVE" if getattr(curr, "is_stream", False) else format_ms(getattr(curr, "length", 0) or 0)
+        uri = getattr(curr, "uri", None) or ""
+        title_line = f"[{curr.title}]({uri})" if uri else f"**{curr.title}**"
+
+        embed = discord.Embed(
+            title="🔖 Saved Track Bookmark",
+            description=(
+                f"{title_line}\n"
+                f"**Artist:** `{getattr(curr, 'author', 'Unknown')}`\n"
+                f"**Duration:** `{duration}`\n"
+                f"**Server:** {ctx.guild.name}"
+            ),
+            color=voicelink.Config().embed_color,
+        )
+        if getattr(curr, "thumbnail", None):
+            embed.set_thumbnail(url=curr.thumbnail)
+
+        try:
+            await ctx.author.send(embed=embed)
+            await dispatch_message(ctx, f"📬 Sent **{curr.title}** to your DMs!", ephemeral=True)
+        except (discord.Forbidden, discord.HTTPException):
+            await dispatch_message(
+                ctx,
+                content=embed,
+                ephemeral=True,
+            )
+
+    @commands.hybrid_command(name="searchqueue", aliases=["qfind", "findqueue"])
+    @app_commands.describe(query="Title or artist keyword to search in the upcoming queue.")
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def searchqueue(self, ctx: commands.Context, *, query: str) -> None:
+        """Search the upcoming queue by title or artist."""
+        player: Optional[voicelink.Player] = getattr(ctx.guild, "voice_client", None)
+        if not player:
+            return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+
+        needle = query.strip().casefold()
+        if not needle:
+            return await dispatch_message(ctx, "⚠️ Please provide a search keyword.", ephemeral=True)
+
+        pos = getattr(player.queue, "_position", 0)
+        upcoming = list(player.queue._queue[pos:])
+        matches = []
+        for idx, track in enumerate(upcoming, start=1):
+            title = str(getattr(track, "title", ""))
+            author = str(getattr(track, "author", ""))
+            if needle in title.casefold() or needle in author.casefold():
+                matches.append((idx, track))
+
+        if not matches:
+            return await dispatch_message(ctx, f"🔍 No tracks matching **{query}** found in the upcoming queue.", ephemeral=True)
+
+        lines = []
+        for idx, track in matches[:15]:
+            dur = "LIVE" if getattr(track, "is_stream", False) else format_ms(getattr(track, "length", 0) or 0)
+            req = getattr(track, "requester", None)
+            req_text = getattr(req, "mention", str(req)) if req else "Unknown"
+            lines.append(f"`#{idx}` **[{track.title}]({getattr(track, 'uri', '')})** — `{dur}` • {req_text}")
+
+        embed = discord.Embed(
+            title=f"🔍 Queue Search: {query}",
+            description="\n".join(lines),
+            color=voicelink.Config().embed_color,
+        )
+        if len(matches) > 15:
+            embed.set_footer(text=f"Showing first 15 of {len(matches)} matching track(s)")
+        else:
+            embed.set_footer(text=f"{len(matches)} matching track(s) found")
 
         await dispatch_message(ctx, content=embed, ephemeral=True)
 

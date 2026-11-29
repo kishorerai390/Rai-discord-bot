@@ -330,7 +330,7 @@ class Listeners(commands.Cog):
         if reason == "loadFailed":
             func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting cluster stream recovery.")
             track_key = id(track) if track else None
-            if track and track_key not in self._recovery_attempted:
+            if track and not getattr(track, "_recovered", False) and track_key not in self._recovery_attempted:
                 if len(self._recovery_attempted) > 2048:
                     self._recovery_attempted.clear()
                 self._recovery_attempted.add(track_key)
@@ -602,7 +602,7 @@ class Listeners(commands.Cog):
         track_key = id(track) if track else None
         recovered = False
 
-        if track and track_key not in self._recovery_attempted:
+        if track and not getattr(track, "_recovered", False) and track_key not in self._recovery_attempted:
             if len(self._recovery_attempted) > 2048:
                 self._recovery_attempted.clear()
             self._recovery_attempted.add(track_key)
@@ -636,7 +636,23 @@ class Listeners(commands.Cog):
             author = getattr(track, "author", "")
             base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
 
-            queries = [f"ytmsearch:{base_q}", f"ytsearch:{base_q}", f"scsearch:{base_q}"]
+            raw_err = error.get("message", "") if isinstance(error, dict) else str(error or "")
+            raw_err_lower = raw_err.lower()
+            is_yt_client_error = any(
+                token in raw_err_lower
+                for token in (
+                    "all clients failed",
+                    "allclientsfailedexception",
+                    "player api response: 400",
+                    "sign in",
+                    "403",
+                    "youtube",
+                )
+            )
+            if is_yt_client_error:
+                queries = [f"scsearch:{base_q}", f"ytmsearch:{base_q}", f"ytsearch:{base_q}"]
+            else:
+                queries = [f"ytmsearch:{base_q}", f"ytsearch:{base_q}", f"scsearch:{base_q}"]
 
             for recovery_query in queries:
                 func.logger.info(f"[Recovery] Attempting stream recovery for '{getattr(track, 'title', '')}' via {recovery_query}")
@@ -677,6 +693,11 @@ class Listeners(commands.Cog):
 
         if getattr(player, "context", None):
             err_msg = error.get('message', 'Audio stream error') if isinstance(error, dict) else str(error)
+            err_msg = re.split(r'\s+at\s+[a-zA-Z0-9_$.]+\(', err_msg, maxsplit=1)[0].strip()
+            if "all clients failed" in err_msg.lower() or "player api response: 400" in err_msg.lower():
+                err_msg = "YouTube stream temporarily unavailable (HTTP 400)"
+            elif len(err_msg) > 180:
+                err_msg = err_msg[:177].rstrip() + "..."
             try:
                 await player.context.send(f"⚠️ {err_msg}. The next song will begin shortly.")
             except Exception:
