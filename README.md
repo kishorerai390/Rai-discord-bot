@@ -69,6 +69,7 @@ Auto-DJ      DSP Equalizer   Lyrics View  Guild Settings Incidents   DB Backups
 | `/247` | Toggle 24/7 voice channel stay mode (Premium) |
 | `/loop <off|track|queue>` | Set repeat mode for track or entire queue |
 | `/shuffle` | Randomize upcoming playlist tracks |
+| `/removedupes` | Remove duplicate tracks from the upcoming queue |
 | `/clear` | Clear upcoming tracks from the queue |
 | `/exporthistory` | Export your playback history privately via DM |
 | `/settings` | Configure server settings including Vote-Skip Percentage |

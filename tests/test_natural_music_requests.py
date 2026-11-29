@@ -23,6 +23,9 @@ import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+pytest.importorskip("cogs.music", reason="Legacy cogs.music module removed in Vocard rewrite")
+
 import discord
 
 from cogs.music import GuildMusicPlayer, MusicCog, Song

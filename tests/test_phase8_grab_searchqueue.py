@@ -79,3 +79,37 @@ async def test_searchqueue_finds_matching_positions(monkeypatch):
     ctx.response.send_message = AsyncMock()
     await Basic.searchqueue.callback(cog, ctx, query="nonexistent")
     assert "No tracks matching **nonexistent**" in ctx.response.send_message.call_args.kwargs["content"]
+
+
+@pytest.mark.asyncio
+async def test_removedupes_clears_duplicates_preserving_order(monkeypatch):
+    """Verify /removedupes removes duplicate upcoming tracks and keeps the first occurrence."""
+    from cogs.basic import Basic
+    from voicelink.mongodb import MongoDBHandler
+
+    monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={}))
+
+    cog = Basic(bot=MagicMock())
+    played = MagicMock(title="Played", author="A", uri="https://example.com/1")
+    t1 = MagicMock(title="Song One", author="Artist A", uri="https://example.com/1")
+    t2 = MagicMock(title="Song Two", author="Artist B", uri="https://example.com/2")
+    t3_dup = MagicMock(title="Song One", author="Artist A", uri="https://example.com/1")
+
+    player = MagicMock()
+    player.is_privileged.return_value = True
+    player.queue = MagicMock()
+    player.queue._position = 1
+    player.queue._queue = [played, t1, t2, t3_dup]
+
+    ctx = MagicMock()
+    ctx.interaction = None
+    ctx.guild = MagicMock(id=1, voice_client=player)
+    ctx.response.send_message = AsyncMock()
+
+    await Basic.removedupes.callback(cog, ctx)
+    assert player.queue._queue == [played, t1, t2]
+    assert "Removed **1** duplicate track(s)" in ctx.response.send_message.call_args.kwargs["content"]
+
+    ctx.response.send_message = AsyncMock()
+    await Basic.removedupes.callback(cog, ctx)
+    assert "No duplicate tracks found" in ctx.response.send_message.call_args.kwargs["content"]

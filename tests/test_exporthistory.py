@@ -70,3 +70,45 @@ async def test_exporthistory_with_history(basic_cog, mock_ctx, mock_dispatch):
             mock_ctx.author.send.assert_awaited()
             # Also dispatch_message should have been called to acknowledge the command
             assert mock_dispatch.called
+
+
+@pytest.mark.asyncio
+async def test_exporthistory_long_history_sends_file(basic_cog, mock_ctx, mock_dispatch):
+    long_title = "A" * 120
+    sample_tracks = [
+        {
+            "title": f"{long_title} {i}",
+            "author": "Artist",
+            "formatted_length": "03:00",
+            "uri": f"https://www.youtube.com/watch?v=id{i}",
+        }
+        for i in range(25)
+    ]
+
+    with patch("voicelink.MongoDBHandler.get_user", AsyncMock(return_value=sample_tracks)):
+        with patch("voicelink.Track.decode", side_effect=lambda entry: MagicMock(**entry)):
+            await basic_cog.exporthistory.callback(basic_cog, mock_ctx)
+            mock_ctx.author.send.assert_awaited_once()
+            send_kwargs = mock_ctx.author.send.await_args.kwargs
+            assert "file" in send_kwargs
+            assert send_kwargs["file"].filename == "history.txt"
+            assert mock_dispatch.called
+
+
+@pytest.mark.asyncio
+async def test_exporthistory_dm_forbidden_handled(basic_cog, mock_ctx, mock_dispatch):
+    import discord
+    sample_track = {
+        "title": "Sample Song",
+        "author": "Artist",
+        "formatted_length": "03:00",
+        "uri": "https://www.youtube.com/watch?v=abc123",
+    }
+    mock_ctx.author.send = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "Cannot send messages to this user"))
+
+    with patch("voicelink.MongoDBHandler.get_user", AsyncMock(return_value=[sample_track])):
+        with patch("voicelink.Track.decode", return_value=MagicMock(**sample_track)):
+            await basic_cog.exporthistory.callback(basic_cog, mock_ctx)
+            assert mock_dispatch.called
+            sent_text = mock_dispatch.await_args.args[1] if len(mock_dispatch.await_args.args) > 1 else ""
+            assert "Could not send DM" in sent_text

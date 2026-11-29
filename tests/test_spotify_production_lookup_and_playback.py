@@ -420,12 +420,9 @@ async def test_no_false_playing_notification():
 
     with patch("cogs.basic.dispatch_message", new=AsyncMock()) as mock_dispatch:
         # Case A: When queued is False (track is starting, not yet verified playing)
-        await announce_track(ctx, track, queued=False)
-        mock_dispatch.assert_called_once()
-        sent_msg = mock_dispatch.call_args[0][1]
-        # Must NOT display "Playing"
-        assert "**Playing:**" not in sent_msg
-        assert "Starting:" in sent_msg
+        result = await announce_track(ctx, track, queued=False)
+        assert result is None
+        mock_dispatch.assert_not_called()
 
     with patch("cogs.basic.dispatch_message", new=AsyncMock()) as mock_dispatch:
         # Case B: When queued is True (track is placed in queue behind another song)

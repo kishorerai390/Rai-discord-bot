@@ -127,7 +127,7 @@ class Basic(commands.Cog):
             await dispatch_message(ctx, "✅ History sent via DM.", ephemeral=True)
         except Exception as e:
             logger.exception("Failed to send history DM", exc_info=e)
-            return await send_localized_message(ctx, f"⚠️ Could not send DM: {e}", ephemeral=True)
+            return await dispatch_message(ctx, f"⚠️ Could not send DM: {e}", ephemeral=True)
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.description = "This category is available to anyone on this server. Voting is required in certain commands."
@@ -1788,6 +1788,39 @@ class Basic(commands.Cog):
             embed.set_footer(text=f"{len(matches)} matching track(s) found")
 
         await dispatch_message(ctx, content=embed, ephemeral=True)
+
+    @commands.hybrid_command(name="removedupes", aliases=["dedupe", "rmdupes"])
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def removedupes(self, ctx: commands.Context) -> None:
+        """Remove duplicate tracks from the upcoming queue while keeping the first occurrence."""
+        player: Optional[voicelink.Player] = getattr(ctx.guild, "voice_client", None)
+        if not player:
+            return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+        if not player.is_privileged(ctx.author):
+            return await send_localized_message(ctx, "permissions.missingPosition", ephemeral=True)
+
+        pos = getattr(player.queue, "_position", 0)
+        history_slice = list(player.queue._queue[:pos])
+        upcoming = list(player.queue._queue[pos:])
+        seen = set()
+        deduped = []
+        for track in upcoming:
+            key = (
+                str(getattr(track, "uri", "") or "").strip(),
+                str(getattr(track, "title", "") or "").strip().casefold(),
+                str(getattr(track, "author", "") or "").strip().casefold(),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append(track)
+
+        removed_count = len(upcoming) - len(deduped)
+        if removed_count == 0:
+            return await dispatch_message(ctx, "✅ No duplicate tracks found in the upcoming queue.", ephemeral=True)
+
+        player.queue._queue = history_slice + deduped
+        await dispatch_message(ctx, f"🧹 Removed **{removed_count}** duplicate track(s) from the queue.", ephemeral=True)
 
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Basic(bot))

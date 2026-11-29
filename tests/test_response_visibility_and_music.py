@@ -14,6 +14,9 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 
+import pytest
+pytest.importorskip("cogs.music", reason="Legacy cogs.music module removed in Vocard rewrite")
+
 from utils.interaction_reliability import (
     InteractionResponseManager,
     PUBLIC_COMMANDS,

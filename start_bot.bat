@@ -3,10 +3,13 @@ title Rem Launcher 🎧💜
 echo ========================================================
 echo        Starting Lavalink v4.2.2 Audio Server...
 echo ========================================================
-start "Lavalink Server" /d "F:\Bot-Staging\lavalink" java -jar Lavalink.jar
-
-echo Waiting for Lavalink to initialize...
-timeout /t 5 /nobreak >nul
+if exist "%~dp0lavalink\Lavalink.jar" (
+    start "Lavalink Server" /d "%~dp0lavalink" java -jar Lavalink.jar
+    echo Waiting for Lavalink to initialize...
+    timeout /t 5 /nobreak >nul
+) else (
+    echo [Rem Launcher] Local Lavalink.jar not found; using configured remote nodes.
+)
 
 :bot_loop
 echo ========================================================
@@ -21,7 +24,7 @@ if %EXIT_CODE% EQU 42 (
     echo  [Rem AutoUpdater] Code update / restart requested (Code 42)
     echo  Pulling latest updates from GitHub...
     echo ========================================================
-    git pull origin feature/vocard-bot
+    git pull origin main
     echo Checking Python dependencies...
     pip install -r requirements.txt --quiet
     echo Restarting Rem Bot...
