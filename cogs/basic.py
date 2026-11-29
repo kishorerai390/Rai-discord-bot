@@ -296,7 +296,14 @@ class Basic(commands.Cog):
             tracks = await player.get_tracks(query, requester=ctx.author)
         except voicelink.TrackLoadError as tle:
             logger.warning(f"[PlayCommand] Track load error for '{query}': {tle}")
-            return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
+            tracks = None
+            if not url(query) and not query.startswith(("scsearch:", "ytsearch:", "ytmsearch:")):
+                try:
+                    tracks = await player.get_tracks(f"scsearch:{query}", requester=ctx.author)
+                except Exception:
+                    tracks = None
+            if not tracks:
+                return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
         except Exception as e:
             logger.error(f"[PlayCommand] Failed to resolve query '{query}': {e}", exc_info=True)
             return await dispatch_message(ctx, f"❌ **Error:** Failed to load track: {e}")
@@ -478,7 +485,14 @@ class Basic(commands.Cog):
             tracks = await player.get_tracks(query, requester=ctx.author)
         except voicelink.TrackLoadError as tle:
             logger.warning(f"[PlayCommand] Track load error for '{query}': {tle}")
-            return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
+            tracks = None
+            if not url(query) and not query.startswith(("scsearch:", "ytsearch:", "ytmsearch:")):
+                try:
+                    tracks = await player.get_tracks(f"scsearch:{query}", requester=ctx.author)
+                except Exception:
+                    tracks = None
+            if not tracks:
+                return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
         except Exception as e:
             logger.error(f"[PlayCommand] Failed to resolve query '{query}': {e}", exc_info=True)
             return await dispatch_message(ctx, f"❌ **Error:** Failed to load track: {e}")

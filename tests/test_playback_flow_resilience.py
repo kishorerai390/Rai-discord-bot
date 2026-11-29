@@ -273,6 +273,7 @@ async def test_track_exception_yt_400_prioritizes_soundcloud_and_sanitizes_stack
     )
 
     assert seen_queries[0].startswith("scsearch:")
+    assert getattr(player._node, "_last_error_time", 0.0) > 0.0
     player.context.send.assert_awaited_once()
     sent_msg = player.context.send.await_args.args[0]
     assert "HttpClientTools" not in sent_msg

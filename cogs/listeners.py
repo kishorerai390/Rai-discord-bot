@@ -609,6 +609,8 @@ class Listeners(commands.Cog):
     async def on_voicelink_track_exception(self, player: voicelink.Player, track, error: dict):
         """Recover a failed track without immediately advancing past the fallback."""
         import re
+        if getattr(player, "_node", None) is not None:
+            player._node._last_error_time = time.time()
         track_key = id(track) if track else None
         recovered = False
 

@@ -162,3 +162,42 @@ async def test_nodehealth_reports_nodes(monkeypatch):
     embed = ctx.response.send_message.call_args.kwargs["embed"]
     assert "SERENETIA_V4" in embed.description
     assert "42ms" in embed.description
+
+
+@pytest.mark.asyncio
+async def test_play_falls_back_to_soundcloud_on_track_load_error(monkeypatch):
+    """Verify /play retries with scsearch: when initial text lookup raises TrackLoadError."""
+    from cogs.basic import Basic
+    from voicelink.mongodb import MongoDBHandler
+    import voicelink
+
+    monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={}))
+
+    cog = Basic(bot=MagicMock())
+    sc_track = MagicMock(title="Fallback Song", author="SC Artist", uri="https://soundcloud.com/a/b", formatted_length="03:20", length=200000, is_stream=False)
+    player = MagicMock()
+    player.is_user_join.return_value = True
+    player.is_playing = True
+    player.add_track = AsyncMock(return_value=1)
+
+    calls = []
+
+    async def fake_get_tracks(q, requester=None):
+        calls.append(q)
+        if not q.startswith("scsearch:"):
+            raise voicelink.TrackLoadError("YouTube 400")
+        return [sc_track]
+
+    player.get_tracks = AsyncMock(side_effect=fake_get_tracks)
+
+    ctx = MagicMock()
+    ctx.interaction = None
+    ctx.guild = MagicMock(id=1, voice_client=player)
+    ctx.guild.me = MagicMock()
+    ctx.guild.me.voice = MagicMock(channel=MagicMock(id=10))
+    ctx.author = MagicMock(voice=MagicMock(channel=ctx.guild.me.voice.channel))
+    ctx.response.send_message = AsyncMock()
+
+    await Basic.play.callback(cog, ctx, query="my song")
+    assert calls == ["my song", "scsearch:my song"]
+    player.add_track.assert_awaited_once()
