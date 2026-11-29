@@ -43,6 +43,7 @@ jobs:
         run: |
           python -m pytest -q \
             tests/test_exporthistory.py \
+            tests/test_cooldowns.py \
             tests/test_phase8_grab_searchqueue.py \
             tests/test_phase6_dedupe_session.py \
             tests/test_playback_flow_resilience.py \

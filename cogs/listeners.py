@@ -49,6 +49,7 @@ class Listeners(commands.Cog):
         # reconnect attempts until the process restarts with corrected credentials.
         self._node_auth_failures: set[str] = set()
         self._node_connecting: set[str] = set()
+        self._last_render_keepalive: float = 0.0
 
         bot.loop.create_task(self.start_nodes())
         bot.loop.create_task(self.restore_last_session_players())
@@ -100,10 +101,35 @@ class Listeners(commands.Cog):
                             and node._websocket.closed):
                         func.logger.info(f"[Watchdog] Attempting reconnection for offline node [{node._identifier}]...")
                         self.bot.loop.create_task(node.connect())
+                # 3. Render free-tier Lavalink keep-alive ping every 10 minutes
+                now_ts = time.time()
+                if now_ts - getattr(self, "_last_render_keepalive", 0.0) >= 600:
+                    self._last_render_keepalive = now_ts
+                    self.bot.loop.create_task(self._ping_render_nodes(cfg_nodes))
             except Exception as e:
                 func.logger.debug(f"[Watchdog] Monitor check error: {e}")
 
             await asyncio.sleep(15)
+
+    async def _ping_render_nodes(self, cfg_nodes: dict) -> None:
+        """Keep Render-hosted Lavalink nodes warm to prevent free-tier cold-start timeouts."""
+        import aiohttp
+        render_hosts = [
+            conf for conf in (cfg_nodes or {}).values()
+            if str(conf.get("host", "")).endswith(".onrender.com")
+        ]
+        if not render_hosts:
+            return
+        timeout = aiohttp.ClientTimeout(total=5)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            for conf in render_hosts:
+                scheme = "https" if conf.get("secure", True) else "http"
+                url = f"{scheme}://{conf['host']}/version"
+                try:
+                    async with session.get(url, headers={"Authorization": str(conf.get("password", ""))}) as resp:
+                        func.logger.debug(f"[KeepAlive] Pinged {conf.get('identifier', conf['host'])} -> HTTP {resp.status}")
+                except Exception as exc:
+                    func.logger.debug(f"[KeepAlive] Ping skipped for {conf.get('identifier', conf['host'])}: {exc}")
         
     async def _connect_node(self, n: dict) -> None:
         ident = n.get("identifier", "LAVALINK")
@@ -799,6 +825,16 @@ class Listeners(commands.Cog):
                     await player.duck_audio(False, duration=0.30)
             if not player.is_paused and len([m for m in player.channel.members if not m.bot or not m.voice.self_deaf]) == 0:
                 player._schedule_inactive_cleanup_timer()
+                if not player.settings.get("24/7", False):
+                    notice_ch = getattr(player, "bound_channel", None) or getattr(getattr(player, "context", None), "channel", None)
+                    if notice_ch and hasattr(notice_ch, "send"):
+                        try:
+                            await notice_ch.send(
+                                "💤 Everyone left the voice channel — I'll disconnect shortly if no one rejoins.",
+                                delete_after=15,
+                            )
+                        except Exception:
+                            pass
 
         # if dj is not in the channel, find a new DJ
         if player.dj not in player.channel.members:

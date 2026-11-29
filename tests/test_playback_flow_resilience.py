@@ -60,6 +60,7 @@ def create_mock_player(bot=None):
     player._logger = MagicMock()
     player._is_connected = True
     player._paused = False
+    player.ducking_enabled = False
     player._track_is_stuck = False
     player._current = None
     player.pause_votes = set()
@@ -837,3 +838,70 @@ async def test_on_voicelink_track_start_deduplicates_rapid_now_playing():
     await listeners.on_voicelink_track_start(player, track)
 
     player.context.send.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_ping_render_nodes_only_pings_onrender_hosts():
+    """Verify _ping_render_nodes only pings *.onrender.com hosts."""
+    bot = MagicMock()
+    listeners = Listeners(bot)
+
+    pinged = []
+
+    class FakeResp:
+        status = 200
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+
+    class FakeSession:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        def get(self, url, headers=None):
+            pinged.append((url, headers))
+            return FakeResp()
+
+    cfg_nodes = {
+        "PUBLIC": {"host": "lavalinkv4.serenetia.com", "password": "a", "secure": True},
+        "RENDER": {"host": "rai-lavalink.onrender.com", "password": "secret", "secure": True, "identifier": "RAI_PRIVATE_LAVALINK"},
+    }
+
+    with patch("aiohttp.ClientSession", FakeSession):
+        await listeners._ping_render_nodes(cfg_nodes)
+
+    assert len(pinged) == 1
+    assert pinged[0][0] == "https://rai-lavalink.onrender.com/version"
+    assert pinged[0][1]["Authorization"] == "secret"
+
+
+@pytest.mark.asyncio
+async def test_idle_vc_disconnect_notice_sent_when_everyone_leaves():
+    """Verify auto-deleting inactivity notice is sent when last human leaves VC."""
+    bot = MagicMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    player._paused = False
+    player.ducking_enabled = False
+    player.settings = {"24/7": False}
+    player.bound_channel = MagicMock()
+    player.bound_channel.send = AsyncMock()
+    player.channel = MagicMock(id=555, members=[])
+    player.dj = MagicMock()
+    player._ipc_client = None
+    player._schedule_inactive_cleanup_timer = MagicMock()
+
+    member = MagicMock(bot=False, id=111)
+    member.guild.voice_client = player
+    before = MagicMock(channel=player.channel)
+    after = MagicMock(channel=None)
+
+    await listeners.on_voice_state_update(member, before, after)
+
+    player._schedule_inactive_cleanup_timer.assert_called_once()
+    player.bound_channel.send.assert_awaited_once()
+    assert player.bound_channel.send.await_args.kwargs.get("delete_after") == 15

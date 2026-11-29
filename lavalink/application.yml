@@ -56,6 +56,10 @@ plugins:
       - MUSIC
     oauth:
       enabled: false
+    # Optional PO Token (youtube-plugin 1.18.2+) to prevent YouTube 400 / bot-check errors:
+    # pot:
+    #   token: "YOUR_PO_TOKEN"
+    #   visitorData: "YOUR_VISITOR_DATA"
 
 logging:
   file:
