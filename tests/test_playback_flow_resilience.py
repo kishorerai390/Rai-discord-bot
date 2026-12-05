@@ -1008,3 +1008,14 @@ async def test_track_end_load_failed_circuit_breaker_stops_lofi_loop():
     from voicelink.player import Player
     res = await Player._play_idle_radio(player)
     assert res is False
+
+
+def test_nodepool_prefers_vps_nodes_over_onrender_host(monkeypatch):
+    """Render Web Services lack outbound UDP for Discord voice; VPS nodes must be preferred."""
+    from voicelink.pool import NodePool
+    render_node = MagicMock(_identifier="RAI_PRIVATE_LAVALINK", _host="rai-lavalink.onrender.com", is_connected=True, _available=True, is_healthy=True, _last_error_time=0.0, latency_ms=1.0, players={})
+    vps_node = MagicMock(_identifier="SERENETIA_V4", _host="lavalinkv4.serenetia.com", is_connected=True, _available=True, is_healthy=True, _last_error_time=0.0, latency_ms=80.0, players={})
+    monkeypatch.setattr(NodePool, "_nodes", {"RAI_PRIVATE_LAVALINK": render_node, "SERENETIA_V4": vps_node})
+
+    chosen = NodePool.get_node()
+    assert chosen is vps_node

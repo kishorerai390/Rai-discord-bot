@@ -829,6 +829,8 @@ class NodePool:
                 lat += 10000.0
             if getattr(n, "_last_error_time", 0) and (now - n._last_error_time) < 120:
                 lat += 50000.0
+            if str(getattr(n, "_host", "")).endswith(".onrender.com"):
+                lat += 100000.0
             return (local_p * 40) + lat
 
         return min(available_nodes, key=node_score)

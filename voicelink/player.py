@@ -2462,7 +2462,7 @@ class Player(VoiceProtocol):
 
         # Ensure voice connection handshake has completed before patching playback
         if not (self._voice_state.get("sessionId") and self._voice_state.get("event")):
-            for _ in range(20):
+            for _ in range(50):
                 if self._voice_state.get("sessionId") and self._voice_state.get("event"):
                     break
                 await asyncio.sleep(0.1)

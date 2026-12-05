@@ -401,7 +401,7 @@ class Listeners(commands.Cog):
                     and n != getattr(player, "_node", None)
                 ]
             if alt_nodes:
-                alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
+                alt_nodes.sort(key=lambda x: (1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0, getattr(x, "latency_ms", 50.0)))
                 target_node = alt_nodes[0]
                 func.logger.warning(f"[LoadFailed Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
                 try:
@@ -569,7 +569,7 @@ class Listeners(commands.Cog):
                     and node is not player._node
                 ]
             if alt_nodes:
-                alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
+                alt_nodes.sort(key=lambda x: (1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0, getattr(x, "latency_ms", 50.0)))
                 target_node = alt_nodes[0]
                 func.logger.warning(
                     f"[Stuck Failover] Switching player in guild {player.guild.id} "
@@ -692,7 +692,7 @@ class Listeners(commands.Cog):
                     and n != player._node
                 ]
             if alt_nodes:
-                alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
+                alt_nodes.sort(key=lambda x: (1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0, getattr(x, "latency_ms", 50.0)))
                 target_node = alt_nodes[0]
                 func.logger.warning(f"[Exception Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
                 try:
