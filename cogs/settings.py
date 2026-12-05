@@ -633,20 +633,21 @@ class Settings(commands.Cog, name="settings"):
 
         existing_roles = {r.name.lower(): r for r in target_guild.roles}
         role_specs = [
-            ("owner", 0xF4A2B8, True),
-            ("mods", 0xB8A9E8, True),
-            ("vip", 0xF6D5B0, False),
-            ("she/her", 0xE8C5D0, False),
-            ("he/him", 0xB8D0E8, False),
-            ("they/them", 0xD4C5E8, False),
-            ("vc ping", 0xA8D8EA, False),
-            ("game night", 0xB5EAD7, False),
-            ("movie night", 0xFFDAC1, False),
-            ("announcements", 0xE2F0CB, False),
-            ("cherry", 0xE07A8D, False),
-            ("lavender", 0xC3B1E1, False),
-            ("sage", 0xA3C1AD, False),
-            ("cream", 0xF3E5D8, False),
+            ("queen", 0xE8B4B8, True),
+            ("night watch", 0x9E8FB2, True),
+            ("regulars", 0xD4B483, False),
+            ("she/her", 0xD8B4C4, False),
+            ("he/him", 0x9BB1C9, False),
+            ("they/them", 0xC2B4D6, False),
+            ("late night vc", 0x7E9BB5, False),
+            ("music queue", 0x9C89B8, False),
+            ("watch party", 0xB8926A, False),
+            ("pings", 0x8A9A86, False),
+            ("velvet", 0x7A3E48, False),
+            ("midnight", 0x4A5568, False),
+            ("moonlight", 0xCBD5E0, False),
+            ("espresso", 0x6F4E37, False),
+            ("plum", 0x6B4C7A, False),
         ]
         created_roles = []
         for r_name, r_color, r_hoist in role_specs:
@@ -675,43 +676,43 @@ class Settings(commands.Cog, name="settings"):
 
         layout = [
             (
-                "info",
+                "front desk",
                 info_overwrites,
                 [
-                    ("text", "welcome", 0, "hey everyone, welcome to the server 🤍\ncheck `#rules`, grab your roles in `#roles`, and come say hi in `#general`."),
-                    ("text", "rules", 0, "**rules**\n- **be respectful.** no racism, sexism, homophobia, or harassing anyone.\n- **no weird behavior.** don't creep on people in chat or dms. instant ban.\n- **keep it sfw.** no nsfw, gore, or edgy shock content.\n- **no spam or self-promo.** don't drop invite links or spam pings.\n- **listen to mods.** if someone tells you to drop a topic, just drop it."),
-                    ("text", "roles", 0, "**roles**\npronouns: `she/her` • `he/him` • `they/them`\npings: `vc ping` • `game night` • `movie night` • `announcements`\ncolors: `cherry` • `lavender` • `sage` • `cream`"),
-                    ("text", "announcements", 0, None),
+                    ("text", "doorstep", 0, 0, "you made it 🌙\ngrab roles in `#closet`, skim `#house-rules`, and come hang in `#living-room`."),
+                    ("text", "house-rules", 0, 0, "**house rules**\n- **don't be a jerk.** zero racism, sexism, homophobia, or weird energy.\n- **no creeping.** don't bother people in chat or dms. instant ban.\n- **keep it sfw.** no nsfw, gore, or shock stuff.\n- **no promo.** no random invite links or spam.\n- **respect the mods.** if someone says chill, just chill."),
+                    ("text", "closet", 0, 0, "**roles**\npronouns: `she/her` • `he/him` • `they/them`\npings: `late night vc` • `music queue` • `watch party` • `pings`\ncolors: `velvet` • `midnight` • `moonlight` • `espresso` • `plum`"),
+                    ("text", "bulletin", 0, 0, None),
                 ],
             ),
             (
-                "chat",
+                "after hours",
                 None,
                 [
-                    ("text", "general", 0, None),
-                    ("text", "intros", 0, "```name / nickname:\nage / timezone:\nthings you like:\nsocials (optional):```"),
-                    ("text", "media", 0, None),
-                    ("text", "selfies", 0, None),
-                    ("text", "vent", 10, None),
+                    ("text", "living-room", 0, 0, None),
+                    ("text", "who-are-you", 0, 0, "```name / what we should call you:\ntimezone / age (optional):\nwhat keeps you up late:\nfav song rn:```"),
+                    ("text", "camera-roll", 0, 0, None),
+                    ("text", "memes-and-clips", 0, 0, None),
+                    ("text", "3am-thoughts", 10, 0, None),
                 ],
             ),
             (
-                "fun",
+                "side quests",
                 None,
                 [
-                    ("text", "music", 0, None),
-                    ("text", "games", 0, None),
-                    ("text", "bot-commands", 0, None),
+                    ("text", "aux-cord", 0, 0, None),
+                    ("text", "cinema-and-games", 0, 0, None),
+                    ("text", "bot-corner", 0, 0, None),
                 ],
             ),
             (
-                "voice",
+                "voice lounges",
                 None,
                 [
-                    ("voice", "vc 1", 0, None),
-                    ("voice", "vc 2", 0, None),
-                    ("voice", "music", 0, None),
-                    ("voice", "gaming", 0, None),
+                    ("voice", "couch", 0, 0, None),
+                    ("voice", "late-night-radio", 0, 0, None),
+                    ("voice", "quiet-room", 0, 0, None),
+                    ("voice", "duo-table", 0, 2, None),
                 ],
             ),
         ]
@@ -732,16 +733,15 @@ class Settings(commands.Cog, name="settings"):
                 (ch.type, ch.name.lower()): ch
                 for ch in category.channels
             }
-            for ch_kind, ch_name, slowmode, starter_msg in ch_specs:
+            for ch_kind, ch_name, slowmode, user_limit, starter_msg in ch_specs:
                 ch_type = discord.ChannelType.voice if ch_kind == "voice" else discord.ChannelType.text
                 if (ch_type, ch_name.lower()) in existing_in_cat:
                     continue
                 if ch_kind == "voice":
-                    await target_guild.create_voice_channel(
-                        name=ch_name,
-                        category=category,
-                        reason="Initial server setup via /buildserver",
-                    )
+                    vc_kwargs = {"name": ch_name, "category": category, "reason": "Initial server setup via /buildserver"}
+                    if user_limit:
+                        vc_kwargs["user_limit"] = user_limit
+                    await target_guild.create_voice_channel(**vc_kwargs)
                 else:
                     created = await target_guild.create_text_channel(
                         name=ch_name,
