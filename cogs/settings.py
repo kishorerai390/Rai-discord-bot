@@ -572,5 +572,197 @@ class Settings(commands.Cog, name="settings"):
 
         await interaction.response.send_message(embed=embed, view=DebugView(self.bot), ephemeral=True)
 
+    @app_commands.command(
+        name="buildserver",
+        description="Set up a clean, natural hangout server layout (keeps existing server name).",
+    )
+    @app_commands.describe(
+        guild_id="Target server ID (defaults to current server)",
+        clear_existing="Delete existing channels before building (default: False)",
+    )
+    async def buildserver(
+        self,
+        interaction: discord.Interaction,
+        guild_id: str | None = None,
+        clear_existing: bool = False,
+    ):
+        """Provision a natural, human-feeling all-gender server owned by a girl without renaming the server."""
+        is_bot_owner = (
+            interaction.user.id == 1457380609641938981
+            or interaction.user.id in voicelink.Config().bot_access_user
+        )
+
+        target_guild = None
+        if guild_id:
+            try:
+                target_guild = self.bot.get_guild(int(guild_id.strip()))
+            except ValueError:
+                return await interaction.response.send_message("Invalid `guild_id`.", ephemeral=True)
+        else:
+            target_guild = interaction.guild
+
+        if target_guild is None:
+            return await interaction.response.send_message(
+                "Could not find that server. Make sure the bot is in it and pass a valid `guild_id`.",
+                ephemeral=True,
+            )
+
+        if not is_bot_owner and interaction.user.id != target_guild.owner_id:
+            return await interaction.response.send_message(
+                "Only the server owner or bot owner can run `/buildserver`.",
+                ephemeral=True,
+            )
+
+        me = target_guild.me
+        if not me or not (me.guild_permissions.manage_channels and me.guild_permissions.manage_roles):
+            return await interaction.response.send_message(
+                "I need **Manage Channels** and **Manage Roles** permissions in that server.",
+                ephemeral=True,
+            )
+
+        await interaction.response.defer(ephemeral=True)
+
+        if clear_existing:
+            for ch in list(target_guild.channels):
+                if interaction.channel and ch.id == interaction.channel.id:
+                    continue
+                try:
+                    await ch.delete(reason="Rebuild server layout via /buildserver")
+                except Exception:
+                    pass
+
+        existing_roles = {r.name.lower(): r for r in target_guild.roles}
+        role_specs = [
+            ("owner", 0xF4A2B8, True),
+            ("mods", 0xB8A9E8, True),
+            ("vip", 0xF6D5B0, False),
+            ("she/her", 0xE8C5D0, False),
+            ("he/him", 0xB8D0E8, False),
+            ("they/them", 0xD4C5E8, False),
+            ("vc ping", 0xA8D8EA, False),
+            ("game night", 0xB5EAD7, False),
+            ("movie night", 0xFFDAC1, False),
+            ("announcements", 0xE2F0CB, False),
+            ("cherry", 0xE07A8D, False),
+            ("lavender", 0xC3B1E1, False),
+            ("sage", 0xA3C1AD, False),
+            ("cream", 0xF3E5D8, False),
+        ]
+        created_roles = []
+        for r_name, r_color, r_hoist in role_specs:
+            if r_name.lower() in existing_roles:
+                continue
+            try:
+                role = await target_guild.create_role(
+                    name=r_name,
+                    colour=discord.Colour(r_color),
+                    hoist=r_hoist,
+                    reason="Initial server setup via /buildserver",
+                )
+                existing_roles[r_name.lower()] = role
+                created_roles.append(r_name)
+            except Exception:
+                pass
+
+        info_overwrites = {
+            target_guild.default_role: discord.PermissionOverwrite(
+                view_channel=True,
+                send_messages=False,
+                add_reactions=True,
+            ),
+            me: discord.PermissionOverwrite(view_channel=True, send_messages=True),
+        }
+
+        layout = [
+            (
+                "info",
+                info_overwrites,
+                [
+                    ("text", "welcome", 0, "hey everyone, welcome to the server 🤍\ncheck `#rules`, grab your roles in `#roles`, and come say hi in `#general`."),
+                    ("text", "rules", 0, "**rules**\n- **be respectful.** no racism, sexism, homophobia, or harassing anyone.\n- **no weird behavior.** don't creep on people in chat or dms. instant ban.\n- **keep it sfw.** no nsfw, gore, or edgy shock content.\n- **no spam or self-promo.** don't drop invite links or spam pings.\n- **listen to mods.** if someone tells you to drop a topic, just drop it."),
+                    ("text", "roles", 0, "**roles**\npronouns: `she/her` • `he/him` • `they/them`\npings: `vc ping` • `game night` • `movie night` • `announcements`\ncolors: `cherry` • `lavender` • `sage` • `cream`"),
+                    ("text", "announcements", 0, None),
+                ],
+            ),
+            (
+                "chat",
+                None,
+                [
+                    ("text", "general", 0, None),
+                    ("text", "intros", 0, "```name / nickname:\nage / timezone:\nthings you like:\nsocials (optional):```"),
+                    ("text", "media", 0, None),
+                    ("text", "selfies", 0, None),
+                    ("text", "vent", 10, None),
+                ],
+            ),
+            (
+                "fun",
+                None,
+                [
+                    ("text", "music", 0, None),
+                    ("text", "games", 0, None),
+                    ("text", "bot-commands", 0, None),
+                ],
+            ),
+            (
+                "voice",
+                None,
+                [
+                    ("voice", "vc 1", 0, None),
+                    ("voice", "vc 2", 0, None),
+                    ("voice", "music", 0, None),
+                    ("voice", "gaming", 0, None),
+                ],
+            ),
+        ]
+
+        existing_cats = {c.name.lower(): c for c in target_guild.categories}
+        created_channels = []
+        for cat_name, cat_overwrites, ch_specs in layout:
+            category = existing_cats.get(cat_name.lower())
+            if category is None:
+                category = await target_guild.create_category(
+                    name=cat_name,
+                    overwrites=cat_overwrites or {},
+                    reason="Initial server setup via /buildserver",
+                )
+                existing_cats[cat_name.lower()] = category
+
+            existing_in_cat = {
+                (ch.type, ch.name.lower()): ch
+                for ch in category.channels
+            }
+            for ch_kind, ch_name, slowmode, starter_msg in ch_specs:
+                ch_type = discord.ChannelType.voice if ch_kind == "voice" else discord.ChannelType.text
+                if (ch_type, ch_name.lower()) in existing_in_cat:
+                    continue
+                if ch_kind == "voice":
+                    await target_guild.create_voice_channel(
+                        name=ch_name,
+                        category=category,
+                        reason="Initial server setup via /buildserver",
+                    )
+                else:
+                    created = await target_guild.create_text_channel(
+                        name=ch_name,
+                        category=category,
+                        slowmode_delay=slowmode,
+                        overwrites=cat_overwrites or {},
+                        reason="Initial server setup via /buildserver",
+                    )
+                    if starter_msg:
+                        try:
+                            await created.send(starter_msg)
+                        except Exception:
+                            pass
+                created_channels.append(f"{cat_name}/{ch_name}")
+
+        await interaction.followup.send(
+            f"Server **{target_guild.name}** (`{target_guild.id}`) is ready (server name kept).\n"
+            f"• Created roles ({len(created_roles)}): {', '.join(created_roles) if created_roles else 'none (already existed)'}\n"
+            f"• Created channels ({len(created_channels)}): {', '.join(created_channels) if created_channels else 'none (already existed)'}",
+            ephemeral=True,
+        )
+
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Settings(bot))
