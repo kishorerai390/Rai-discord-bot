@@ -1047,6 +1047,7 @@ def _start_immediate_health_server():
         print(f"[HEALTH] Could not bind immediate health server on port {port}: {e}")
 
 _IMMEDIATE_SERVER = None
+_HANDOFF_IN_PROGRESS = False
 _start_immediate_health_server()
 
 def _start_continuous_health_watchdog():
@@ -1070,8 +1071,8 @@ def _start_continuous_health_watchdog():
             except Exception:
                 # Port is not responding or connection refused: resurrect immediate health server!
                 try:
-                    global _IMMEDIATE_SERVER
-                    if _IMMEDIATE_SERVER is None:
+                    global _IMMEDIATE_SERVER, _HANDOFF_IN_PROGRESS
+                    if _IMMEDIATE_SERVER is None and not _HANDOFF_IN_PROGRESS:
                         _start_immediate_health_server()
                 except Exception:
                     pass
@@ -1212,7 +1213,8 @@ class Rem(commands.Bot):
             func.logger.warning(f"Could not sync application commands: {e}")
 
         # Connect and launch Rai Community OS Web Platform (Frontend, Backend, and Bot bridge)
-        global _IMMEDIATE_SERVER
+        global _IMMEDIATE_SERVER, _HANDOFF_IN_PROGRESS
+        _HANDOFF_IN_PROGRESS = True
         web_port = int(os.getenv("PORT", "8080"))
         if _IMMEDIATE_SERVER:
             try:
@@ -1238,6 +1240,8 @@ class Rem(commands.Bot):
                 func.logger.info("[HEALTH] Fallback health server resurrected to keep Render & UptimeRobot active.")
             except Exception as res_err:
                 func.logger.error(f"[HEALTH] Could not resurrect fallback health server: {res_err}")
+        finally:
+            _HANDOFF_IN_PROGRESS = False
 
     async def close(self):
         if hasattr(self, "web_server") and self.web_server:
