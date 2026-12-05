@@ -574,19 +574,19 @@ class Settings(commands.Cog, name="settings"):
 
     @app_commands.command(
         name="buildserver",
-        description="Set up a clean, natural hangout server layout (keeps existing server name).",
+        description="Replace the server layout with the girls-theme italic setup (keeps server name).",
     )
     @app_commands.describe(
         guild_id="Target server ID (defaults to current server)",
-        clear_existing="Delete existing channels before building (default: False)",
+        clear_existing="Delete existing channels and old template roles before building (default: True)",
     )
     async def buildserver(
         self,
         interaction: discord.Interaction,
         guild_id: str | None = None,
-        clear_existing: bool = False,
+        clear_existing: bool = True,
     ):
-        """Provision a natural, human-feeling all-gender server owned by a girl without renaming the server."""
+        """Provision a natural, human-feeling girls-theme server without renaming the server."""
         is_bot_owner = (
             interaction.user.id == 1457380609641938981
             or interaction.user.id in voicelink.Config().bot_access_user
@@ -622,14 +622,34 @@ class Settings(commands.Cog, name="settings"):
 
         await interaction.response.defer(ephemeral=True)
 
+        deferred_delete_channel = None
         if clear_existing:
             for ch in list(target_guild.channels):
                 if interaction.channel and ch.id == interaction.channel.id:
+                    deferred_delete_channel = ch
                     continue
                 try:
-                    await ch.delete(reason="Rebuild server layout via /buildserver")
+                    await ch.delete(reason="Replace server layout via /buildserver")
                 except Exception:
                     pass
+
+            old_template_role_names = {
+                "owner", "mods", "vip", "night watch", "regulars",
+                "late night vc", "music queue", "watch party", "pings",
+                "velvet", "midnight", "moonlight", "espresso", "plum",
+                "queen", "angels", "besties", "she/her", "he/him", "they/them",
+                "vc ping", "game night", "movie night", "announcements", "tea time",
+                "rosewater", "blush", "lavender", "vanilla", "cherry", "matcha",
+                "sage", "cream",
+            }
+            for role in list(target_guild.roles):
+                if role.is_default() or getattr(role, "managed", False):
+                    continue
+                if role.name.lower() in old_template_role_names:
+                    try:
+                        await role.delete(reason="Replace old template role via /buildserver")
+                    except Exception:
+                        pass
 
         def _italic(text: str) -> str:
             out = []
@@ -792,6 +812,12 @@ class Settings(commands.Cog, name="settings"):
             f"• Created channels ({len(created_channels)}): {', '.join(created_channels) if created_channels else 'none (already existed)'}",
             ephemeral=True,
         )
+
+        if deferred_delete_channel is not None:
+            try:
+                await deferred_delete_channel.delete(reason="Replace invoking channel via /buildserver")
+            except Exception:
+                pass
 
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Settings(bot))
