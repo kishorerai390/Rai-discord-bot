@@ -72,11 +72,11 @@ async def test_buildserver_creates_layout_and_keeps_server_name():
 
     guild.edit.assert_not_awaited()
     assert "queen" in created_roles
-    assert "night watch" in created_roles
-    assert created_cats == ["front desk", "after hours", "side quests", "voice lounges"]
-    assert ("after hours", "3am-thoughts", 10) in created_text
-    assert ("voice lounges", "couch") in created_voice
-    assert ("voice lounges", "duo-table") in created_voice
+    assert "angels" in created_roles
+    assert created_cats == ["welcome mat", "the hangout", "cozy corner", "voice"]
+    assert ("the hangout", "spill-the-tea", 10) in created_text
+    assert ("voice", "girl-talk") in created_voice
+    assert ("voice", "duo") in created_voice
     interaction.followup.send.assert_awaited_once()
     msg = interaction.followup.send.await_args.args[0]
     assert "My Chill Server" in msg
