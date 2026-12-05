@@ -401,7 +401,10 @@ class Listeners(commands.Cog):
                     and n != getattr(player, "_node", None)
                 ]
             if alt_nodes:
-                alt_nodes.sort(key=lambda x: (1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0, getattr(x, "latency_ms", 50.0)))
+                alt_nodes.sort(key=lambda x: (
+                1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0,
+                float(getattr(x, "latency_ms", 50.0)) if isinstance(getattr(x, "latency_ms", 50.0), (int, float)) else 50.0,
+            ))
                 target_node = alt_nodes[0]
                 func.logger.warning(f"[LoadFailed Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
                 try:
@@ -569,7 +572,10 @@ class Listeners(commands.Cog):
                     and node is not player._node
                 ]
             if alt_nodes:
-                alt_nodes.sort(key=lambda x: (1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0, getattr(x, "latency_ms", 50.0)))
+                alt_nodes.sort(key=lambda x: (
+                1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0,
+                float(getattr(x, "latency_ms", 50.0)) if isinstance(getattr(x, "latency_ms", 50.0), (int, float)) else 50.0,
+            ))
                 target_node = alt_nodes[0]
                 func.logger.warning(
                     f"[Stuck Failover] Switching player in guild {player.guild.id} "
@@ -662,16 +668,39 @@ class Listeners(commands.Cog):
         await player.do_next()
 
     @commands.Cog.listener()
-    async def on_voicelink_websocket_closed(self, payload: dict):
-        player = payload.get("player")
-        code = payload.get("code")
-        reason = payload.get("reason")
-        by_remote = payload.get("byRemote")
-        guild_id = getattr(getattr(player, "guild", None), "id", None)
-        node_id = getattr(getattr(player, "_node", None), "_identifier", "?")
+    async def on_voicelink_websocket_closed(self, payload):
+        guild = payload.get("guild") if isinstance(payload, dict) else getattr(payload, "guild", None)
+        player = (payload.get("player") if isinstance(payload, dict) else getattr(payload, "player", None)) or getattr(guild, "voice_client", None)
+        code = payload.get("code") if isinstance(payload, dict) else getattr(payload, "code", None)
+        reason = payload.get("reason") if isinstance(payload, dict) else getattr(payload, "reason", None)
+        by_remote = payload.get("byRemote") if isinstance(payload, dict) else getattr(payload, "by_remote", None)
+        guild_id = getattr(guild, "id", None) or getattr(getattr(player, "guild", None), "id", None)
+        cur_node = getattr(player, "_node", None)
+        node_id = getattr(cur_node, "_identifier", "?")
         func.logger.warning(
             f"[VoiceWSClosed] guild={guild_id} node={node_id} code={code} byRemote={by_remote} reason={reason}"
         )
+        if player and cur_node and code in (4006, 4009, 4015, 4017):
+            cur_node._last_error_time = time.time()
+            from voicelink.pool import NodePool
+            alt_nodes = [
+                n for n in NodePool._nodes.values()
+                if getattr(n, "_available", False)
+                and getattr(n, "is_connected", False)
+                and n != cur_node
+                and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60
+            ]
+            alt_nodes.sort(key=lambda x: (
+                1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0,
+                float(getattr(x, "latency_ms", 50.0)) if isinstance(getattr(x, "latency_ms", 50.0), (int, float)) else 50.0,
+            ))
+            if alt_nodes:
+                target_node = alt_nodes[0]
+                func.logger.warning(f"[VoiceWSClosed Failover] Switching guild {guild_id} from [{node_id}] to [{target_node._identifier}]...")
+                try:
+                    await player.change_node(target_node._identifier)
+                except Exception as fn_err:
+                    func.logger.debug(f"[VoiceWSClosed Failover] change_node failed: {fn_err}")
 
     @commands.Cog.listener()
     async def on_voicelink_track_exception(self, player: voicelink.Player, track, error: dict):
@@ -704,7 +733,10 @@ class Listeners(commands.Cog):
                     and n != player._node
                 ]
             if alt_nodes:
-                alt_nodes.sort(key=lambda x: (1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0, getattr(x, "latency_ms", 50.0)))
+                alt_nodes.sort(key=lambda x: (
+                1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0,
+                float(getattr(x, "latency_ms", 50.0)) if isinstance(getattr(x, "latency_ms", 50.0), (int, float)) else 50.0,
+            ))
                 target_node = alt_nodes[0]
                 func.logger.warning(f"[Exception Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
                 try:

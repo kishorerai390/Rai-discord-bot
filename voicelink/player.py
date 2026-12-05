@@ -2065,7 +2065,7 @@ class Player(VoiceProtocol):
         if not candidates:
             raise NoNodesAvailable('No audio streaming nodes are currently connected.')
 
-
+        candidates.sort(key=lambda n: 1 if str(getattr(n, "_host", "")).endswith(".onrender.com") else 0)
 
         last_err = None
 

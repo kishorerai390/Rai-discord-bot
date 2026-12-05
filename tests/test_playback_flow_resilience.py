@@ -1019,3 +1019,30 @@ def test_nodepool_prefers_vps_nodes_over_onrender_host(monkeypatch):
 
     chosen = NodePool.get_node()
     assert chosen is vps_node
+
+
+@pytest.mark.asyncio
+async def test_on_voicelink_websocket_closed_handles_payload_object_and_fails_over(monkeypatch):
+    """Verify WebSocketClosedPayload objects are handled without AttributeError and 4017 triggers failover."""
+    from voicelink.pool import NodePool
+    bot = MagicMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    bad_node = MagicMock(_identifier="JIRAYU_V4", _host="lavalink.jirayu.net", _available=True, is_connected=True, _last_error_time=0.0)
+    good_node = MagicMock(_identifier="SERENETIA_V4", _host="lavalinkv4.serenetia.com", _available=True, is_connected=True, _last_error_time=0.0, latency_ms=50.0)
+    player._node = bad_node
+    player.guild.voice_client = player
+    player.change_node = AsyncMock()
+    monkeypatch.setattr(NodePool, "_nodes", {"JIRAYU_V4": bad_node, "SERENETIA_V4": good_node})
+
+    from types import SimpleNamespace
+    payload = SimpleNamespace(
+        guild=player.guild,
+        code=4017,
+        reason="DAVE required",
+        by_remote=True,
+    )
+
+    await listeners.on_voicelink_websocket_closed(payload)
+    assert bad_node._last_error_time > 0
+    player.change_node.assert_awaited_once_with("SERENETIA_V4")
