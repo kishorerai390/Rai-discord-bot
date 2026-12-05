@@ -354,6 +354,9 @@ class Listeners(commands.Cog):
             track_pos = 0
         is_premature = (track_len > 25000 and track_pos < (track_len - 15000))
 
+        if reason == "finished" and not is_premature:
+            player._consecutive_stream_failures = 0
+
         if is_premature and reason == "finished":
             func.logger.warning(
                 f"[Playback] Track '{getattr(track, 'title', '')}' cut off prematurely at {track_pos/1000:.1f}s / {track_len/1000:.1f}s. "
@@ -422,6 +425,7 @@ class Listeners(commands.Cog):
                     res_list = await AudioResolver.search(base_q, limit=1)
                     if res_list:
                         candidate_url = res_list[0].get("stream_url") or res_list[0].get("url")
+                        direct_tracks = None
                         if candidate_url:
                             direct_tracks = await player.get_tracks(candidate_url, requester=getattr(track, "requester", None))
                         if direct_tracks:
@@ -688,7 +692,10 @@ class Listeners(commands.Cog):
                 )
             )
             if is_yt_client_error:
-                queries = [f"scsearch:{base_q}", f"ytmsearch:{base_q}", f"ytsearch:{base_q}"]
+                player._last_yt_400_ts = time.time()
+                queries = [f"scsearch:{base_q}"]
+                if clean_title and clean_title != base_q:
+                    queries.append(f"scsearch:{clean_title}")
             else:
                 queries = [f"ytmsearch:{base_q}", f"ytsearch:{base_q}", f"scsearch:{base_q}"]
 
@@ -715,6 +722,7 @@ class Listeners(commands.Cog):
                     res_list = await AudioResolver.search(base_q, limit=1)
                     if res_list:
                         candidate_url = res_list[0].get("stream_url") or res_list[0].get("url")
+                        direct_tracks = None
                         if candidate_url:
                             direct_tracks = await player.get_tracks(candidate_url, requester=getattr(track, "requester", None))
                         if direct_tracks:
@@ -731,13 +739,33 @@ class Listeners(commands.Cog):
             player._track_is_stuck = False
             return
 
-        if getattr(player, "context", None):
-            err_msg = error.get('message', 'Audio stream error') if isinstance(error, dict) else str(error)
-            err_msg = re.split(r'\s+at\s+[a-zA-Z0-9_$.]+\(', err_msg, maxsplit=1)[0].strip()
-            if "all clients failed" in err_msg.lower() or "player api response: 400" in err_msg.lower():
-                err_msg = "YouTube stream temporarily unavailable (HTTP 400)"
-            elif len(err_msg) > 180:
-                err_msg = err_msg[:177].rstrip() + "..."
+        failures = int(getattr(player, "_consecutive_stream_failures", 0) or 0) + 1
+        player._consecutive_stream_failures = failures
+        now_ts = time.time()
+        last_notice_ts = float(getattr(player, "_last_stream_err_notice_ts", 0.0) or 0.0)
+
+        err_msg = error.get('message', 'Audio stream error') if isinstance(error, dict) else str(error)
+        err_msg = re.split(r'\s+at\s+[a-zA-Z0-9_$.]+\(', err_msg, maxsplit=1)[0].strip()
+        if "all clients failed" in err_msg.lower() or "player api response: 400" in err_msg.lower():
+            err_msg = "YouTube stream temporarily unavailable (HTTP 400)"
+        elif len(err_msg) > 180:
+            err_msg = err_msg[:177].rstrip() + "..."
+
+        if failures >= 3:
+            if getattr(player, "context", None) and (now_ts - last_notice_ts) >= 30.0:
+                player._last_stream_err_notice_ts = now_ts
+                try:
+                    await player.context.send(
+                        f"⚠️ Multiple consecutive tracks failed ({err_msg}). Playback paused to avoid skipping your queue."
+                    )
+                except Exception:
+                    pass
+            player._track_is_stuck = False
+            player._current = None
+            return
+
+        if getattr(player, "context", None) and (now_ts - last_notice_ts) >= 30.0:
+            player._last_stream_err_notice_ts = now_ts
             try:
                 await player.context.send(f"⚠️ {err_msg}. The next song will begin shortly.")
             except Exception:

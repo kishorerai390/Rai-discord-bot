@@ -3263,6 +3263,12 @@ class Player(VoiceProtocol):
 
         Enforces tiered autoplay queue limits: 25 tracks for Free users, up to 100 tracks for Rem Premium/Owner."""
 
+        if (time.time() - getattr(self, "_last_yt_400_ts", 0.0)) < 180:
+
+            self._logger.warning("Skipping Auto DJ recommendations while YouTube stream 400 cooldown is active.")
+
+            return False
+
         if not track:
 
             if getattr(self, "current", None):

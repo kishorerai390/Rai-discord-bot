@@ -905,3 +905,40 @@ async def test_idle_vc_disconnect_notice_sent_when_everyone_leaves():
     player._schedule_inactive_cleanup_timer.assert_called_once()
     player.bound_channel.send.assert_awaited_once()
     assert player.bound_channel.send.await_args.kwargs.get("delete_after") == 15
+
+
+@pytest.mark.asyncio
+async def test_consecutive_yt_400_circuit_breaker_and_notice_ratelimit():
+    """Verify repeated HTTP 400 errors rate-limit Discord notices and halt Auto DJ cascade after 3 failures."""
+    bot = MagicMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    player.context.send = AsyncMock()
+    player.get_tracks = AsyncMock(return_value=None)
+
+    for i in range(3):
+        t = MagicMock(title=f"Track {i}", author="Artist", _recovered=False)
+        await listeners.on_voicelink_track_exception(
+            player=player,
+            track=t,
+            error={"message": "(yts.version: 1.18.2) All clients failed to load the item. Client [ANDROID] failed: Invalid status code for player api response: 400"},
+        )
+
+    # Notice should only be sent once within 30s, not 3 times
+    player.context.send.assert_awaited_once()
+    # 3rd failure trips the circuit breaker so do_next is only called for the first 2
+    assert player.do_next.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_autoplay_skips_recommendations_during_yt_400_cooldown():
+    """Auto DJ must not queue 19 YouTube tracks right after YouTube HTTP 400 failures."""
+    import time
+    player, _ = create_mock_player()
+    player._last_yt_400_ts = time.time()
+    source = MagicMock()
+    source.get_recommendations = AsyncMock()
+
+    added = await player.get_recommendations(track=source)
+    assert added is False
+    source.get_recommendations.assert_not_awaited()
