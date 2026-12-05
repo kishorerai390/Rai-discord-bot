@@ -49,6 +49,7 @@ class Listeners(commands.Cog):
         # reconnect attempts until the process restarts with corrected credentials.
         self._node_auth_failures: set[str] = set()
         self._node_connecting: set[str] = set()
+        self._node_retry_after: dict[str, float] = {}
         self._last_render_keepalive: float = 0.0
 
         bot.loop.create_task(self.start_nodes())
@@ -138,6 +139,8 @@ class Listeners(commands.Cog):
             return
         if ident in self._node_auth_failures or ident in self._node_connecting:
             return
+        if time.time() < self._node_retry_after.get(ident, 0.0):
+            return
 
         self._node_connecting.add(ident)
         for attempt in range(1, 11):
@@ -158,6 +161,11 @@ class Listeners(commands.Cog):
                     break
                 if "429" in error_text or "rate-limited" in error_text:
                     func.logger.warning(f"Node [{ident}] is temporarily rate-limited (429). Retries backed off.")
+                    self._node_retry_after[ident] = time.time() + 120
+                    break
+                if "http 404" in error_text or "handshake failed: http 404" in error_text:
+                    self._node_retry_after[ident] = time.time() + 300
+                    func.logger.warning(f"Node [{ident}] returned HTTP 404 on handshake; backing off retries for 5m.")
                     break
                 if attempt >= 10:
                     func.logger.warning(f'Node [{ident}] connection failed (will retry in watchdog): {e}')

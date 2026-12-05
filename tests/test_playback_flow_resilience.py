@@ -942,3 +942,42 @@ async def test_autoplay_skips_recommendations_during_yt_400_cooldown():
     added = await player.get_recommendations(track=source)
     assert added is False
     source.get_recommendations.assert_not_awaited()
+
+
+def test_build_embed_supports_real_queue_len():
+    """Verify Player.build_embed works with a real voicelink.Queue (no TypeError on len(self.queue))."""
+    from voicelink.queue import Queue
+    player, _ = create_mock_player()
+    player.queue = Queue(size=50, allow_duplicate=True, get_msg=lambda k: k)
+    track = MagicMock(
+        title="Shooters in Kerala",
+        author="Artist",
+        uri="https://soundcloud.com/a/b",
+        length=180000,
+        is_stream=False,
+        thumbnail=None,
+        requester=MagicMock(display_name="Rai"),
+    )
+    player.queue.put(track)
+    embed = player.build_embed(track)
+    assert embed is not None
+    assert "Shooters in Kerala" in (embed.description or "")
+
+
+@pytest.mark.asyncio
+async def test_connect_node_backs_off_on_http_404():
+    """Verify HTTP 404 handshake errors set a 5-minute retry backoff instead of hammering 10x."""
+    bot = MagicMock()
+    listeners = Listeners(bot)
+    listeners.voicelink = MagicMock()
+    listeners.voicelink._nodes = {}
+    listeners.voicelink.create_node = AsyncMock(side_effect=Exception("Node 'MUSICMAID_PRIVATE_LAVALINK' handshake failed: HTTP 404."))
+
+    conf = {"identifier": "MUSICMAID_PRIVATE_LAVALINK", "host": "example.com", "port": 443, "password": "pw", "secure": True}
+    await listeners._connect_node(conf)
+    listeners.voicelink.create_node.assert_awaited_once()
+    assert listeners._node_retry_after["MUSICMAID_PRIVATE_LAVALINK"] > 0
+
+    # Calling again immediately must skip due to backoff
+    await listeners._connect_node(conf)
+    listeners.voicelink.create_node.assert_awaited_once()

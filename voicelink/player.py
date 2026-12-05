@@ -872,12 +872,13 @@ class Player(VoiceProtocol):
 
             vol = getattr(self, "volume", 100)
             auto_state = "Continuous Flow" if getattr(self, "autoplay", False) else "Off"
-            queue_len = len(self.queue)
-            queue_dur_ms = sum(getattr(t, "length", 0) for t in self.queue.tracks())
+            queue_len = getattr(self.queue, "count", len(self.queue))
+            queue_dur_ms = sum((getattr(t, "length", 0) or 0) for t in self.queue.tracks())
             queue_dur_min = int(queue_dur_ms / 60000)
             queue_info = f"{queue_len} Tracks ({queue_dur_min}m left)" if queue_len else "Empty (Auto DJ ready)"
 
-            next_track = self.queue.first_track if not self.queue.is_empty else None
+            upcoming_tracks = self.queue.tracks()
+            next_track = upcoming_tracks[0] if upcoming_tracks else None
             next_info = f"\n⏭️ **Up Next:** `{next_track.title[:45]}` — *{next_track.author[:25]}*" if next_track else ""
 
             embed.color = discord.Color.from_rgb(168, 85, 247)
