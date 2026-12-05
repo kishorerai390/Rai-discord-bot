@@ -374,6 +374,12 @@ class Listeners(commands.Cog):
 
         if reason == "loadFailed":
             func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting cluster stream recovery.")
+            if track and (
+                getattr(track, "source", "") in ("youtube", "ytm", "youtube music")
+                or "youtube" in str(getattr(track, "uri", "") or "").lower()
+                or "youtu.be" in str(getattr(track, "uri", "") or "").lower()
+            ):
+                player._last_yt_400_ts = time.time()
             track_key = id(track) if track else None
             if track and not getattr(track, "_recovered", False) and track_key not in self._recovery_attempted:
                 if len(self._recovery_attempted) > 2048:
