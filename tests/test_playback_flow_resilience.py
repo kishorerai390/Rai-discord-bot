@@ -1046,3 +1046,52 @@ async def test_on_voicelink_websocket_closed_handles_payload_object_and_fails_ov
     await listeners.on_voicelink_websocket_closed(payload)
     assert bad_node._last_error_time > 0
     player.change_node.assert_awaited_once_with("SERENETIA_V4")
+
+
+@pytest.mark.asyncio
+async def test_player_update_state_fails_over_after_repeated_connected_false(monkeypatch):
+    """Verify 3 consecutive connected=False playerUpdates while playing trigger node failover."""
+    from voicelink.player import Player
+    from voicelink.pool import NodePool
+
+    old_node = MagicMock(
+        _identifier="SERENETIA_V4",
+        _host="lavalinkv4.serenetia.com",
+        _session_id="sess-old",
+        is_connected=True,
+        _players={},
+        send=AsyncMock(),
+    )
+    new_node = MagicMock(
+        _identifier="JIRAYU_V4",
+        _host="lavalink.jirayu.net",
+        _session_id="sess-new",
+        is_connected=True,
+        _players={},
+        send=AsyncMock(),
+    )
+    monkeypatch.setattr(NodePool, "_nodes", {"SERENETIA_V4": old_node, "JIRAYU_V4": new_node})
+
+    player, _ = create_mock_player()
+    player._node = old_node
+    old_node._players[player.guild.id] = player
+    player._logger = MagicMock()
+    player._paused = False
+    player._current = MagicMock(title="KALYANI")
+    player._voice_state = {"sessionId": "vs-1", "event": {"token": "tok", "endpoint": "ep"}}
+    player.guild.me = MagicMock()
+    player.guild.me.voice = MagicMock(channel=MagicMock())
+    player._dispatch_voice_update = AsyncMock()
+    player.play = AsyncMock()
+    player._failover_disconnected_node = Player._failover_disconnected_node.__get__(player, Player)
+
+    for _ in range(3):
+        await Player._update_state(player, {"state": {"connected": False, "position": 42700, "ping": 275}})
+    await asyncio.sleep(0)
+
+    assert player._node is new_node
+    assert player.guild.id not in old_node._players
+    assert new_node._players[player.guild.id] is player
+    old_node.send.assert_awaited_once()
+    player._dispatch_voice_update.assert_awaited_once_with(player._voice_state)
+    player.play.assert_awaited_once_with(player._current, start=42700)

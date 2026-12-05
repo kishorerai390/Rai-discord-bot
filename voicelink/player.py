@@ -1004,9 +1004,77 @@ class Player(VoiceProtocol):
         self._ping = state.get("ping")
 
         if self._current and not state.get("connected"):
+            self._disconnected_update_streak = getattr(self, "_disconnected_update_streak", 0) + 1
             self._logger.warning(
                 f"[Voice] Lavalink playerUpdate in guild {self.guild.id} on node [{getattr(self._node, '_identifier', '?')}] reports connected=False (pos={self._last_position}, ping={self._ping})"
             )
+            if (
+                discord_connected
+                and not self._paused
+                and self._disconnected_update_streak >= 3
+                and not getattr(self, "_voice_failover_in_progress", False)
+                and (time.time() - getattr(self, "_last_voice_failover_ts", 0.0)) >= 30.0
+            ):
+                asyncio.create_task(self._failover_disconnected_node())
+        else:
+            self._disconnected_update_streak = 0
+
+    async def _failover_disconnected_node(self) -> None:
+        """Fail over to another healthy node when the current node repeatedly reports connected=False."""
+        if getattr(self, "_voice_failover_in_progress", False):
+            return
+        self._voice_failover_in_progress = True
+        self._last_voice_failover_ts = time.time()
+        try:
+            old_node = self._node
+            old_id = getattr(old_node, "_identifier", "?")
+            candidates = [
+                node
+                for node in NodePool._nodes.values()
+                if node is not old_node
+                and getattr(node, "is_connected", False)
+            ]
+            if not candidates:
+                self._logger.warning(
+                    f"[VoiceFailover] Node [{old_id}] reported connected=False in guild {self.guild.id}, but no alternate connected node is available."
+                )
+                return
+
+            candidates.sort(
+                key=lambda n: (
+                    1 if ".onrender.com" in (getattr(n, "_host", "") or "").lower() else 0,
+                    len(getattr(n, "_players", {})),
+                )
+            )
+            target_node = candidates[0]
+            new_id = getattr(target_node, "_identifier", "?")
+            track = self._current
+            start_ms = int(self._last_position or 0)
+
+            try:
+                if getattr(old_node, "_session_id", None):
+                    await old_node.send("DELETE", query=f"sessions/{old_node._session_id}/players/{self.guild.id}")
+            except Exception:
+                pass
+
+            if hasattr(old_node, "_players"):
+                old_node._players.pop(self.guild.id, None)
+            self._node = target_node
+            if hasattr(target_node, "_players"):
+                target_node._players[self.guild.id] = self
+            self._disconnected_update_streak = 0
+
+            self._logger.warning(
+                f"[VoiceFailover] Switching guild {self.guild.id} from [{old_id}] to [{new_id}] after repeated connected=False updates (pos={start_ms})."
+            )
+            if self._voice_state.get("sessionId") and self._voice_state.get("event"):
+                await self._dispatch_voice_update(self._voice_state)
+            if track is not None:
+                await self.play(track, start=start_ms)
+        except Exception as exc:
+            self._logger.warning(f"[VoiceFailover] Failed to switch node in guild {self.guild.id}: {exc}")
+        finally:
+            self._voice_failover_in_progress = False
 
         self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) update state with data {data}")
 
@@ -1856,20 +1924,21 @@ class Player(VoiceProtocol):
                                 loop.create_task(self._start_fade_out())
 
                 now = time.time()
-                if (now - last_edit_time) < 5.0 or not self.controller or getattr(self, "_updating", False):
+                if (now - last_edit_time) < 15.0 or not self.controller or getattr(self, "_updating", False):
                     continue
 
-                last_edit_time = now
                 try:
                     embed = self.build_embed(self.current)
                     if not embed.color:
                         embed.color = Config().embed_color
                     await self.controller.edit(embed=embed)
+                    last_edit_time = time.time()
                 except errors.NotFound:
                     self.controller = None
                     break
                 except errors.HTTPException as e:
                     if getattr(e, "status", None) == 429:
+                        last_edit_time = time.time() + 15.0
                         await asyncio.sleep(5)
                     continue
                 except Exception as e:

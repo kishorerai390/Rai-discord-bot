@@ -310,9 +310,11 @@ class Node:
     async def connect(self) -> Node:
         """Initiates a connection with a Lavalink node and adds it to the node pool."""
 
-        if self._available:
+        if self._available and self.is_connected:
             self._logger.info(f"Node [{self._identifier}] already connected.")
             return self
+        if self._websocket and self._websocket.closed:
+            self._available = False
 
         if getattr(self, "_connecting", False):
             return self
