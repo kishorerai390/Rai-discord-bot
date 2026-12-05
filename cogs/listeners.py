@@ -406,7 +406,7 @@ class Listeners(commands.Cog):
                     except Exception as fn_err:
                         func.logger.debug(f"[LoadFailed Failover] change_node failed: {fn_err}")
 
-                clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
+                clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).split("|")[0].strip()
                 author = getattr(track, "author", "")
                 base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
                 for recovery_query in [f"scsearch:{base_q}", f"spsearch:{base_q}", f"ytmsearch:{base_q}", f"ytsearch:{base_q}"]:
@@ -562,7 +562,7 @@ class Listeners(commands.Cog):
                 except Exception as fn_err:
                     func.logger.warning(f"[Stuck Failover] Node switch failed: {fn_err}")
 
-            clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
+            clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).split("|")[0].strip()
             author = getattr(track, "author", "")
             base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
 
@@ -682,7 +682,7 @@ class Listeners(commands.Cog):
                 except Exception as fn_err:
                     func.logger.debug(f"[Exception Failover] change_node failed: {fn_err}")
 
-            clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).strip()
+            clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).split("|")[0].strip()
             author = getattr(track, "author", "")
             base_q = f"{clean_title} {author}".strip() if clean_title else getattr(track, "title", "")
 

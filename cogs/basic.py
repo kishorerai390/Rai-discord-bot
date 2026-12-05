@@ -23,6 +23,7 @@ SOFTWARE.
 
 import os
 import re
+import time
 import asyncio
 from typing import Optional, Union, List, Dict, Any
 import discord
@@ -88,6 +89,19 @@ async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
         ctx,
         f"⏳ **Queued:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
     )
+
+
+def _pick_search_query(player: Any, query: str) -> str:
+    """Prefer SoundCloud search for plain text queries while YouTube HTTP 400 cooldown is active."""
+    last_yt_400 = getattr(player, "_last_yt_400_ts", 0.0)
+    if (
+        isinstance(last_yt_400, (int, float))
+        and (time.time() - last_yt_400) < 300
+        and not url(query)
+        and not query.startswith(("scsearch:", "ytsearch:", "ytmsearch:", "spsearch:"))
+    ):
+        return f"scsearch:{query}"
+    return query
 
 
 class Basic(commands.Cog):
@@ -292,8 +306,12 @@ class Basic(commands.Cog):
         if not player.is_user_join(ctx.author):
             return await send_localized_message(ctx, "voice.connection.notInChannel", ctx.author.mention, player.channel.mention, ephemeral=True)
 
+        effective_query = _pick_search_query(player, query)
+
         try:
-            tracks = await player.get_tracks(query, requester=ctx.author)
+            tracks = await player.get_tracks(effective_query, requester=ctx.author)
+            if not tracks and effective_query != query:
+                tracks = await player.get_tracks(query, requester=ctx.author)
         except voicelink.TrackLoadError as tle:
             logger.warning(f"[PlayCommand] Track load error for '{query}': {tle}")
             tracks = None
@@ -481,8 +499,12 @@ class Basic(commands.Cog):
         if not player.is_user_join(ctx.author):
             return await send_localized_message(ctx, "voice.connection.notInChannel", ctx.author.mention, player.channel.mention, ephemeral=True)
 
+        effective_query = _pick_search_query(player, query)
+
         try:
-            tracks = await player.get_tracks(query, requester=ctx.author)
+            tracks = await player.get_tracks(effective_query, requester=ctx.author)
+            if not tracks and effective_query != query:
+                tracks = await player.get_tracks(query, requester=ctx.author)
         except voicelink.TrackLoadError as tle:
             logger.warning(f"[PlayCommand] Track load error for '{query}': {tle}")
             tracks = None
@@ -532,8 +554,12 @@ class Basic(commands.Cog):
         if not player.is_privileged(ctx.author):
             return await send_localized_message(ctx, "permissions.missingFunction", ephemeral=True)
         
+        effective_query = _pick_search_query(player, query)
+
         try:
-            tracks = await player.get_tracks(query, requester=ctx.author)
+            tracks = await player.get_tracks(effective_query, requester=ctx.author)
+            if not tracks and effective_query != query:
+                tracks = await player.get_tracks(query, requester=ctx.author)
         except voicelink.TrackLoadError as tle:
             logger.warning(f"[PlayTopCommand] Track load error for '{query}': {tle}")
             return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
@@ -1827,8 +1853,12 @@ class Basic(commands.Cog):
         if not player.is_user_join(ctx.author):
             return await send_localized_message(ctx, "voice.connection.notInChannel", ctx.author.mention, player.channel.mention, ephemeral=True)
 
+        effective_query = _pick_search_query(player, query)
+
         try:
-            tracks = await player.get_tracks(query, requester=ctx.author)
+            tracks = await player.get_tracks(effective_query, requester=ctx.author)
+            if not tracks and effective_query != query:
+                tracks = await player.get_tracks(query, requester=ctx.author)
         except voicelink.TrackLoadError as tle:
             return await dispatch_message(ctx, f"❌ **Lookup Error:** {tle}")
         except Exception as e:

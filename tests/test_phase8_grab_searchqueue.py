@@ -201,3 +201,34 @@ async def test_play_falls_back_to_soundcloud_on_track_load_error(monkeypatch):
     await Basic.play.callback(cog, ctx, query="my song")
     assert calls == ["my song", "scsearch:my song"]
     player.add_track.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_play_prefers_soundcloud_during_yt_400_cooldown(monkeypatch):
+    """Verify /play routes text queries to scsearch: first while YouTube 400 cooldown is active."""
+    import time
+    from cogs.basic import Basic
+    from voicelink.mongodb import MongoDBHandler
+
+    monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={}))
+
+    cog = Basic(bot=MagicMock())
+    sc_track = MagicMock(title="Kalyani", author="Artist", uri="https://soundcloud.com/a/kalyani", formatted_length="03:45", length=225000, is_stream=False)
+    player = MagicMock()
+    player.is_user_join.return_value = True
+    player.is_playing = True
+    player._last_yt_400_ts = time.time()
+    player.add_track = AsyncMock(return_value=1)
+    player.get_tracks = AsyncMock(return_value=[sc_track])
+
+    ctx = MagicMock()
+    ctx.interaction = None
+    ctx.guild = MagicMock(id=1, voice_client=player)
+    ctx.guild.me = MagicMock()
+    ctx.guild.me.voice = MagicMock(channel=MagicMock(id=10))
+    ctx.author = MagicMock(voice=MagicMock(channel=ctx.guild.me.voice.channel))
+    ctx.response.send_message = AsyncMock()
+
+    await Basic.play.callback(cog, ctx, query="kalyani")
+    player.get_tracks.assert_awaited_once_with("scsearch:kalyani", requester=ctx.author)
+    player.add_track.assert_awaited_once()
