@@ -662,6 +662,18 @@ class Listeners(commands.Cog):
         await player.do_next()
 
     @commands.Cog.listener()
+    async def on_voicelink_websocket_closed(self, payload: dict):
+        player = payload.get("player")
+        code = payload.get("code")
+        reason = payload.get("reason")
+        by_remote = payload.get("byRemote")
+        guild_id = getattr(getattr(player, "guild", None), "id", None)
+        node_id = getattr(getattr(player, "_node", None), "_identifier", "?")
+        func.logger.warning(
+            f"[VoiceWSClosed] guild={guild_id} node={node_id} code={code} byRemote={by_remote} reason={reason}"
+        )
+
+    @commands.Cog.listener()
     async def on_voicelink_track_exception(self, player: voicelink.Player, track, error: dict):
         """Recover a failed track without immediately advancing past the fallback."""
         import re

@@ -1003,6 +1003,11 @@ class Player(VoiceProtocol):
 
         self._ping = state.get("ping")
 
+        if self._current and not state.get("connected"):
+            self._logger.warning(
+                f"[Voice] Lavalink playerUpdate in guild {self.guild.id} on node [{getattr(self._node, '_identifier', '?')}] reports connected=False (pos={self._last_position}, ping={self._ping})"
+            )
+
         self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) update state with data {data}")
 
 
@@ -2495,6 +2500,10 @@ class Player(VoiceProtocol):
                     data["filters"] = active_filters
 
             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
+            self._logger.info(
+                f"[Play] Patched '{getattr(track, 'title', '')}' on node [{getattr(self._node, '_identifier', '?')}] "
+                f"(has_voice={bool(data.get('voice'))}, channelId={(data.get('voice') or {}).get('channelId')}, vol={final_vol})"
+            )
             self._current = track
             self._volume = final_vol
             self._last_position = int(start or 0)
