@@ -3580,6 +3580,10 @@ class Player(VoiceProtocol):
 
         """Plays continuous ambient 24/7 Lo-Fi / Anime radio stream when queue is idle."""
 
+        if time.time() < float(getattr(self, "_stream_circuit_open_until", 0.0) or 0.0):
+
+            return False
+
         preset = self.settings.get("idle_radio_preset", "lofi")
 
         radio_queries = {

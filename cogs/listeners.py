@@ -76,6 +76,8 @@ class Listeners(commands.Cog):
                 for guild in self.bot.guilds:
                     player: voicelink.Player = getattr(guild, "voice_client", None)
                     if player and hasattr(player, "queue") and hasattr(player, "do_next"):
+                        if time.time() < float(getattr(player, "_stream_circuit_open_until", 0.0) or 0.0):
+                            continue
                         if not player.is_playing and getattr(player, "current", None) is None and not player.queue.is_empty:
                             func.logger.info(f"[Watchdog] Detected stalled queue ({player.queue.count} tracks) in guild {guild.id}. Resuming playback automatically...")
                             player._track_is_stuck = False
@@ -381,36 +383,36 @@ class Listeners(commands.Cog):
             ):
                 player._last_yt_400_ts = time.time()
             track_key = id(track) if track else None
-            if track and not getattr(track, "_recovered", False) and track_key not in self._recovery_attempted:
-                if len(self._recovery_attempted) > 2048:
-                    self._recovery_attempted.clear()
-                self._recovery_attempted.add(track_key)
-
-                # Cluster Node Failover: switch to a healthy alternate node if available
-                from voicelink.pool import NodePool
+            # Cluster Node Failover: switch to a healthy alternate node even if track is None
+            from voicelink.pool import NodePool
+            alt_nodes = [
+                n for n in NodePool._nodes.values()
+                if getattr(n, "_available", False)
+                and getattr(n, "is_connected", False)
+                and getattr(n, "is_healthy", True)
+                and n != getattr(player, "_node", None)
+                and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60
+            ]
+            if not alt_nodes:
                 alt_nodes = [
                     n for n in NodePool._nodes.values()
                     if getattr(n, "_available", False)
                     and getattr(n, "is_connected", False)
-                    and getattr(n, "is_healthy", True)
-                    and n != player._node
-                    and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60
+                    and n != getattr(player, "_node", None)
                 ]
-                if not alt_nodes:
-                    alt_nodes = [
-                        n for n in NodePool._nodes.values()
-                        if getattr(n, "_available", False)
-                        and getattr(n, "is_connected", False)
-                        and n != player._node
-                    ]
-                if alt_nodes:
-                    alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
-                    target_node = alt_nodes[0]
-                    func.logger.warning(f"[LoadFailed Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
-                    try:
-                        await player.change_node(target_node._identifier)
-                    except Exception as fn_err:
-                        func.logger.debug(f"[LoadFailed Failover] change_node failed: {fn_err}")
+            if alt_nodes:
+                alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
+                target_node = alt_nodes[0]
+                func.logger.warning(f"[LoadFailed Failover] Switching player in guild {player.guild.id} to node [{target_node._identifier}]...")
+                try:
+                    await player.change_node(target_node._identifier)
+                except Exception as fn_err:
+                    func.logger.debug(f"[LoadFailed Failover] change_node failed: {fn_err}")
+
+            if track and not getattr(track, "_recovered", False) and track_key not in self._recovery_attempted:
+                if len(self._recovery_attempted) > 2048:
+                    self._recovery_attempted.clear()
+                self._recovery_attempted.add(track_key)
 
                 clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).split("|")[0].strip()
                 author = getattr(track, "author", "")
@@ -453,6 +455,16 @@ class Listeners(commands.Cog):
                             return
                 except Exception:
                     pass
+            failures = int(getattr(player, "_consecutive_stream_failures", 0) or 0) + 1
+            player._consecutive_stream_failures = failures
+            if failures >= 3:
+                player._stream_circuit_open_until = time.time() + 120.0
+                player._track_is_stuck = False
+                player._current = None
+                func.logger.warning(
+                    f"[Playback] Circuit breaker tripped in guild {player.guild.id} after {failures} consecutive loadFailed events; pausing auto-advance for 2m."
+                )
+                return
             await asyncio.sleep(0.05)
 
         # Feature 4: Clear Voice Channel Status and reset bot presence when queue finishes
@@ -766,6 +778,7 @@ class Listeners(commands.Cog):
             err_msg = err_msg[:177].rstrip() + "..."
 
         if failures >= 3:
+            player._stream_circuit_open_until = now_ts + 120.0
             if getattr(player, "context", None) and (now_ts - last_notice_ts) >= 30.0:
                 player._last_stream_err_notice_ts = now_ts
                 try:

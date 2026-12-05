@@ -981,3 +981,30 @@ async def test_connect_node_backs_off_on_http_404():
     # Calling again immediately must skip due to backoff
     await listeners._connect_node(conf)
     listeners.voicelink.create_node.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_track_end_load_failed_circuit_breaker_stops_lofi_loop():
+    """Verify 3 consecutive loadFailed TrackEndEvents trip _stream_circuit_open_until and stop idle radio."""
+    bot = MagicMock()
+    bot.change_presence = AsyncMock()
+    bot.http = MagicMock()
+    bot.http.request = AsyncMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    player._play_idle_radio = AsyncMock()
+    player.settings = {"24/7": True}
+
+    for _ in range(3):
+        await listeners.on_voicelink_track_end(player, None, reason="loadFailed")
+
+    assert player._consecutive_stream_failures == 3
+    assert player._stream_circuit_open_until > 0
+    # 3rd failure must return early before _play_idle_radio or do_next
+    assert player._play_idle_radio.await_count <= 2
+    assert player.do_next.await_count <= 2
+
+    # Direct call to real _play_idle_radio must also respect circuit breaker
+    from voicelink.player import Player
+    res = await Player._play_idle_radio(player)
+    assert res is False

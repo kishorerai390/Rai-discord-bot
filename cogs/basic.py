@@ -93,6 +93,9 @@ async def announce_track(ctx, track: voicelink.Track, *, queued: bool = False):
 
 def _pick_search_query(player: Any, query: str) -> str:
     """Prefer SoundCloud search for plain text queries while YouTube HTTP 400 cooldown is active."""
+    if player is not None:
+        player._consecutive_stream_failures = 0
+        player._stream_circuit_open_until = 0.0
     last_yt_400 = getattr(player, "_last_yt_400_ts", 0.0)
     if (
         isinstance(last_yt_400, (int, float))
