@@ -70,13 +70,16 @@ async def test_buildserver_creates_layout_and_keeps_server_name():
 
     await cog.buildserver.callback(cog, interaction, guild_id="1578676004095004672", clear_existing=False)
 
+    def to_italic(text: str) -> str:
+        return "".join("\u210e" if c == "h" else chr(0x1D44E + ord(c) - ord("a")) if "a" <= c <= "z" else c for c in text)
+
     guild.edit.assert_not_awaited()
-    assert "queen" in created_roles
-    assert "angels" in created_roles
-    assert created_cats == ["welcome mat", "the hangout", "cozy corner", "voice"]
-    assert ("the hangout", "spill-the-tea", 10) in created_text
-    assert ("voice", "girl-talk") in created_voice
-    assert ("voice", "duo") in created_voice
+    assert to_italic("queen") in created_roles
+    assert to_italic("angels") in created_roles
+    assert created_cats == [to_italic(c) for c in ("welcome mat", "the hangout", "cozy corner", "voice")]
+    assert (to_italic("the hangout"), to_italic("spill-the-tea"), 10) in created_text
+    assert (to_italic("voice"), to_italic("girl-talk")) in created_voice
+    assert (to_italic("voice"), to_italic("duo")) in created_voice
     interaction.followup.send.assert_awaited_once()
     msg = interaction.followup.send.await_args.args[0]
     assert "My Chill Server" in msg

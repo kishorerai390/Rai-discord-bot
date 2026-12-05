@@ -631,24 +631,36 @@ class Settings(commands.Cog, name="settings"):
                 except Exception:
                     pass
 
+        def _italic(text: str) -> str:
+            out = []
+            for ch in text:
+                if "a" <= ch <= "z":
+                    # Mathematical Italic Small h is U+210E (Planck constant), others are U+1D44E..U+1D467.
+                    out.append("\u210e" if ch == "h" else chr(0x1D44E + ord(ch) - ord("a")))
+                elif "A" <= ch <= "Z":
+                    out.append(chr(0x1D434 + ord(ch) - ord("A")))
+                else:
+                    out.append(ch)
+            return "".join(out)
+
         existing_roles = {r.name.lower(): r for r in target_guild.roles}
         role_specs = [
-            ("queen", 0xF4A2B8, True),
-            ("angels", 0xC9B6E4, True),
-            ("besties", 0xF7C5CC, False),
-            ("she/her", 0xF2B5D4, False),
-            ("he/him", 0xB8D0E8, False),
-            ("they/them", 0xD8BBFF, False),
-            ("vc ping", 0xF7D6E0, False),
-            ("watch party", 0xE8C5D0, False),
-            ("tea time", 0xF3E5D8, False),
-            ("pings", 0xB7CEB2, False),
-            ("rosewater", 0xF2B5D4, False),
-            ("blush", 0xF7D6E0, False),
-            ("lavender", 0xD8BBFF, False),
-            ("vanilla", 0xF3E5D8, False),
-            ("cherry", 0xE07A8D, False),
-            ("matcha", 0xB7CEB2, False),
+            (_italic("queen"), 0xF4A2B8, True),
+            (_italic("angels"), 0xC9B6E4, True),
+            (_italic("besties"), 0xF7C5CC, False),
+            (_italic("she/her"), 0xF2B5D4, False),
+            (_italic("he/him"), 0xB8D0E8, False),
+            (_italic("they/them"), 0xD8BBFF, False),
+            (_italic("vc ping"), 0xF7D6E0, False),
+            (_italic("watch party"), 0xE8C5D0, False),
+            (_italic("tea time"), 0xF3E5D8, False),
+            (_italic("pings"), 0xB7CEB2, False),
+            (_italic("rosewater"), 0xF2B5D4, False),
+            (_italic("blush"), 0xF7D6E0, False),
+            (_italic("lavender"), 0xD8BBFF, False),
+            (_italic("vanilla"), 0xF3E5D8, False),
+            (_italic("cherry"), 0xE07A8D, False),
+            (_italic("matcha"), 0xB7CEB2, False),
         ]
         created_roles = []
         for r_name, r_color, r_hoist in role_specs:
@@ -677,50 +689,51 @@ class Settings(commands.Cog, name="settings"):
 
         layout = [
             (
-                "welcome mat",
+                _italic("welcome mat"),
                 info_overwrites,
                 [
-                    ("text", "hello", 0, 0, "hey, welcome in 🎀\ngrab your roles in `#vanity`, skim `#house-rules`, and come chat in `#the-lounge`."),
-                    ("text", "house-rules", 0, 0, "**house rules**\n- **be sweet.** no racism, sexism, homophobia, or starting drama.\n- **no creeping.** don't bother people in chat or dms. instant ban.\n- **keep it sfw.** no nsfw, gore, or weird shock content.\n- **no promo.** no random invite links or spam.\n- **listen to mods.** if someone asks you to drop a topic, just drop it."),
-                    ("text", "vanity", 0, 0, "**roles**\npronouns: `she/her` • `he/him` • `they/them`\npings: `vc ping` • `watch party` • `tea time` • `pings`\ncolors: `rosewater` • `blush` • `lavender` • `vanilla` • `cherry` • `matcha`"),
-                    ("text", "notes", 0, 0, None),
+                    ("text", "hello", _italic("hello"), 0, 0, None),
+                    ("text", "house-rules", _italic("house-rules"), 0, 0, f"**{_italic('house rules')}**\n- **be sweet.** no racism, sexism, homophobia, or starting drama.\n- **no creeping.** don't bother people in chat or dms. instant ban.\n- **keep it sfw.** no nsfw, gore, or weird shock content.\n- **no promo.** no random invite links or spam.\n- **listen to mods.** if someone asks you to drop a topic, just drop it."),
+                    ("text", "vanity", _italic("vanity"), 0, 0, f"**{_italic('roles')}**\npronouns: `{_italic('she/her')}` • `{_italic('he/him')}` • `{_italic('they/them')}`\npings: `{_italic('vc ping')}` • `{_italic('watch party')}` • `{_italic('tea time')}` • `{_italic('pings')}`\ncolors: `{_italic('rosewater')}` • `{_italic('blush')}` • `{_italic('lavender')}` • `{_italic('vanilla')}` • `{_italic('cherry')}` • `{_italic('matcha')}`"),
+                    ("text", "notes", _italic("notes"), 0, 0, None),
                 ],
             ),
             (
-                "the hangout",
+                _italic("the hangout"),
                 None,
                 [
-                    ("text", "the-lounge", 0, 0, None),
-                    ("text", "intros", 0, 0, "```name / nickname:\nage / timezone:\nfav things rn:\nsocials (optional):```"),
-                    ("text", "fits-and-selfies", 0, 0, None),
-                    ("text", "pinterest-board", 0, 0, None),
-                    ("text", "spill-the-tea", 10, 0, None),
-                    ("text", "skincare-and-advice", 0, 0, None),
+                    ("text", "the-lounge", _italic("the-lounge"), 0, 0, None),
+                    ("text", "intros", _italic("intros"), 0, 0, "```name / nickname:\nage / timezone:\nfav things rn:\nsocials (optional):```"),
+                    ("text", "fits-and-selfies", _italic("fits-and-selfies"), 0, 0, None),
+                    ("text", "pinterest-board", _italic("pinterest-board"), 0, 0, None),
+                    ("text", "spill-the-tea", _italic("spill-the-tea"), 10, 0, None),
+                    ("text", "skincare-and-advice", _italic("skincare-and-advice"), 0, 0, None),
                 ],
             ),
             (
-                "cozy corner",
+                _italic("cozy corner"),
                 None,
                 [
-                    ("text", "playlist", 0, 0, None),
-                    ("text", "kdramas-and-games", 0, 0, None),
-                    ("text", "bot-commands", 0, 0, None),
+                    ("text", "playlist", _italic("playlist"), 0, 0, None),
+                    ("text", "kdramas-and-games", _italic("kdramas-and-games"), 0, 0, None),
+                    ("text", "bot-commands", _italic("bot-commands"), 0, 0, None),
                 ],
             ),
             (
-                "voice",
+                _italic("voice"),
                 None,
                 [
-                    ("voice", "girl-talk", 0, 0, None),
-                    ("voice", "sleepover-vc", 0, 0, None),
-                    ("voice", "music-room", 0, 0, None),
-                    ("voice", "duo", 0, 2, None),
+                    ("voice", "girl-talk", _italic("girl-talk"), 0, 0, None),
+                    ("voice", "sleepover-vc", _italic("sleepover-vc"), 0, 0, None),
+                    ("voice", "music-room", _italic("music-room"), 0, 0, None),
+                    ("voice", "duo", _italic("duo"), 0, 2, None),
                 ],
             ),
         ]
 
         existing_cats = {c.name.lower(): c for c in target_guild.categories}
         created_channels = []
+        ch_by_key = {}
         for cat_name, cat_overwrites, ch_specs in layout:
             category = existing_cats.get(cat_name.lower())
             if category is None:
@@ -735,15 +748,16 @@ class Settings(commands.Cog, name="settings"):
                 (ch.type, ch.name.lower()): ch
                 for ch in category.channels
             }
-            for ch_kind, ch_name, slowmode, user_limit, starter_msg in ch_specs:
+            for ch_kind, ch_key, ch_name, slowmode, user_limit, starter_msg in ch_specs:
                 ch_type = discord.ChannelType.voice if ch_kind == "voice" else discord.ChannelType.text
                 if (ch_type, ch_name.lower()) in existing_in_cat:
+                    ch_by_key[ch_key] = existing_in_cat[(ch_type, ch_name.lower())]
                     continue
                 if ch_kind == "voice":
                     vc_kwargs = {"name": ch_name, "category": category, "reason": "Initial server setup via /buildserver"}
                     if user_limit:
                         vc_kwargs["user_limit"] = user_limit
-                    await target_guild.create_voice_channel(**vc_kwargs)
+                    created = await target_guild.create_voice_channel(**vc_kwargs)
                 else:
                     created = await target_guild.create_text_channel(
                         name=ch_name,
@@ -757,7 +771,20 @@ class Settings(commands.Cog, name="settings"):
                             await created.send(starter_msg)
                         except Exception:
                             pass
+                ch_by_key[ch_key] = created
                 created_channels.append(f"{cat_name}/{ch_name}")
+
+        hello_ch = ch_by_key.get("hello")
+        if hello_ch and f"{_italic('welcome mat')}/{_italic('hello')}" in created_channels:
+            vanity_ref = getattr(ch_by_key.get("vanity"), "mention", "#vanity")
+            rules_ref = getattr(ch_by_key.get("house-rules"), "mention", "#house-rules")
+            lounge_ref = getattr(ch_by_key.get("the-lounge"), "mention", "#the-lounge")
+            try:
+                await hello_ch.send(
+                    f"hey, welcome in 🎀\ngrab your roles in {vanity_ref}, skim {rules_ref}, and come chat in {lounge_ref}."
+                )
+            except Exception:
+                pass
 
         await interaction.followup.send(
             f"Server **{target_guild.name}** (`{target_guild.id}`) is ready (server name kept).\n"
