@@ -1369,3 +1369,47 @@ async def test_mentioning_bot_joins_authors_vc(monkeypatch):
     connect_mock.assert_awaited_once()
     assert connect_mock.call_args.args[1] is fake_vc
     fake_channel.send.assert_awaited_once_with("🎧 Joined <#555666>!")
+
+
+@pytest.mark.asyncio
+async def test_prefix_free_play_in_connected_vc_chat(monkeypatch):
+    """Typing 'play <song>' without a prefix in the connected VC chat should invoke play."""
+    from types import SimpleNamespace
+    import discord
+    from voicelink import MongoDBHandler
+    from main import Rem
+
+    fake_vc = MagicMock(spec=discord.VoiceChannel)
+    fake_vc.id = 777888
+    fake_vc.mention = "<#777888>"
+
+    fake_guild = MagicMock()
+    fake_guild.id = 20202
+    fake_guild.voice_client = SimpleNamespace(channel=fake_vc)
+
+    fake_author = MagicMock()
+    fake_author.bot = False
+    fake_author.voice = SimpleNamespace(channel=fake_vc)
+
+    fake_msg = MagicMock()
+    fake_msg.author = fake_author
+    fake_msg.guild = fake_guild
+    fake_msg.channel = fake_vc
+    fake_msg.content = "play raadhima"
+    fake_msg.mention_everyone = False
+
+    fake_ctx = MagicMock()
+    fake_ctx.prefix = None
+    play_cmd = AsyncMock()
+
+    fake_bot = Rem.__new__(Rem)
+    monkeypatch.setattr(Rem, "user", property(lambda self: SimpleNamespace(id=999, mention="<@999>")))
+    monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={}))
+    fake_bot.get_context = AsyncMock(return_value=fake_ctx)
+    fake_bot.get_command = MagicMock(return_value=play_cmd)
+    fake_bot.process_commands = AsyncMock()
+
+    await Rem.on_message(fake_bot, fake_msg)
+
+    play_cmd.assert_awaited_once_with(fake_ctx, query="raadhima")
+    fake_bot.process_commands.assert_not_awaited()

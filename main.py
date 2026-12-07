@@ -1208,6 +1208,25 @@ class Rem(commands.Bot):
         except Exception as e:
             func.logger.debug(f"Request channel check error in guild {message.guild.id}: {e}")
 
+        # Prefix-free "play <song>" inside the connected voice channel's integrated text chat
+        try:
+            vc = getattr(message.guild, "voice_client", None)
+            bot_vc = getattr(vc, "channel", None) or getattr(getattr(getattr(message.guild, "me", None), "voice", None), "channel", None)
+            if bot_vc is not None and getattr(message.channel, "id", None) == getattr(bot_vc, "id", None):
+                author_vc = getattr(getattr(message.author, "voice", None), "channel", None)
+                if author_vc is not None and getattr(author_vc, "id", None) == getattr(bot_vc, "id", None):
+                    stripped = message.content.strip()
+                    parts = stripped.split(None, 1)
+                    if len(parts) == 2 and parts[0].lower() == "play" and parts[1].strip():
+                        ctx = await self.get_context(message)
+                        if not ctx.prefix:
+                            play_cmd = self.get_command("play")
+                            if play_cmd:
+                                await play_cmd(ctx, query=parts[1].strip())
+                                return
+        except Exception as e:
+            func.logger.debug(f"VC chat play shortcut error in guild {message.guild.id}: {e}")
+
         await self.process_commands(message)
 
     async def setup_hook(self) -> None:
