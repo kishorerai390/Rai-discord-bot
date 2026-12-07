@@ -3,7 +3,7 @@ services:
   - type: web
     name: rai-discord-bot
     env: python
-    region: oregon
+    region: singapore
     plan: free
     buildCommand: bash build_render.sh
     startCommand: bash start_render.sh

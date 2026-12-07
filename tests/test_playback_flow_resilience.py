@@ -1280,7 +1280,7 @@ def test_run_bot_with_rate_limit_backoff_retries_429_and_clears_bot():
 
     fake_bot = MagicMock()
 
-    def fake_run(token, root_logger=True):
+    def fake_run(token, **kwargs):
         calls["run"] += 1
         if calls["run"] == 1:
             raise Fake429()

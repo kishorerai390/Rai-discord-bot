@@ -1530,7 +1530,10 @@ def run_bot_with_rate_limit_backoff(bot_instance, bot_token: str, *, sleep_fn=No
     attempt = 0
     while True:
         try:
-            bot_instance.run(bot_token, root_logger=True)
+            if attempt == 0:
+                bot_instance.run(bot_token, root_logger=True)
+            else:
+                bot_instance.run(bot_token, log_handler=None)
             return
         except discord.errors.HTTPException as exc:
             if getattr(exc, "status", None) != 429:
