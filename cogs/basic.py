@@ -1629,10 +1629,11 @@ class Basic(commands.Cog):
         class ActivityLaunchView(discord.ui.View):
             def __init__(self):
                 super().__init__(timeout=300)
+                from utils.emojis import get_partial_emoji
                 if invite_url:
                     self.add_item(discord.ui.Button(label="Launch in Discord VC 🚀", url=invite_url, style=discord.ButtonStyle.link, emoji="🎮"))
-                self.add_item(discord.ui.Button(label="Open Web Activity 🌐", url=web_activity_url, style=discord.ButtonStyle.link, emoji="✨"))
-                self.add_item(discord.ui.Button(label="Join Jam Room 🤝", url=web_jam_url, style=discord.ButtonStyle.link, emoji="🎧"))
+                self.add_item(discord.ui.Button(label="Open Web Activity", url=web_activity_url, style=discord.ButtonStyle.link, emoji=get_partial_emoji("heartweb")))
+                self.add_item(discord.ui.Button(label="Join Jam Room", url=web_jam_url, style=discord.ButtonStyle.link, emoji=get_partial_emoji("musicnotes")))
 
         await ctx.send(embed=embed, view=ActivityLaunchView())
 
@@ -1676,7 +1677,8 @@ class Basic(commands.Cog):
         class JamLaunchView(discord.ui.View):
             def __init__(self):
                 super().__init__(timeout=600)
-                self.add_item(discord.ui.Button(label="Join Jam Room 🎧", url=jam_url, style=discord.ButtonStyle.link, emoji="🤝"))
+                from utils.emojis import get_partial_emoji
+                self.add_item(discord.ui.Button(label="Join Jam Room", url=jam_url, style=discord.ButtonStyle.link, emoji=get_partial_emoji("yaeheartsparkles")))
 
         await ctx.send(embed=embed, view=JamLaunchView())
 

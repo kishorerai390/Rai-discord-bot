@@ -197,14 +197,15 @@ async def _process_playlist(ctx: commands.Context, playlist_data: dict, playlist
     playlist_type = playlist_data['type']
     
     # Get appropriate emoji
+    from utils.emojis import get_emoji
     if is_locked:
         emoji = '🔒'
     elif playlist_type == 'link':
-        emoji = '🌐'
+        emoji = get_emoji("heartweb")
     elif playlist_type == 'share':
-        emoji = '🤝'
+        emoji = get_emoji("grayangelheart")
     else:
-        emoji = '❤️'
+        emoji = get_emoji("spotifyfavourite")
     
     # Handle link playlist
     if playlist_type == 'link':

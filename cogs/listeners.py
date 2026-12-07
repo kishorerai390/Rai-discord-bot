@@ -282,9 +282,10 @@ class Listeners(commands.Cog):
                     player._last_announced_key = announce_key
                     player._last_announced_ts = now
                     try:
+                        from utils.emojis import get_emoji
                         clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
                         await player.context.send(
-                            f"🎶 **Now Playing:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
+                            f"{get_emoji('musicbeat')} **Now Playing:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
                         )
                     except Exception:
                         pass

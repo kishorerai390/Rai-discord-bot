@@ -1157,13 +1157,15 @@ class Rem(commands.Bot):
                 try:
                     existing_vc = message.guild.voice_client
                     if existing_vc is not None and getattr(existing_vc, "channel", None) == target_vc:
-                        return await message.channel.send(f"🎧 Already connected to {target_vc.mention}!")
+                        from utils.emojis import get_emoji
+                        return await message.channel.send(f"{get_emoji('musicbeat')} Already connected to {target_vc.mention}!")
 
                     if existing_vc is not None and getattr(existing_vc, "is_playing", False):
                         cur_ch = getattr(existing_vc, "channel", None)
                         listeners = [m for m in getattr(cur_ch, "members", ()) if not getattr(m, "bot", False)]
                         if listeners:
-                            return await message.channel.send(f"🎶 I'm currently playing in {cur_ch.mention}!")
+                            from utils.emojis import get_emoji
+                            return await message.channel.send(f"{get_emoji('musicnotes')} I'm currently playing in {cur_ch.mention}!")
 
                     if existing_vc is not None and hasattr(existing_vc, "move_to"):
                         await existing_vc.move_to(target_vc)
@@ -1171,7 +1173,8 @@ class Rem(commands.Bot):
                         import voicelink
                         ctx = await self.get_context(message)
                         await voicelink.connect_channel(ctx, target_vc)
-                    return await message.channel.send(f"🎧 Joined {target_vc.mention}!")
+                    from utils.emojis import get_emoji
+                    return await message.channel.send(f"{get_emoji('musicbeat')} Joined {target_vc.mention}!")
                 except Exception as exc:
                     func.logger.warning(f"[TagJoin] Could not join {getattr(target_vc, 'name', 'VC')} in guild {message.guild.id}: {exc}")
                     return await message.channel.send(f"❌ Could not join {target_vc.mention}: {exc}")
@@ -1235,6 +1238,15 @@ class Rem(commands.Bot):
 
         # Set translator
         await self.tree.set_translator(Translator())
+
+        # Sync custom Discord Application Emojis (static/animated flags)
+        try:
+            from utils.emojis import sync_application_emojis
+            synced_emoji_count = await sync_application_emojis(self)
+            if synced_emoji_count:
+                func.logger.info(f"Synced {synced_emoji_count} Discord application emojis.")
+        except Exception as e:
+            func.logger.debug(f"Application emoji sync skipped: {e}")
 
         # Loading all the module in `cogs` folder
         for module in os.listdir(func.ROOT_DIR + '/cogs'):

@@ -88,6 +88,7 @@ class QueueView(PaginationView):
     async def shuffle_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not self.player.is_privileged(interaction.user):
             return await interaction.response.send_message("❌ Only DJs or authorized users can shuffle the queue.", ephemeral=True)
+        await interaction.response.defer()
         await self.player.shuffle("queue", interaction.user)
         self._reload_items()
         await self.update_message(interaction)
@@ -104,12 +105,14 @@ class QueueView(PaginationView):
     async def clear_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         if not self.player.is_privileged(interaction.user):
             return await interaction.response.send_message("❌ Only DJs or authorized users can clear the queue.", ephemeral=True)
+        await interaction.response.defer()
         await self.player.clear_queue("queue", interaction.user)
         self._reload_items()
         await self.update_message(interaction)
 
     @discord.ui.button(label="History / Queue", emoji="🕒", style=discord.ButtonStyle.primary, row=1)
     async def toggle_history_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
         self.is_queue = not self.is_queue
         self._reload_items()
         await self.update_message(interaction)
@@ -174,8 +177,11 @@ class QueueView(PaginationView):
         super().update_view()
 
         if interaction.response.is_done():
+            embed = await self.build_embed()
             if self.response:
-                await interaction.followup.edit_message(self.response.id, embed=await self.build_embed(), view=self)
+                await interaction.followup.edit_message(self.response.id, embed=embed, view=self)
+            else:
+                await interaction.edit_original_response(embed=embed, view=self)
         else:
             await interaction.response.edit_message(embed=await self.build_embed(), view=self)
 
@@ -202,6 +208,7 @@ class RemoveTrackSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         if not self.queue_view.player.is_privileged(interaction.user):
             return await interaction.response.send_message("❌ Only DJs or authorized users can remove tracks.", ephemeral=True)
+        await interaction.response.defer()
         pos = int(self.values[0])
         await self.queue_view.player.remove_track(pos, member=interaction.user)
         self.queue_view._reload_items()
@@ -227,6 +234,7 @@ class MoveTrackModal(discord.ui.Modal, title="Move Track in Queue"):
         if not (1 <= src <= q_len and 1 <= dst <= q_len):
             return await interaction.response.send_message(f"❌ Positions must be between 1 and {q_len}.", ephemeral=True)
 
+        await interaction.response.defer()
         await self.queue_view.player.move_track(src, dst, member=interaction.user)
         self.queue_view._reload_items()
         await self.queue_view.update_message(interaction)

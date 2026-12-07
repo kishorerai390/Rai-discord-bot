@@ -422,6 +422,8 @@ class Player(VoiceProtocol):
 
         self._last_controller_invoke_ts: float = 0.0
 
+        self._last_controller_repost_key = None
+
         self._controller_rate_limited_until: float = 0.0
 
 
@@ -807,15 +809,16 @@ class Player(VoiceProtocol):
 
         if not embed.title and not embed.description:
 
+            from utils.emojis import get_emoji
             if current_track:
 
-                embed.title = f"🎵 Now Playing: {current_track.title[:100]}"
+                embed.title = f"{get_emoji('musicbeat')} Now Playing: {current_track.title[:100]}"
 
                 embed.description = f"**Artist:** `{current_track.author}` • **Duration:** `{current_track.formatted_length}`"
 
             else:
 
-                embed.title = "💜 Rem — Your Anime Music Companion"
+                embed.title = f"{get_emoji('grayangelheart')} Rem — Your Anime Music Companion"
 
                 embed.description = "Ready to play! (•ᴗ•) Connect to a voice channel and use `/play`."
 
@@ -1531,6 +1534,7 @@ class Player(VoiceProtocol):
         if (
             track_key == getattr(self, "_last_controller_track_key", None)
             and (now - getattr(self, "_last_controller_invoke_ts", 0.0)) < 2.5
+            and (not repost or track_key == getattr(self, "_last_controller_repost_key", None))
         ):
             return
 
@@ -1538,6 +1542,8 @@ class Player(VoiceProtocol):
         self._updating_track_key = track_key
         self._last_controller_track_key = track_key
         self._last_controller_invoke_ts = now
+        if repost:
+            self._last_controller_repost_key = track_key
 
         try:
             current_track = target_track
@@ -1546,10 +1552,10 @@ class Player(VoiceProtocol):
             if not embed.color:
                 embed.color = Config().embed_color
 
-            # Seamless In-Place Controller Update:
-            # If a controller message already exists, edit it in place so Discord never flashes
-            # "Message could not be loaded" and never clutters the chat with duplicate embeds.
-            if self.controller:
+            # Edit in place for button/state refreshes; repost at bottom on track start (repost=True)
+            # unless pinned in a dedicated music_request_channel.
+            should_repost = bool(repost and not self.settings.get("music_request_channel"))
+            if self.controller and not should_repost:
                 try:
                     await self.controller.edit(embed=embed, view=view)
                     return
@@ -1565,6 +1571,20 @@ class Player(VoiceProtocol):
                         return
                     self._logger.debug(f"Could not edit controller in place: {e}")
                     self.controller = None
+            elif self.controller and should_repost:
+                try:
+                    await self.controller.delete()
+                except errors.NotFound:
+                    pass
+                except Exception as e:
+                    is_rl, retry_after = self._is_rate_limit_error(e)
+                    if is_rl:
+                        self._controller_rate_limited_until = time.monotonic() + retry_after
+                        self._logger.warning(
+                            f"Deleting old controller rate-limited (429) in {self.guild.name}; pausing controller updates for {retry_after:.1f}s"
+                        )
+                        return
+                self.controller = None
 
 
 
@@ -3759,8 +3779,9 @@ class Player(VoiceProtocol):
             if not target or not hasattr(target, "send"):
                 return
 
+            from utils.emojis import get_emoji
             embed = discord.Embed(
-                title="🎵 Queue Finished — Continue with Auto DJ?",
+                title=f"{get_emoji('musicnotes')} Queue Finished — Continue with Auto DJ?",
                 description=(
                     "The queue has ended! Would you like Rem to start **Auto DJ** and automatically find similar songs based on your taste?\n\n"
                     "• **Start Auto DJ ♾️**: Curates 25 fresh tracks and keeps playing\n"

@@ -149,7 +149,11 @@ class Config:
             cls._instance.sources_settings.get("others", {})
         )
         
-        return source_settings.get(type)
+        val = source_settings.get(type)
+        if type == "emoji" and normalized_source == "spotify" and val in (None, "", "🟢"):
+            from utils.emojis import get_emoji
+            return get_emoji("spotifyqueueadd")
+        return val
     
     @classmethod
     def get_playlist_config(cls) -> tuple[int, int, str]:

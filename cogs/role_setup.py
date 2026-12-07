@@ -93,11 +93,13 @@ class ConfirmRoleSyncView(discord.ui.View):
 
 
 def _build_result_embed(title: str, res: RoleSetupResult) -> discord.Embed:
+    from utils.emojis import get_emoji
     color = discord.Color.green() if res.success else discord.Color.orange()
     if res.error and not res.created and not res.updated:
         color = discord.Color.red()
 
-    embed = discord.Embed(title=f"🛡️ {title}", color=color)
+    badge = get_emoji("redcheck") if res.success else get_emoji("blackcrown")
+    embed = discord.Embed(title=f"{badge} {title}", color=color)
     if res.error:
         embed.add_field(name="Error", value=res.error[:1000], inline=False)
     embed.add_field(name="Created", value=str(len(res.created)), inline=True)

@@ -1186,6 +1186,7 @@ async def test_invoke_controller_deduplicates_same_track_and_queues_different_tr
         msg = MagicMock()
         msg.channel = MagicMock(name="vc")
         msg.edit = AsyncMock()
+        msg.delete = AsyncMock()
         return msg
 
     player.channel.permissions_for = MagicMock(return_value=MagicMock(send_messages=True))
@@ -1209,13 +1210,19 @@ async def test_invoke_controller_deduplicates_same_track_and_queues_different_tr
     release_first_send.set()
     await task1
 
-    # track1 sent once, then queued track2 edited in place once
-    player.channel.send.assert_awaited_once()
-    player.controller.edit.assert_awaited_once()
+    # track1 sent once, then queued track2 with repost=True deletes old controller and posts fresh at bottom
+    assert player.channel.send.await_count == 2
+    assert player.controller.edit.await_count == 0
 
-    # Rapid sequential duplicate call for track2 within 2.5s must also be skipped
+    # Rapid sequential duplicate call for track2 (repost=True) within 2.5s must be skipped
     await player.invoke_controller(current_track=track2, repost=True)
-    player.controller.edit.assert_awaited_once()
+    assert player.channel.send.await_count == 2
+
+    # Non-repost update for a new track3 edits in place without deleting/reposting
+    track3 = MagicMock(track_id="trk-dup-3", uri="https://example.com/d3", title="Song C")
+    await player.invoke_controller(current_track=track3, repost=False)
+    assert player.channel.send.await_count == 2
+    assert player.controller.edit.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -1368,7 +1375,8 @@ async def test_mentioning_bot_joins_authors_vc(monkeypatch):
 
     connect_mock.assert_awaited_once()
     assert connect_mock.call_args.args[1] is fake_vc
-    fake_channel.send.assert_awaited_once_with("🎧 Joined <#555666>!")
+    from utils.emojis import get_emoji
+    fake_channel.send.assert_awaited_once_with(f"{get_emoji('musicbeat')} Joined <#555666>!")
 
 
 @pytest.mark.asyncio
@@ -1413,3 +1421,26 @@ async def test_prefix_free_play_in_connected_vc_chat(monkeypatch):
 
     play_cmd.assert_awaited_once_with(fake_ctx, query="raadhima")
     fake_bot.process_commands.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_application_emojis_registry_and_sync():
+    """Verify all 11 application emojis are registered and animated flags sync cleanly."""
+    from types import SimpleNamespace
+    from utils.emojis import APP_EMOJIS, get_emoji, get_partial_emoji, sync_application_emojis
+
+    assert len(APP_EMOJIS) == 11
+    bot = MagicMock()
+    bot.fetch_application_emojis = AsyncMock(
+        return_value=[
+            SimpleNamespace(id=1579559019796766792, name="7670musicbeat", animated=True),
+            SimpleNamespace(id=1579558991095140503, name="redcheck", animated=False),
+        ]
+    )
+    count = await sync_application_emojis(bot)
+    assert count >= 2
+    assert get_emoji("musicbeat") == "<a:7670musicbeat:1579559019796766792>"
+    assert get_emoji("redcheck") == "<:redcheck:1579558991095140503>"
+    pe = get_partial_emoji("musicbeat")
+    assert pe.id == 1579559019796766792
+    assert pe.animated is True

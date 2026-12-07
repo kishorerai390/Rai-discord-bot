@@ -80,7 +80,12 @@ class ControlButton(discord.ui.Button):
         states = states.lower() if states else None
         state_config = self._get_button_config(states)
         if state_config:
-            self.emoji = state_config.get("emoji") or None
+            emoji_key = state_config.get("emoji_key")
+            if emoji_key:
+                from utils.emojis import get_partial_emoji
+                self.emoji = get_partial_emoji(emoji_key)
+            else:
+                self.emoji = state_config.get("emoji") or None
             self.style = self._get_button_style(state_config.get("style"))
             raw_label = state_config.get("label")
             label = self.player._ph.replace(raw_label, {}) if raw_label else None
@@ -89,7 +94,8 @@ class ControlButton(discord.ui.Button):
             self.label = label
             # Discord API strictly requires at least one of label or emoji
             if not self.emoji and not self.label:
-                self.emoji = "🎵"
+                from utils.emojis import get_partial_emoji
+                self.emoji = get_partial_emoji("musicnotes")
     
     async def send(self, interaction: discord.Interaction, key: str, *params, view: discord.ui.View = None, ephemeral: bool = False) -> None:
         stay = self.player.settings.get("controller_msg", True)
@@ -865,8 +871,8 @@ DEFAULT_BUTTONS = [
             }
         },
         "skip": {"emoji": "⏭️", "label": "Skip"},
-        "shuffle": {"emoji": "🔀", "label": "Mix"},
-        "lyrics": {"emoji": "🎤", "label": "Lyrics"}
+        "shuffle": {"emoji": "🔀", "emoji_key": "yaeheartsparkles", "label": "Mix"},
+        "lyrics": {"emoji": "🎤", "emoji_key": "musicnotes", "label": "Lyrics"}
     },
     {
         "volumedown": {"emoji": "🔉", "label": "-10%"},
@@ -880,11 +886,11 @@ DEFAULT_BUTTONS = [
         },
         "autoplay": {
             "states": {
-                "on": {"emoji": "♾️", "label": "Auto: ON", "style": "green"},
-                "off": {"emoji": "♾️", "label": "Auto: OFF", "style": "gray"}
+                "on": {"emoji": "♾️", "emoji_key": "musicbeat", "label": "Auto: ON", "style": "green"},
+                "off": {"emoji": "♾️", "emoji_key": "aec", "label": "Auto: OFF", "style": "gray"}
             }
         },
-        "queue": {"emoji": "📜", "label": "Queue"}
+        "queue": {"emoji": "📜", "emoji_key": "spotifyqueueadd", "label": "Queue"}
     }
 ]
 
