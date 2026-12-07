@@ -1146,8 +1146,36 @@ class Rem(commands.Bot):
         if message.author.bot or not message.guild:
             return False
 
-        # Check if the bot is directly mentioned
-        if message.content.strip() == self.user.mention and not message.mention_everyone:
+        # Check if the bot is directly mentioned: join the user's/tagged VC if available, else show prefix
+        stripped_content = message.content.strip()
+        if stripped_content in (f"<@{self.user.id}>", f"<@!{self.user.id}>") and not message.mention_everyone:
+            author_vc = getattr(getattr(message.author, "voice", None), "channel", None)
+            channel_vc = message.channel if isinstance(message.channel, (discord.VoiceChannel, discord.StageChannel)) else None
+            target_vc = author_vc or channel_vc
+
+            if target_vc is not None:
+                try:
+                    existing_vc = message.guild.voice_client
+                    if existing_vc is not None and getattr(existing_vc, "channel", None) == target_vc:
+                        return await message.channel.send(f"🎧 Already connected to {target_vc.mention}!")
+
+                    if existing_vc is not None and getattr(existing_vc, "is_playing", False):
+                        cur_ch = getattr(existing_vc, "channel", None)
+                        listeners = [m for m in getattr(cur_ch, "members", ()) if not getattr(m, "bot", False)]
+                        if listeners:
+                            return await message.channel.send(f"🎶 I'm currently playing in {cur_ch.mention}!")
+
+                    if existing_vc is not None and hasattr(existing_vc, "move_to"):
+                        await existing_vc.move_to(target_vc)
+                    else:
+                        import voicelink
+                        ctx = await self.get_context(message)
+                        await voicelink.connect_channel(ctx, target_vc)
+                    return await message.channel.send(f"🎧 Joined {target_vc.mention}!")
+                except Exception as exc:
+                    func.logger.warning(f"[TagJoin] Could not join {getattr(target_vc, 'name', 'VC')} in guild {message.guild.id}: {exc}")
+                    return await message.channel.send(f"❌ Could not join {target_vc.mention}: {exc}")
+
             prefix = await self.command_prefix(self, message)
             if not prefix:
                 return await message.channel.send("I don't have a bot prefix set.")

@@ -1325,3 +1325,47 @@ def test_run_bot_with_rate_limit_backoff_resets_real_discord_http_session(monkey
     assert attempts["count"] == 2
     assert attempts["closed_states"] == [False, False]
     assert len(sleeps) == 1
+
+
+@pytest.mark.asyncio
+async def test_mentioning_bot_joins_authors_vc(monkeypatch):
+    """Tagging @Bot while in a VC should connect the bot to that VC."""
+    from types import SimpleNamespace
+    import discord
+    import voicelink
+    from main import Rem
+
+    fake_vc = MagicMock(spec=discord.VoiceChannel)
+    fake_vc.id = 555666
+    fake_vc.mention = "<#555666>"
+    fake_vc.name = "Fun Time"
+
+    fake_guild = MagicMock()
+    fake_guild.id = 10101
+    fake_guild.voice_client = None
+
+    fake_channel = MagicMock()
+    fake_channel.send = AsyncMock()
+
+    fake_author = MagicMock()
+    fake_author.bot = False
+    fake_author.voice = SimpleNamespace(channel=fake_vc)
+
+    fake_msg = MagicMock()
+    fake_msg.author = fake_author
+    fake_msg.guild = fake_guild
+    fake_msg.channel = fake_channel
+    fake_msg.content = "<@!999>"
+    fake_msg.mention_everyone = False
+
+    fake_bot = Rem.__new__(Rem)
+    monkeypatch.setattr(Rem, "user", property(lambda self: SimpleNamespace(id=999, mention="<@999>")))
+    fake_bot.get_context = AsyncMock(return_value=MagicMock())
+    connect_mock = AsyncMock(return_value=MagicMock(channel=fake_vc))
+    monkeypatch.setattr(voicelink, "connect_channel", connect_mock)
+
+    await Rem.on_message(fake_bot, fake_msg)
+
+    connect_mock.assert_awaited_once()
+    assert connect_mock.call_args.args[1] is fake_vc
+    fake_channel.send.assert_awaited_once_with("🎧 Joined <#555666>!")
