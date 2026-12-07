@@ -1422,6 +1422,12 @@ async def test_prefix_free_play_in_connected_vc_chat(monkeypatch):
     play_cmd.assert_awaited_once_with(fake_ctx, query="raadhima")
     fake_bot.process_commands.assert_not_awaited()
 
+    # Also works when mentioning the bot ("@Bot play raadhima") — safe for Verified Bots without message_content intent
+    play_cmd.reset_mock()
+    fake_msg.content = "<@!999> play raadhima"
+    await Rem.on_message(fake_bot, fake_msg)
+    play_cmd.assert_awaited_once_with(fake_ctx, query="raadhima")
+
 
 @pytest.mark.asyncio
 async def test_application_emojis_registry_and_sync():

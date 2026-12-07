@@ -1211,7 +1211,7 @@ class Rem(commands.Bot):
         except Exception as e:
             func.logger.debug(f"Request channel check error in guild {message.guild.id}: {e}")
 
-        # Prefix-free "play <song>" inside the connected voice channel's integrated text chat
+        # Prefix-free "play <song>" or "@Bot play <song>" inside the connected voice channel's integrated text chat
         try:
             vc = getattr(message.guild, "voice_client", None)
             bot_vc = getattr(vc, "channel", None) or getattr(getattr(getattr(message.guild, "me", None), "voice", None), "channel", None)
@@ -1219,6 +1219,10 @@ class Rem(commands.Bot):
                 author_vc = getattr(getattr(message.author, "voice", None), "channel", None)
                 if author_vc is not None and getattr(author_vc, "id", None) == getattr(bot_vc, "id", None):
                     stripped = message.content.strip()
+                    for mention_prefix in (f"<@{self.user.id}>", f"<@!{self.user.id}>"):
+                        if stripped.startswith(mention_prefix):
+                            stripped = stripped[len(mention_prefix):].strip()
+                            break
                     parts = stripped.split(None, 1)
                     if len(parts) == 2 and parts[0].lower() == "play" and parts[1].strip():
                         ctx = await self.get_context(message)
