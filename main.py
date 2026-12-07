@@ -1266,6 +1266,9 @@ class Rem(commands.Bot):
         asyncio.create_task(self._sync_profile_assets())
 
     async def _sync_profile_assets(self):
+        if getattr(self, "_profile_assets_synced", False):
+            return
+        self._profile_assets_synced = True
         try:
             avatar_path = Path("public/rem_avatar_static.png") if Path("public/rem_avatar_static.png").exists() else Path("public/rem_avatar_square.png")
             banner_path = Path("public/musicmaid_banner.jpg")

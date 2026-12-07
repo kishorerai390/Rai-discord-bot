@@ -31,6 +31,7 @@ class TestSpotifyAndNodeResilience(unittest.IsolatedAsyncioTestCase):
 
         controller = InteractiveController(player=mock_player)
         mock_interaction = MagicMock()
+        mock_interaction.user.voice.channel = mock_player.channel
 
         with patch("voicelink.NodePool.get_node", return_value=mock_alt_node):
             with patch("voicelink.views.controller.send_localized_message", new_callable=AsyncMock) as mock_msg:

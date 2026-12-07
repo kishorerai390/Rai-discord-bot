@@ -2145,6 +2145,39 @@ MIGRATIONS: List[Tuple[int, str, List[str]]] = [
             "CREATE INDEX IF NOT EXISTS idx_login_history_created_at ON user_login_history(created_at);",
             "CREATE INDEX IF NOT EXISTS idx_login_history_method ON user_login_history(login_method);"
         ]
+    ),
+    (
+        54,
+        "KROVEX Automatic Server Role Setup tables (per-role tracking and guild opt-in settings)",
+        [
+            """
+            CREATE TABLE IF NOT EXISTS auto_role_setup_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id INTEGER NOT NULL,
+                role_name TEXT NOT NULL,
+                role_id INTEGER,
+                role_color TEXT NOT NULL,
+                permission_profile TEXT NOT NULL,
+                creation_status TEXT NOT NULL DEFAULT 'pending',
+                setup_timestamp TEXT NOT NULL,
+                setup_version TEXT NOT NULL,
+                UNIQUE(guild_id, role_name)
+            );
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_auto_role_setup_guild ON auto_role_setup_records(guild_id);",
+            "CREATE INDEX IF NOT EXISTS idx_auto_role_setup_status ON auto_role_setup_records(guild_id, creation_status);",
+            """
+            CREATE TABLE IF NOT EXISTS auto_role_setup_guild_settings (
+                guild_id INTEGER PRIMARY KEY,
+                auto_setup_opt_in INTEGER NOT NULL DEFAULT 0,
+                last_setup_status TEXT,
+                last_setup_timestamp TEXT,
+                setup_version TEXT,
+                admin_channel_id INTEGER,
+                updated_at TEXT NOT NULL
+            );
+            """
+        ]
     )
 ]
 

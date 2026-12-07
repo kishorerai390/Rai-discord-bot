@@ -412,9 +412,17 @@ class Player(VoiceProtocol):
 
         self._updating: bool = False
 
+        self._updating_track_key = None
+
         self._pending_controller_track = None
 
         self._pending_controller_repost: bool = False
+
+        self._last_controller_track_key = None
+
+        self._last_controller_invoke_ts: float = 0.0
+
+        self._controller_rate_limited_until: float = 0.0
 
 
 
@@ -1434,48 +1442,108 @@ class Player(VoiceProtocol):
 
 
 
+    @staticmethod
+    def _track_controller_key(track):
+        if track is None:
+            return "idle"
+        return getattr(track, "track_id", None) or getattr(track, "uri", None) or getattr(track, "title", None) or "unknown"
+
+    @staticmethod
+    def _is_rate_limit_error(exc: Exception) -> tuple[bool, float]:
+        status = getattr(exc, "status", None)
+        if status == 429 or "429" in str(exc) or "Too Many Requests" in str(exc):
+            retry_after = getattr(exc, "retry_after", None)
+            try:
+                delay = float(retry_after) if retry_after is not None else 15.0
+            except (TypeError, ValueError):
+                delay = 15.0
+            return True, max(5.0, min(delay, 120.0))
+        return False, 0.0
+
+    async def _send_controller_message(self, embed, view, vc_chat, target_ctx, text_channel):
+        """Send a new controller message with fallback channels, halting immediately on Discord 429."""
+        guild_name = getattr(getattr(self, "guild", None), "name", "unknown")
+
+        if vc_chat:
+            try:
+                return await vc_chat.send(embed=embed, view=view)
+            except Exception as e:
+                is_rl, retry_after = self._is_rate_limit_error(e)
+                if is_rl:
+                    self._controller_rate_limited_until = time.monotonic() + retry_after
+                    self._logger.warning(
+                        f"Posting controller to vc_chat #{getattr(vc_chat, 'name', 'vc')} rate-limited (429) in {guild_name}; pausing controller updates for {retry_after:.1f}s"
+                    )
+                    return None
+                self._logger.warning(f"Posting controller to vc_chat #{getattr(vc_chat, 'name', 'vc')} failed ({e}), falling back to target_ctx")
+
+        if target_ctx:
+            try:
+                sent = await dispatch_message(target_ctx, content=embed, view=view, delete_after=None, requires_fetch=True)
+                if sent:
+                    return sent
+            except Exception as e:
+                is_rl, retry_after = self._is_rate_limit_error(e)
+                if is_rl:
+                    self._controller_rate_limited_until = time.monotonic() + retry_after
+                    self._logger.warning(
+                        f"dispatch_message via target_ctx rate-limited (429) in {guild_name}; pausing controller updates for {retry_after:.1f}s"
+                    )
+                    return None
+                self._logger.warning(f"dispatch_message via target_ctx failed ({e}), falling back to direct channel send")
+
+        if text_channel:
+            try:
+                return await text_channel.send(embed=embed, view=view)
+            except Exception as e:
+                is_rl, retry_after = self._is_rate_limit_error(e)
+                if is_rl:
+                    self._controller_rate_limited_until = time.monotonic() + retry_after
+                    self._logger.warning(
+                        f"Direct controller send rate-limited (429) in {guild_name}; pausing controller updates for {retry_after:.1f}s"
+                    )
+                    return None
+                raise
+        return None
+
     async def invoke_controller(self, current_track=None, *, repost: bool = False):
-
         """Sends or updates the music controller message in the designated channel."""
-
         voice_ch = self.channel or (self.guild.me.voice.channel if self.guild and self.guild.me and self.guild.me.voice else None)
 
         if not self.settings.get('controller', True) or not voice_ch:
-
             return
 
-
-
-        # Do not drop a track-start refresh when another controller edit is in flight.
-
-        # Keep only the newest requested track state; it will be applied immediately
-
-        # after the current Discord message operation completes.
-
-        if self._updating:
-
-            self._pending_controller_track = current_track if current_track is not None else self.current
-
-            self._pending_controller_repost = self._pending_controller_repost or repost
-
+        now = time.monotonic()
+        if now < getattr(self, "_controller_rate_limited_until", 0.0):
             return
 
+        target_track = current_track if current_track is not None else self.current
+        track_key = self._track_controller_key(target_track)
 
+        # Do not drop a track-start refresh when another controller edit is in flight,
+        # but ignore duplicate triggers for the exact same track.
+        if getattr(self, "_updating", False):
+            if track_key != getattr(self, "_updating_track_key", None):
+                self._pending_controller_track = target_track
+                self._pending_controller_repost = getattr(self, "_pending_controller_repost", False) or repost
+            return
+
+        if (
+            track_key == getattr(self, "_last_controller_track_key", None)
+            and (now - getattr(self, "_last_controller_invoke_ts", 0.0)) < 2.5
+        ):
+            return
 
         self._updating = True
-
-
+        self._updating_track_key = track_key
+        self._last_controller_track_key = track_key
+        self._last_controller_invoke_ts = now
 
         try:
-
-            if current_track is None:
-
-                current_track = self.current
-
+            current_track = target_track
             embed, view = self.build_embed(current_track), InteractiveController(self)
 
             if not embed.color:
-
                 embed.color = Config().embed_color
 
             # Seamless In-Place Controller Update:
@@ -1484,11 +1552,17 @@ class Player(VoiceProtocol):
             if self.controller:
                 try:
                     await self.controller.edit(embed=embed, view=view)
-                    self._updating = False
                     return
                 except errors.NotFound:
                     self.controller = None
                 except Exception as e:
+                    is_rl, retry_after = self._is_rate_limit_error(e)
+                    if is_rl:
+                        self._controller_rate_limited_until = time.monotonic() + retry_after
+                        self._logger.warning(
+                            f"Editing controller rate-limited (429) in {self.guild.name}; pausing controller updates for {retry_after:.1f}s"
+                        )
+                        return
                     self._logger.debug(f"Could not edit controller in place: {e}")
                     self.controller = None
 
@@ -1539,36 +1613,7 @@ class Player(VoiceProtocol):
                 # Send a new controller message directly into the voice channel's integrated text chat if available
 
                 if not self.controller:
-
-                    if vc_chat:
-
-                        try:
-
-                            self.controller = await vc_chat.send(embed=embed, view=view)
-
-                        except Exception as e:
-
-                            self._logger.warning(f"Posting controller to vc_chat #{getattr(vc_chat, 'name', 'vc')} failed ({e}), falling back to target_ctx")
-
-                            self.controller = None
-
-
-
-                    if not self.controller:
-
-                        try:
-
-                            self.controller = await dispatch_message(target_ctx, content=embed, view=view, delete_after=None, requires_fetch=True)
-
-                        except Exception as e:
-
-                            self._logger.warning(f"dispatch_message via target_ctx failed ({e}), falling back to direct channel send")
-
-
-
-                    if not self.controller and text_channel:
-
-                        self.controller = await text_channel.send(embed=embed, view=view)
+                    self.controller = await self._send_controller_message(embed, view, vc_chat, target_ctx, text_channel)
 
 
 
@@ -1584,35 +1629,7 @@ class Player(VoiceProtocol):
 
                     
 
-                if vc_chat:
-
-                    try:
-
-                        self.controller = await vc_chat.send(embed=embed, view=view)
-
-                    except Exception as e:
-
-                        self._logger.warning(f"Reposting controller to vc_chat #{getattr(vc_chat, 'name', 'vc')} failed ({e}), falling back to target_ctx")
-
-                        self.controller = None
-
-
-
-                if not self.controller:
-
-                    try:
-
-                        self.controller = await dispatch_message(target_ctx, content=embed, view=view, delete_after=None, requires_fetch=True)
-
-                    except Exception as e:
-
-                        self._logger.warning(f"dispatch_message via target_ctx failed ({e}), falling back to direct channel send")
-
-
-
-                if not self.controller and text_channel:
-
-                    self.controller = await text_channel.send(embed=embed, view=view)
+                self.controller = await self._send_controller_message(embed, view, vc_chat, target_ctx, text_channel)
 
 
 
@@ -1636,25 +1653,30 @@ class Player(VoiceProtocol):
 
 
         except Exception as e:
-
-            self._logger.error(f"Something went wrong while sending music controller to {self.guild.name}({self.guild.id})", exc_info=e)
-
-        
+            is_rl, retry_after = self._is_rate_limit_error(e)
+            if is_rl:
+                self._controller_rate_limited_until = time.monotonic() + retry_after
+                self._logger.warning(
+                    f"Music controller rate-limited (429) in {self.guild.name}; pausing controller updates for {retry_after:.1f}s"
+                )
+            else:
+                self._logger.error(f"Something went wrong while sending music controller to {self.guild.name}({self.guild.id})", exc_info=e)
 
         finally:
-
             self._updating = False
+            self._updating_track_key = None
 
-            pending_track = self._pending_controller_track
-
-            pending_repost = self._pending_controller_repost
+            pending_track = getattr(self, "_pending_controller_track", None)
+            pending_repost = getattr(self, "_pending_controller_repost", False)
 
             self._pending_controller_track = None
-
             self._pending_controller_repost = False
 
-            if pending_track is not None:
-
+            if (
+                pending_track is not None
+                and self._track_controller_key(pending_track) != track_key
+                and time.monotonic() >= getattr(self, "_controller_rate_limited_until", 0.0)
+            ):
                 await self.invoke_controller(current_track=pending_track, repost=pending_repost)
 
     def start_progress_ticker(self):

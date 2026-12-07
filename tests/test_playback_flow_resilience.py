@@ -1097,3 +1097,169 @@ async def test_player_update_state_fails_over_after_repeated_connected_false(mon
     old_node.send.assert_awaited_once()
     player._dispatch_voice_update.assert_awaited_once_with(player._voice_state)
     player.play.assert_awaited_once_with(player._current, start=42700)
+
+
+class _RateLimit429(Exception):
+    def __init__(self, retry_after=12.0):
+        super().__init__("429 Too Many Requests (error code: 0): global rate limit")
+        self.status = 429
+        self.retry_after = retry_after
+
+
+@pytest.mark.asyncio
+async def test_invoke_controller_429_halts_fallback_chain_and_sets_cooldown(monkeypatch):
+    """A 429 from vc_chat.send must stop immediately without cascading to target_ctx or text_channel."""
+    import discord
+    from voicelink import player as player_mod
+
+    player, _ = create_mock_player()
+    player.build_embed = MagicMock(return_value=discord.Embed(title="Now Playing"))
+    player.channel.permissions_for = MagicMock(return_value=MagicMock(send_messages=True))
+    player.channel.send = AsyncMock(side_effect=_RateLimit429(retry_after=20.0))
+    ctx_channel = MagicMock()
+    ctx_channel.send = AsyncMock()
+    player.context.channel = ctx_channel
+    player.start_progress_ticker = MagicMock()
+
+    dispatch_mock = AsyncMock()
+    monkeypatch.setattr(player_mod, "dispatch_message", dispatch_mock)
+    monkeypatch.setattr(player_mod, "InteractiveController", lambda p: MagicMock())
+
+    track = MagicMock(track_id="trk-1", uri="https://example.com/1", title="Track 1")
+    await player.invoke_controller(current_track=track, repost=True)
+
+    # Must attempt vc_chat.send once and NOT fall back to dispatch_message or ctx_channel.send
+    player.channel.send.assert_awaited_once()
+    dispatch_mock.assert_not_awaited()
+    ctx_channel.send.assert_not_awaited()
+    assert player._controller_rate_limited_until > time.monotonic()
+
+    # Subsequent call during cooldown must be skipped completely (0 extra REST calls)
+    track2 = MagicMock(track_id="trk-2", uri="https://example.com/2", title="Track 2")
+    await player.invoke_controller(current_track=track2, repost=True)
+    player.channel.send.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_invoke_controller_edit_429_preserves_existing_controller(monkeypatch):
+    """A 429 when editing an existing controller must preserve self.controller and pause updates."""
+    import discord
+    from voicelink import player as player_mod
+
+    player, _ = create_mock_player()
+    player.build_embed = MagicMock(return_value=discord.Embed(title="Now Playing"))
+    existing_msg = MagicMock()
+    existing_msg.edit = AsyncMock(side_effect=_RateLimit429(retry_after=15.0))
+    player.controller = existing_msg
+    player.channel.send = AsyncMock()
+
+    monkeypatch.setattr(player_mod, "InteractiveController", lambda p: MagicMock())
+
+    track = MagicMock(track_id="trk-edit-1", uri="https://example.com/e1", title="Edit 1")
+    await player.invoke_controller(current_track=track)
+
+    existing_msg.edit.assert_awaited_once()
+    assert player.controller is existing_msg
+    player.channel.send.assert_not_awaited()
+    assert player._controller_rate_limited_until > time.monotonic()
+
+
+@pytest.mark.asyncio
+async def test_invoke_controller_deduplicates_same_track_and_queues_different_track(monkeypatch):
+    """Rapid duplicate calls for the same track are skipped, while a different track queues once."""
+    import discord
+    from voicelink import player as player_mod
+
+    player, _ = create_mock_player()
+    player.build_embed = MagicMock(return_value=discord.Embed(title="Now Playing"))
+    player.start_progress_ticker = MagicMock()
+
+    sent_titles = []
+    first_send_started = asyncio.Event()
+    release_first_send = asyncio.Event()
+
+    async def fake_send(*, embed, view):
+        sent_titles.append(embed.description or len(sent_titles))
+        if len(sent_titles) == 1:
+            first_send_started.set()
+            await release_first_send.wait()
+        msg = MagicMock()
+        msg.channel = MagicMock(name="vc")
+        msg.edit = AsyncMock()
+        return msg
+
+    player.channel.permissions_for = MagicMock(return_value=MagicMock(send_messages=True))
+    player.channel.send = AsyncMock(side_effect=fake_send)
+    monkeypatch.setattr(player_mod, "InteractiveController", lambda p: MagicMock())
+
+    track1 = MagicMock(track_id="trk-dup-1", uri="https://example.com/d1", title="Song A")
+    track2 = MagicMock(track_id="trk-dup-2", uri="https://example.com/d2", title="Song B")
+
+    task1 = asyncio.create_task(player.invoke_controller(current_track=track1))
+    await first_send_started.wait()
+
+    # Duplicate concurrent call for track1 must be ignored (not queued as pending)
+    await player.invoke_controller(current_track=track1, repost=True)
+    assert player._pending_controller_track is None
+
+    # Concurrent call for track2 MUST be queued as pending
+    await player.invoke_controller(current_track=track2, repost=True)
+    assert player._pending_controller_track is track2
+
+    release_first_send.set()
+    await task1
+
+    # track1 sent once, then queued track2 edited in place once
+    player.channel.send.assert_awaited_once()
+    player.controller.edit.assert_awaited_once()
+
+    # Rapid sequential duplicate call for track2 within 2.5s must also be skipped
+    await player.invoke_controller(current_track=track2, repost=True)
+    player.controller.edit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_controller_interaction_check_requires_vc_connection(monkeypatch):
+    """Only users connected to the player's active VC can access controller buttons."""
+    from voicelink.views import controller as ctrl_mod
+
+    player, _ = create_mock_player()
+    player.channel.id = 67890
+    player.channel.mention = "<#67890>"
+    player.channel.members = []
+    player._node._available = True
+
+    view = ctrl_mod.InteractiveController(player=player)
+    send_msg_mock = AsyncMock()
+    monkeypatch.setattr(ctrl_mod, "send_localized_message", send_msg_mock)
+
+    # 1. User NOT in VC (even with manage_guild=True) must be denied
+    outside_user = MagicMock()
+    outside_user.id = 111
+    outside_user.mention = "<@111>"
+    outside_user.guild_permissions = MagicMock(manage_guild=True)
+    outside_user.voice = None
+    outside_interaction = MagicMock(user=outside_user)
+
+    assert await view.interaction_check(outside_interaction) is False
+    send_msg_mock.assert_awaited_once()
+
+    # 2. User in a DIFFERENT VC must also be denied
+    other_vc_user = MagicMock()
+    other_vc_user.id = 222
+    other_vc_user.mention = "<@222>"
+    other_vc_user.voice = MagicMock(channel=MagicMock(id=99999))
+    other_vc_interaction = MagicMock(user=other_vc_user)
+
+    assert await view.interaction_check(other_vc_interaction) is False
+    assert send_msg_mock.await_count == 2
+
+    # 3. User connected to the player's VC must be allowed
+    vc_user = MagicMock()
+    vc_user.id = 333
+    vc_user.mention = "<@333>"
+    vc_user.voice = MagicMock(channel=player.channel)
+    vc_interaction = MagicMock(user=vc_user)
+
+    assert await view.interaction_check(vc_interaction) is True
+    assert send_msg_mock.await_count == 2

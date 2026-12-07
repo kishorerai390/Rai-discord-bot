@@ -910,6 +910,29 @@ class InteractiveController(discord.ui.View):
                 
         self.cooldown = commands.CooldownMapping.from_cooldown(5.0, 5.0, key)
             
+    def _is_user_in_player_vc(self, user: discord.abc.User) -> bool:
+        """Strictly verify that the user is connected to the player's active voice channel."""
+        voice_ch = self.player.channel or (
+            self.player.guild.me.voice.channel
+            if getattr(self.player, "guild", None)
+            and getattr(self.player.guild, "me", None)
+            and getattr(self.player.guild.me, "voice", None)
+            else None
+        )
+        if not voice_ch:
+            return False
+
+        user_voice_ch = getattr(getattr(user, "voice", None), "channel", None)
+        if user_voice_ch is not None and (
+            user_voice_ch == voice_ch or getattr(user_voice_ch, "id", None) == getattr(voice_ch, "id", None)
+        ):
+            return True
+
+        members = getattr(voice_ch, "members", None)
+        if isinstance(members, (list, tuple, set)):
+            return user in members
+        return False
+
     async def interaction_check(self, interaction: discord.Interaction):
         if not getattr(self.player.node, "_available", False):
             import voicelink
@@ -924,18 +947,17 @@ class InteractiveController(discord.ui.View):
             await send_localized_message(interaction, "player.errors.nodeReconnect", ephemeral=True)
             return False
 
-        if interaction.user.id in Config().bot_access_user:
-            return True
-            
-        if self.player.channel and self.player.is_user_join(interaction.user):
+        if self._is_user_in_player_vc(interaction.user):
+            if interaction.user.id in Config().bot_access_user:
+                return True
             retry_after = self.cooldown.update_rate_limit(interaction)
             if retry_after:
                 raise ButtonOnCooldown(retry_after)
             return True
-        else:
-            ch_mention = self.player.channel.mention if self.player.channel else "a voice channel"
-            await send_localized_message(interaction, "voice.connection.notInChannel", interaction.user.mention, ch_mention, ephemeral=True)
-            return False
+
+        ch_mention = self.player.channel.mention if self.player.channel else "a voice channel"
+        await send_localized_message(interaction, "voice.connection.notInChannel", interaction.user.mention, ch_mention, ephemeral=True)
+        return False
 
     async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item) -> None:
         # A callback may already have acknowledged/deferred before raising.

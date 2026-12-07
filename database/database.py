@@ -9842,5 +9842,148 @@ class Database:
         invite.classification = new_classification
         return invite
 
+    # =========================================================================
+    # KROVEX Automatic Server Role Setup Subsystem (v54)
+    # =========================================================================
+
+    async def upsert_auto_role_record(
+        self,
+        guild_id: int,
+        role_name: str,
+        role_id: Optional[int],
+        role_color: str,
+        permission_profile: str,
+        creation_status: str,
+        setup_version: str,
+        setup_timestamp: Optional[str] = None,
+    ) -> dict:
+        """Insert or update a per-guild KROVEX role setup tracking record."""
+        ts = setup_timestamp or utcnow_iso()
+        await self._db.execute(
+            """
+            INSERT INTO auto_role_setup_records (
+                guild_id, role_name, role_id, role_color, permission_profile,
+                creation_status, setup_timestamp, setup_version
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id, role_name) DO UPDATE SET
+                role_id = excluded.role_id,
+                role_color = excluded.role_color,
+                permission_profile = excluded.permission_profile,
+                creation_status = excluded.creation_status,
+                setup_timestamp = excluded.setup_timestamp,
+                setup_version = excluded.setup_version
+            """,
+            (
+                guild_id,
+                role_name,
+                role_id,
+                role_color,
+                permission_profile,
+                creation_status,
+                ts,
+                setup_version,
+            ),
+        )
+        await self._db.commit()
+        return {
+            "guild_id": guild_id,
+            "role_name": role_name,
+            "role_id": role_id,
+            "role_color": role_color,
+            "permission_profile": permission_profile,
+            "creation_status": creation_status,
+            "setup_timestamp": ts,
+            "setup_version": setup_version,
+        }
+
+    async def get_auto_role_records(self, guild_id: int) -> List[dict]:
+        """Fetch all KROVEX role setup records for a specific guild."""
+        async with self._db.execute(
+            """
+            SELECT guild_id, role_name, role_id, role_color, permission_profile,
+                   creation_status, setup_timestamp, setup_version
+            FROM auto_role_setup_records
+            WHERE guild_id = ?
+            ORDER BY id ASC
+            """,
+            (guild_id,),
+        ) as cursor:
+            rows = await cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def get_auto_role_guild_settings(self, guild_id: int) -> dict:
+        """Fetch or return default auto-role setup settings for a guild."""
+        async with self._db.execute(
+            """
+            SELECT guild_id, auto_setup_opt_in, last_setup_status,
+                   last_setup_timestamp, setup_version, admin_channel_id, updated_at
+            FROM auto_role_setup_guild_settings
+            WHERE guild_id = ?
+            """,
+            (guild_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+            if row:
+                data = dict(row)
+                data["auto_setup_opt_in"] = bool(data.get("auto_setup_opt_in", 0))
+                return data
+        return {
+            "guild_id": guild_id,
+            "auto_setup_opt_in": False,
+            "last_setup_status": None,
+            "last_setup_timestamp": None,
+            "setup_version": None,
+            "admin_channel_id": None,
+            "updated_at": None,
+        }
+
+    async def upsert_auto_role_guild_settings(
+        self,
+        guild_id: int,
+        *,
+        auto_setup_opt_in: Optional[bool] = None,
+        last_setup_status: Optional[str] = None,
+        last_setup_timestamp: Optional[str] = None,
+        setup_version: Optional[str] = None,
+        admin_channel_id: Optional[int] = None,
+    ) -> dict:
+        """Insert or update guild-level auto role setup opt-in and status."""
+        existing = await self.get_auto_role_guild_settings(guild_id)
+        now = utcnow_iso()
+        opt_in_val = existing["auto_setup_opt_in"] if auto_setup_opt_in is None else bool(auto_setup_opt_in)
+        status_val = existing["last_setup_status"] if last_setup_status is None else last_setup_status
+        ts_val = existing["last_setup_timestamp"] if last_setup_timestamp is None else last_setup_timestamp
+        ver_val = existing["setup_version"] if setup_version is None else setup_version
+        ch_val = existing["admin_channel_id"] if admin_channel_id is None else admin_channel_id
+
+        await self._db.execute(
+            """
+            INSERT INTO auto_role_setup_guild_settings (
+                guild_id, auto_setup_opt_in, last_setup_status,
+                last_setup_timestamp, setup_version, admin_channel_id, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+                auto_setup_opt_in = excluded.auto_setup_opt_in,
+                last_setup_status = excluded.last_setup_status,
+                last_setup_timestamp = excluded.last_setup_timestamp,
+                setup_version = excluded.setup_version,
+                admin_channel_id = excluded.admin_channel_id,
+                updated_at = excluded.updated_at
+            """,
+            (
+                guild_id,
+                1 if opt_in_val else 0,
+                status_val,
+                ts_val,
+                ver_val,
+                ch_val,
+                now,
+            ),
+        )
+        await self._db.commit()
+        return await self.get_auto_role_guild_settings(guild_id)
+
 
 
