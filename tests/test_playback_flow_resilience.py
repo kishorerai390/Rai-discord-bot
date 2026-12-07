@@ -1429,7 +1429,7 @@ async def test_application_emojis_registry_and_sync():
     from types import SimpleNamespace
     from utils.emojis import APP_EMOJIS, get_emoji, get_partial_emoji, sync_application_emojis
 
-    assert len(APP_EMOJIS) == 11
+    assert len(APP_EMOJIS) == 20
     bot = MagicMock()
     bot.fetch_application_emojis = AsyncMock(
         return_value=[

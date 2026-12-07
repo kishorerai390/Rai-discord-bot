@@ -818,7 +818,7 @@ class Player(VoiceProtocol):
 
             else:
 
-                embed.title = f"{get_emoji('grayangelheart')} Rem — Your Anime Music Companion"
+                embed.title = f"{get_emoji('whitebutterfly')} Rem — Your Anime Music Companion {get_emoji('angelwblobbored')}"
 
                 embed.description = "Ready to play! (•ᴗ•) Connect to a voice channel and use `/play`."
 
@@ -3549,6 +3549,18 @@ class Player(VoiceProtocol):
             rv = {key: func() if callable(func) else func for key, func in self._ph.variables.items()}
 
             status = None if remove_status else self._ph.replace(text=template, variables=rv)
+
+            if status:
+                from utils.emojis import get_emoji
+                beat_emoji = get_emoji("musicbeat")
+                butterfly_emoji = get_emoji("whitebutterfly")
+                for uni in ("🎶", "🎵"):
+                    if status.startswith(uni):
+                        status = f"{beat_emoji}{status[len(uni):]}"
+                        break
+                else:
+                    if "<:" not in status and "<a:" not in status:
+                        status = f"{butterfly_emoji} {status}"
 
             # if self.channel.status != status:
 

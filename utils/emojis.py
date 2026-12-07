@@ -22,6 +22,15 @@ APP_EMOJIS: Dict[str, Tuple[str, int, str]] = {
     "grayangelheart": ("grayangelheart", 1579558995805347910, "🤍"),
     "redcheck": ("redcheck", 1579558991095140503, "✅"),
     "yaeheartsparkles": ("7348yaeheartsparkles", 1571128769341825065, "✨"),
+    "spotifypause": ("9744spotifypause", 1579565830490955928, "⏸️"),
+    "whitesparklies": ("whitesparklies", 1579565827873702052, "✨"),
+    "pinkheartscluster": ("pinkheartscluster", 1579565823771672638, "💖"),
+    "pinkexclaimbounce": ("pinkexclaimbounce", 1579565820886122786, "❗"),
+    "hearts": ("hearts", 1579565818067558491, "❤️"),
+    "angelwblobbored": ("angelwblobbored", 1579565814728753315, "😴"),
+    "whitebutterfly": ("whitebutterfly", 1579565809510912081, "🦋"),
+    "nextpage": ("nextpage", 1579565806659051763, "⏭️"),
+    "lastpage": ("lastpage", 1579565804163432649, "⏮️"),
 }
 
 # Populated at runtime from bot.fetch_application_emojis()

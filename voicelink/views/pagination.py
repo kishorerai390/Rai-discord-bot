@@ -68,10 +68,15 @@ class PaginationView(discord.ui.View):
             button_states.update(extra_states)
 
         # Update button states and labels
+        from utils.emojis import get_partial_emoji
         for child in self.children:
             if (state := button_states.get(child.custom_id)):
                 child.disabled = state.get("disabled", False)
                 child.label = state.get("label")
+                if child.custom_id == "back":
+                    child.emoji = get_partial_emoji("lastpage")
+                elif child.custom_id == "next":
+                    child.emoji = get_partial_emoji("nextpage")
     
     async def update_message(self, interaction: discord.Interaction) -> None:
         """Update the view and edit the message."""

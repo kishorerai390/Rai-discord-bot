@@ -863,14 +863,14 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
 
 DEFAULT_BUTTONS = [
     {
-        "back": {"emoji": "⏮️", "label": "Prev"},
+        "back": {"emoji": "⏮️", "emoji_key": "lastpage", "label": "Prev"},
         "play-pause": {
             "states": {
-                "pause": {"emoji": "⏸️", "label": "Pause"},
-                "resume": {"emoji": "▶️", "label": "Resume"}
+                "pause": {"emoji": "⏸️", "emoji_key": "spotifypause", "label": "Pause"},
+                "resume": {"emoji": "▶️", "emoji_key": "musicbeat", "label": "Resume"}
             }
         },
-        "skip": {"emoji": "⏭️", "label": "Skip"},
+        "skip": {"emoji": "⏭️", "emoji_key": "nextpage", "label": "Skip"},
         "shuffle": {"emoji": "🔀", "emoji_key": "yaeheartsparkles", "label": "Mix"},
         "lyrics": {"emoji": "🎤", "emoji_key": "musicnotes", "label": "Lyrics"}
     },
@@ -886,7 +886,7 @@ DEFAULT_BUTTONS = [
         },
         "autoplay": {
             "states": {
-                "on": {"emoji": "♾️", "emoji_key": "musicbeat", "label": "Auto: ON", "style": "green"},
+                "on": {"emoji": "♾️", "emoji_key": "whitesparklies", "label": "Auto: ON", "style": "green"},
                 "off": {"emoji": "♾️", "emoji_key": "aec", "label": "Auto: OFF", "style": "gray"}
             }
         },
