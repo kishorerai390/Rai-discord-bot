@@ -1494,6 +1494,35 @@ def ensure_lavalink():
         except Exception as e:
             func.logger.error(f"Failed to spawn Lavalink: {e}")
 
+def run_bot_with_rate_limit_backoff(bot_instance, bot_token: str, *, sleep_fn=None) -> None:
+    """Run the Discord bot with exponential backoff on startup HTTP 429 to prevent Render crash-restart loops."""
+    import time
+    if sleep_fn is None:
+        sleep_fn = time.sleep
+    attempt = 0
+    while True:
+        try:
+            bot_instance.run(bot_token, root_logger=True)
+            return
+        except discord.errors.HTTPException as exc:
+            if getattr(exc, "status", None) != 429:
+                raise
+            attempt += 1
+            retry_after = getattr(exc, "retry_after", None)
+            try:
+                header_delay = float(retry_after) if retry_after is not None else 0.0
+            except (TypeError, ValueError):
+                header_delay = 0.0
+            backoff_delay = min(300.0, 60.0 * (2 ** min(attempt - 1, 3)))
+            wait_seconds = max(backoff_delay, min(header_delay, 600.0))
+            func.logger.warning(
+                f"[STARTUP] Discord login rate-limited (429); keeping health server alive and retrying in {wait_seconds:.0f}s (attempt {attempt})..."
+            )
+            sleep_fn(wait_seconds)
+            if hasattr(bot_instance, "clear"):
+                bot_instance.clear()
+
+
 if __name__ == "__main__":
     ensure_lavalink()
     update.check_version(with_msg=True)
@@ -1504,4 +1533,4 @@ if __name__ == "__main__":
     if not getattr(bot_config, "mongodb_url", None) and not os.getenv("MONGODB_URL"):
         print("[ERROR] MONGODB_URL is missing! Configure MONGODB_URL in your environment.", file=sys.stderr)
         sys.exit(1)
-    bot.run(token, root_logger=True)
+    run_bot_with_rate_limit_backoff(bot, token)

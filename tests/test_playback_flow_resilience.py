@@ -1263,3 +1263,36 @@ async def test_controller_interaction_check_requires_vc_connection(monkeypatch):
 
     assert await view.interaction_check(vc_interaction) is True
     assert send_msg_mock.await_count == 2
+
+
+def test_run_bot_with_rate_limit_backoff_retries_429_and_clears_bot():
+    """Startup HTTP 429 during static_login should back off, clear bot state, and retry instead of crashing."""
+    import discord
+    from main import run_bot_with_rate_limit_backoff
+
+    calls = {"run": 0, "sleeps": [], "clears": 0}
+
+    class Fake429(discord.errors.HTTPException):
+        def __init__(self):
+            Exception.__init__(self, "429 Too Many Requests")
+            self.status = 429
+            self.retry_after = 75.0
+
+    fake_bot = MagicMock()
+
+    def fake_run(token, root_logger=True):
+        calls["run"] += 1
+        if calls["run"] == 1:
+            raise Fake429()
+
+    def fake_clear():
+        calls["clears"] += 1
+
+    fake_bot.run = fake_run
+    fake_bot.clear = fake_clear
+
+    run_bot_with_rate_limit_backoff(fake_bot, "tok", sleep_fn=calls["sleeps"].append)
+
+    assert calls["run"] == 2
+    assert calls["clears"] == 1
+    assert calls["sleeps"] == [75.0]
