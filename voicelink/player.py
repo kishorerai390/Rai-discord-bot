@@ -1013,11 +1013,21 @@ class Player(VoiceProtocol):
                 and not self._paused
                 and self._disconnected_update_streak >= 3
                 and not getattr(self, "_voice_failover_in_progress", False)
-                and (time.time() - getattr(self, "_last_voice_failover_ts", 0.0)) >= 30.0
+                and (time.time() - getattr(self, "_last_voice_failover_ts", 0.0)) >= 90.0
             ):
                 asyncio.create_task(self._failover_disconnected_node())
         else:
             self._disconnected_update_streak = 0
+
+        self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) update state with data {data}")
+
+        if self.is_ipc_connected:
+            await self.send_ws({
+                "op": "playerUpdate",
+                "lastUpdate": self._last_update,
+                "isConnected": self._is_connected,
+                "lastPosition": self._last_position
+            })
 
     async def _failover_disconnected_node(self) -> None:
         """Fail over to another healthy node when the current node repeatedly reports connected=False."""
@@ -1028,11 +1038,15 @@ class Player(VoiceProtocol):
         try:
             old_node = self._node
             old_id = getattr(old_node, "_identifier", "?")
+            now_ts = time.time()
+            if old_node is not None:
+                old_node._last_error_time = now_ts
             candidates = [
                 node
                 for node in NodePool._nodes.values()
                 if node is not old_node
                 and getattr(node, "is_connected", False)
+                and (now_ts - getattr(node, "_last_error_time", 0.0)) >= 60.0
             ]
             if not candidates:
                 self._logger.warning(
@@ -1075,24 +1089,6 @@ class Player(VoiceProtocol):
             self._logger.warning(f"[VoiceFailover] Failed to switch node in guild {self.guild.id}: {exc}")
         finally:
             self._voice_failover_in_progress = False
-
-        self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) update state with data {data}")
-
-
-
-        if self.is_ipc_connected:
-
-            await self.send_ws({
-
-                "op": "playerUpdate",
-
-                "lastUpdate": self._last_update,
-
-                "isConnected": self._is_connected,
-
-                "lastPosition": self._last_position
-
-            })
 
 
 

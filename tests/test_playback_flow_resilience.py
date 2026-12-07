@@ -1059,6 +1059,7 @@ async def test_player_update_state_fails_over_after_repeated_connected_false(mon
         _host="lavalinkv4.serenetia.com",
         _session_id="sess-old",
         is_connected=True,
+        _last_error_time=0.0,
         _players={},
         send=AsyncMock(),
     )
@@ -1067,6 +1068,7 @@ async def test_player_update_state_fails_over_after_repeated_connected_false(mon
         _host="lavalink.jirayu.net",
         _session_id="sess-new",
         is_connected=True,
+        _last_error_time=0.0,
         _players={},
         send=AsyncMock(),
     )
