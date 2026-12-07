@@ -1296,3 +1296,32 @@ def test_run_bot_with_rate_limit_backoff_retries_429_and_clears_bot():
     assert calls["run"] == 2
     assert calls["clears"] == 1
     assert calls["sleeps"] == [75.0]
+
+
+def test_run_bot_with_rate_limit_backoff_resets_real_discord_http_session(monkeypatch):
+    """Real discord.py Bot.run() retry after 429 must reset http session and connector cleanly."""
+    import discord
+    from discord.ext import commands
+    from main import run_bot_with_rate_limit_backoff
+
+    real_bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
+    attempts = {"count": 0, "closed_states": []}
+
+    async def fake_request(route, **kwargs):
+        attempts["count"] += 1
+        session = getattr(real_bot.http, "_HTTPClient__session", None)
+        attempts["closed_states"].append(getattr(session, "closed", None))
+        if attempts["count"] == 1:
+            resp = MagicMock(status=429, reason="Too Many Requests")
+            raise discord.errors.HTTPException(resp, {"message": "429", "retry_after": 1.0})
+        # On 2nd attempt, session must be open (not closed) and succeed
+        raise RuntimeError("LOGIN_REACHED_WITH_OPEN_SESSION")
+
+    monkeypatch.setattr(real_bot.http, "request", fake_request)
+    sleeps = []
+    with pytest.raises(RuntimeError, match="LOGIN_REACHED_WITH_OPEN_SESSION"):
+        run_bot_with_rate_limit_backoff(real_bot, "fake.token.value", sleep_fn=sleeps.append)
+
+    assert attempts["count"] == 2
+    assert attempts["closed_states"] == [False, False]
+    assert len(sleeps) == 1

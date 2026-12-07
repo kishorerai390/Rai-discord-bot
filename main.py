@@ -1521,6 +1521,11 @@ def run_bot_with_rate_limit_backoff(bot_instance, bot_token: str, *, sleep_fn=No
             sleep_fn(wait_seconds)
             if hasattr(bot_instance, "clear"):
                 bot_instance.clear()
+            http_client = getattr(bot_instance, "http", None)
+            if http_client is not None:
+                if hasattr(http_client, "clear"):
+                    http_client.clear()
+                http_client.connector = discord.utils.MISSING
 
 
 if __name__ == "__main__":
