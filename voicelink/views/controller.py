@@ -953,9 +953,16 @@ class InteractiveController(discord.ui.View):
             await send_localized_message(interaction, "player.errors.nodeReconnect", ephemeral=True)
             return False
 
-        if self._is_user_in_player_vc(interaction.user):
-            if interaction.user.id in Config().bot_access_user:
+        user_id = getattr(interaction.user, "id", None)
+        try:
+            from music_bot.config import is_bot_owner
+            if (user_id and is_bot_owner(user_id)) or user_id in getattr(Config(), "bot_access_user", ()):
                 return True
+        except Exception:
+            if user_id in getattr(Config(), "bot_access_user", ()):
+                return True
+
+        if self._is_user_in_player_vc(interaction.user):
             retry_after = self.cooldown.update_rate_limit(interaction)
             if retry_after:
                 raise ButtonOnCooldown(retry_after)

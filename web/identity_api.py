@@ -196,3 +196,160 @@ class IdentityApiRouter:
                 status=400,
             )
         return web.json_response({"success": True, "data": res.identity, "warnings": res.warnings})
+
+    async def render_identity_page(self, request: web.Request) -> web.Response:
+        """Serve the responsive Server Identity Manager dashboard page."""
+        html = """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rem — Server Identity Manager</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #090810; color: #f4f4f5; min-height: 100vh; padding: 24px 16px; }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .brand { font-size: 20px; font-weight: 800; background: linear-gradient(90deg, #c084fc, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.09); border-radius: 16px; padding: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+    .btn { border: none; border-radius: 10px; padding: 10px 16px; font-weight: 600; cursor: pointer; font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-primary { background: linear-gradient(135deg, #9333ea, #ec4899); color: #fff; }
+    .btn-secondary { background: rgba(255,255,255,0.08); color: #e4e4e7; border: 1px solid rgba(255,255,255,0.12); }
+    .btn-danger { background: rgba(239,68,68,0.12); color: #fca5a5; border: 1px solid rgba(239,68,68,0.35); }
+    select, textarea { width: 100%; box-sizing: border-box; background: #131122; color: #fff; border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+    .preview-banner { height: 110px; border-radius: 12px 12px 0 0; background: linear-gradient(135deg, #6b21a8, #ec4899); background-size: cover; background-position: center; }
+    .preview-avatar { width: 68px; height: 68px; border-radius: 50%; object-fit: cover; border: 4px solid #110f1d; margin-top: -34px; background: #1e1b2e; }
+    .status { margin-top: 12px; font-size: 13px; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <div class="brand">Rem — Server Identity Manager</div>
+        <div style="font-size:12px;color:#a1a1aa">Customize Rem per server without affecting other servers or global Rem</div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <a href="/" class="btn btn-secondary">Back to Dashboard</a>
+        <a id="loginBtn" href="/api/auth/start" class="btn btn-primary" style="display:none;">Login with Discord</a>
+      </div>
+    </div>
+
+    <div id="authGate" class="card" style="display:none;text-align:center;padding:32px;">
+      <p style="margin:0 0 14px;color:#e9d5ff;">Sign in with Discord to manage server-specific avatar, banner, and bio.</p>
+      <a href="/api/auth/start" class="btn btn-primary">Login with Discord</a>
+    </div>
+
+    <div id="editor" class="card" style="display:none;">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px;">
+        <select id="guildSelect" style="flex:1;min-width:220px;"></select>
+        <button id="syncBtn" class="btn btn-secondary" type="button">Sync</button>
+      </div>
+      <div class="grid">
+        <div style="background:#110f1d;border-radius:14px;border:1px solid rgba(255,255,255,0.08);overflow:hidden;">
+          <div id="previewBanner" class="preview-banner"></div>
+          <div style="padding:0 18px 18px;">
+            <img id="previewAvatar" class="preview-avatar" src="/public/rem_avatar_static.png" alt="Rem Avatar" />
+            <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
+              <strong>Rem</strong>
+              <span id="customBadge" style="font-size:10px;padding:2px 8px;border-radius:999px;background:rgba(168,85,247,0.22);color:#e9d5ff;">Default</span>
+            </div>
+            <p id="previewBio" style="margin:8px 0 0;font-size:13px;color:#d4d4d8;">Using default global Rem bio.</p>
+            <div id="updatedAt" style="margin-top:10px;font-size:11px;color:#a1a1aa;"></div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <label style="display:block;font-size:12px;color:#c4b5fd;margin-bottom:6px;">Server Avatar (PNG, JPG, GIF, WEBP, max 8 MB)</label>
+            <input id="avatarInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" />
+          </div>
+          <div>
+            <label style="display:block;font-size:12px;color:#c4b5fd;margin-bottom:6px;">Server Banner (where supported, max 8 MB)</label>
+            <input id="bannerInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" />
+          </div>
+          <div>
+            <label style="display:block;font-size:12px;color:#c4b5fd;margin-bottom:6px;">Server Bio (max 190 chars)</label>
+            <textarea id="bioInput" rows="3" maxlength="190" placeholder="Customize Rem's bio for this server..."></textarea>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button id="saveBtn" class="btn btn-primary" type="button">Save Identity</button>
+            <button id="resetBtn" class="btn btn-danger" type="button">Reset to Default</button>
+          </div>
+          <div id="statusMsg" class="status"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const token = localStorage.getItem('rai_session_token') || sessionStorage.getItem('rai_session_token') || '';
+    const authHeaders = token ? { 'Authorization': 'Bearer ' + token, 'X-Session-Token': token } : {};
+    let pendingAvatar = null, pendingBanner = null;
+    const $ = (id) => document.getElementById(id);
+
+    async function apiCall(url, opts = {}) {
+      const res = await fetch(url, { credentials: 'include', ...opts, headers: { ...authHeaders, ...(opts.headers || {}) } });
+      return { ok: res.ok, status: res.status, json: await res.json().catch(() => ({})) };
+    }
+
+    function readImg(file, cb) {
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => cb(r.result);
+      r.readAsDataURL(file);
+    }
+
+    function applyIdentity(d) {
+      $('previewAvatar').src = pendingAvatar || d.avatar_url || '/public/rem_avatar_static.png';
+      const b = pendingBanner || d.banner_url;
+      $('previewBanner').style.backgroundImage = b ? `url(${b})` : '';
+      $('bioInput').value = d.bio || '';
+      $('previewBio').textContent = d.bio || 'Using default global Rem bio.';
+      $('customBadge').textContent = d.is_customized ? 'Customized' : 'Default';
+      $('updatedAt').textContent = d.updated_at ? ('Last updated: ' + new Date(d.updated_at).toLocaleString()) : '';
+    }
+
+    async function loadIdentity(gid) {
+      if (!gid) return;
+      const r = await apiCall('/api/identity?guild_id=' + encodeURIComponent(gid));
+      if (r.ok && r.json.data) applyIdentity(r.json.data);
+    }
+
+    async function init() {
+      const r = await apiCall('/api/identity/guilds');
+      if (r.status === 401) { $('authGate').style.display = 'block'; $('loginBtn').style.display = 'inline-flex'; return; }
+      $('editor').style.display = 'block';
+      const list = r.json?.data?.guilds || [];
+      const sel = $('guildSelect');
+      sel.innerHTML = list.length ? list.map(g => `<option value="${g.id}">${g.name}</option>`).join('') : '<option value="">No authorized servers</option>';
+      if (list.length) loadIdentity(list[0].id);
+    }
+
+    $('guildSelect').onchange = () => { pendingAvatar = null; pendingBanner = null; loadIdentity($('guildSelect').value); };
+    $('syncBtn').onclick = () => loadIdentity($('guildSelect').value);
+    $('avatarInput').onchange = (e) => readImg(e.target.files[0], (v) => { pendingAvatar = v; $('previewAvatar').src = v; });
+    $('bannerInput').onchange = (e) => readImg(e.target.files[0], (v) => { pendingBanner = v; $('previewBanner').style.backgroundImage = `url(${v})`; });
+    $('saveBtn').onclick = async () => {
+      const gid = $('guildSelect').value;
+      if (!gid) return;
+      $('statusMsg').textContent = 'Saving...';
+      const payload = { guild_id: gid, bio: $('bioInput').value };
+      if (pendingAvatar) payload.avatar_data = pendingAvatar;
+      if (pendingBanner) payload.banner_data = pendingBanner;
+      const r = await apiCall('/api/identity', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (r.ok && r.json.data) { pendingAvatar = null; pendingBanner = null; applyIdentity(r.json.data); $('statusMsg').textContent = 'Saved and synced with Discord!'; }
+      else { $('statusMsg').textContent = r.json?.error?.message || 'Update failed'; }
+    };
+    $('resetBtn').onclick = async () => {
+      const gid = $('guildSelect').value;
+      if (!gid) return;
+      $('statusMsg').textContent = 'Resetting...';
+      const r = await apiCall('/api/identity/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guild_id: gid }) });
+      if (r.ok && r.json.data) { pendingAvatar = null; pendingBanner = null; applyIdentity(r.json.data); $('statusMsg').textContent = 'Reset to default Rem identity.'; }
+      else { $('statusMsg').textContent = r.json?.error?.message || 'Reset failed'; }
+    };
+    init();
+  </script>
+</body>
+</html>"""
+        return web.Response(text=html, content_type="text/html")

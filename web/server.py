@@ -711,8 +711,9 @@ class RaiCommunityOSServer:
         app.router.add_post("/api/owner/auto-rectify", o.auto_rectify)
         app.router.add_get("/api/owner/login-history", o.get_login_history)
 
-        # Per-Server Dynamic Identity Manager API
+        # Per-Server Dynamic Identity Manager API & Page
         id_router = self.identity_router
+        app.router.add_get("/identity", id_router.render_identity_page)
         app.router.add_get("/api/identity/guilds", id_router.get_authorized_guilds)
         app.router.add_get("/api/identity", id_router.get_identity)
         app.router.add_post("/api/identity", id_router.update_identity)

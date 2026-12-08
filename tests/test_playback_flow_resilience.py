@@ -1271,6 +1271,12 @@ async def test_controller_interaction_check_requires_vc_connection(monkeypatch):
     assert await view.interaction_check(vc_interaction) is True
     assert send_msg_mock.await_count == 2
 
+    # 4. Bot owner has access to controller controls
+    bot_owner_user = MagicMock()
+    bot_owner_user.id = 1457380609641938981
+    bot_owner_user.voice = None
+    assert await view.interaction_check(MagicMock(user=bot_owner_user)) is True
+
 
 def test_run_bot_with_rate_limit_backoff_retries_429_and_clears_bot():
     """Startup HTTP 429 during static_login should back off, clear bot state, and retry instead of crashing."""

@@ -24,14 +24,29 @@ from services.role_setup_service import (
 logger = logging.getLogger("KROVEX.RoleSetupCog")
 
 
+def _is_bot_owner_user(user_id: Optional[int]) -> bool:
+    if not user_id:
+        return False
+    try:
+        from music_bot.config import is_bot_owner
+        from voicelink import Config
+        return bool(is_bot_owner(user_id) or user_id in getattr(Config(), "bot_access_user", ()))
+    except Exception:
+        return False
+
+
 def _is_authorized_for_role_setup(interaction: discord.Interaction) -> tuple[bool, Optional[str]]:
-    """Enforce server owner / administrator + Manage Roles check."""
+    """Enforce bot owner or server owner / administrator + Manage Roles check."""
     guild = getattr(interaction, "guild", None)
     user = getattr(interaction, "user", None)
     if not guild or not user:
         return False, "This command can only be used inside a Discord server."
 
-    is_owner = getattr(guild, "owner_id", None) == getattr(user, "id", None)
+    user_id = getattr(user, "id", None)
+    if _is_bot_owner_user(user_id):
+        return True, None
+
+    is_owner = getattr(guild, "owner_id", None) == user_id
     perms = getattr(user, "guild_permissions", None)
     is_admin = bool(perms and getattr(perms, "administrator", False))
     has_manage_roles = bool(perms and getattr(perms, "manage_roles", False))
@@ -283,7 +298,10 @@ class RoleSetupCog(commands.Cog):
         enabled: bool,
         admin_channel: Optional[discord.TextChannel] = None,
     ):
-        if not interaction.guild or interaction.guild.owner_id != interaction.user.id:
+        if not interaction.guild or (
+            interaction.guild.owner_id != interaction.user.id
+            and not _is_bot_owner_user(getattr(interaction.user, "id", None))
+        ):
             return await interaction.response.send_message(
                 "❌ Only the **Server Owner** can change automatic role setup opt-in.",
                 ephemeral=True,

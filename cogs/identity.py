@@ -19,13 +19,22 @@ logger = logging.getLogger("Rem.IdentityCog")
 
 
 def _is_authorized_for_identity(interaction: discord.Interaction) -> tuple[bool, Optional[str]]:
-    """Allow only Server Owner, Administrators, or Manage Server users."""
+    """Allow Bot Owner, Server Owner, Administrators, or Manage Server users."""
     guild = getattr(interaction, "guild", None)
     user = getattr(interaction, "user", None)
     if not guild or not user:
         return False, "This command can only be used inside a Discord server."
 
-    if getattr(guild, "owner_id", None) == getattr(user, "id", None):
+    user_id = getattr(user, "id", None)
+    try:
+        from music_bot.config import is_bot_owner
+        from voicelink import Config
+        if (user_id and is_bot_owner(user_id)) or user_id in getattr(Config(), "bot_access_user", ()):
+            return True, None
+    except Exception:
+        pass
+
+    if getattr(guild, "owner_id", None) == user_id:
         return True, None
 
     perms = getattr(user, "guild_permissions", None)
