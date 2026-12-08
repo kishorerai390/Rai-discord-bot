@@ -1327,6 +1327,19 @@ class Rem(commands.Bot):
         bot_config.client_id = self.user.id
         LangHandler._local_langs.clear()
         asyncio.create_task(self._sync_profile_assets())
+        if not getattr(self, "_identities_synced", False):
+            self._identities_synced = True
+            asyncio.create_task(self._sync_server_identities())
+
+    async def _sync_server_identities(self):
+        try:
+            from services.identity_service import IdentityService
+            svc = IdentityService(db=getattr(self, "app_db", None))
+            count = await svc.sync_all_identities(self)
+            if count:
+                func.logger.info(f"[Identity] Auto-synced {count} per-server bot identities.")
+        except Exception as e:
+            func.logger.debug(f"[Identity] Startup identity auto-sync notice: {e}")
 
     async def _sync_profile_assets(self):
         if getattr(self, "_profile_assets_synced", False):

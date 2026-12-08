@@ -2194,6 +2194,13 @@ MIGRATIONS: List[Tuple[int, str, List[str]]] = [
             );
             """
         ]
+    ),
+    (
+        56,
+        "Add nick column to server_identities for per-server bot nickname",
+        [
+            "ALTER TABLE server_identities ADD COLUMN nick TEXT;"
+        ]
     )
 ]
 

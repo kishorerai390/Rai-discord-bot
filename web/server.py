@@ -717,6 +717,7 @@ class RaiCommunityOSServer:
         app.router.add_get("/api/identity/guilds", id_router.get_authorized_guilds)
         app.router.add_get("/api/identity", id_router.get_identity)
         app.router.add_post("/api/identity", id_router.update_identity)
+        app.router.add_post("/api/identity/sync-server", id_router.sync_from_server)
         app.router.add_post("/api/identity/reset", id_router.reset_identity)
 
         # Static assets serving (Avatar, Banner, Icons)

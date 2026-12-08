@@ -101,6 +101,7 @@ class IdentityApiRouter:
         avatar_bytes: Optional[bytes] = None
         banner_bytes: Optional[bytes] = None
         bio: Optional[str] = None
+        nick: Optional[str] = None
         raw_guild_id: Any = request.query.get("guild_id")
 
         if "multipart/form-data" in content_type:
@@ -126,7 +127,7 @@ class IdentityApiRouter:
                             )
                     if data:
                         fields[name] = bytes(data)
-                elif name in ("guild_id", "bio"):
+                elif name in ("guild_id", "bio", "nick"):
                     fields[name] = await part.text()
 
             guild_id = self._parse_guild_id(fields.get("guild_id") or raw_guild_id)
@@ -135,6 +136,8 @@ class IdentityApiRouter:
             banner_bytes = fields.get("banner")
             if "bio" in fields and fields["bio"] is not None:
                 bio = fields["bio"]
+            if "nick" in fields and fields["nick"] is not None:
+                nick = fields["nick"]
         else:
             try:
                 body = await request.json()
@@ -158,6 +161,8 @@ class IdentityApiRouter:
                 )
             if "bio" in body and body["bio"] is not None:
                 bio = str(body["bio"])
+            if "nick" in body and body["nick"] is not None:
+                nick = str(body["nick"])
 
         actor_id = int(session.get("discord_user_id", 0) or 0)
         res = await self._service().update_identity(
@@ -167,6 +172,7 @@ class IdentityApiRouter:
             avatar_bytes=avatar_bytes,
             banner_bytes=banner_bytes,
             bio=bio,
+            nick=nick,
         )
         if not res.success:
             status_code = 429 if "429" in (res.error or "") else 400
@@ -193,6 +199,27 @@ class IdentityApiRouter:
         if not res.success:
             return web.json_response(
                 {"success": False, "error": {"code": "IDENTITY_RESET_FAILED", "message": res.error}},
+                status=400,
+            )
+        return web.json_response({"success": True, "data": res.identity, "warnings": res.warnings})
+
+    async def sync_from_server(self, request: web.Request) -> web.Response:
+        """Auto-sync bot avatar, banner, and nickname from the Discord server's branding."""
+        raw_guild_id: Any = request.query.get("guild_id")
+        if not raw_guild_id:
+            try:
+                body = await request.json()
+                raw_guild_id = body.get("guild_id")
+            except Exception:
+                pass
+        guild_id = self._parse_guild_id(raw_guild_id)
+        session = await self.auth.require_guild_admin(request, guild_id)
+        actor_id = int(session.get("discord_user_id", 0) or 0)
+
+        res = await self._service().sync_from_guild(self.bot, guild_id, actor_id=actor_id)
+        if not res.success:
+            return web.json_response(
+                {"success": False, "error": {"code": "IDENTITY_SYNC_FAILED", "message": res.error}},
                 status=400,
             )
         return web.json_response({"success": True, "data": res.identity, "warnings": res.warnings})
@@ -252,7 +279,7 @@ class IdentityApiRouter:
           <div style="padding:0 18px 18px;">
             <img id="previewAvatar" class="preview-avatar" src="/public/rem_avatar_static.png" alt="Rem Avatar" />
             <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
-              <strong>Rem</strong>
+              <strong id="previewName">Rem</strong>
               <span id="customBadge" style="font-size:10px;padding:2px 8px;border-radius:999px;background:rgba(168,85,247,0.22);color:#e9d5ff;">Default</span>
             </div>
             <p id="previewBio" style="margin:8px 0 0;font-size:13px;color:#d4d4d8;">Using default global Rem bio.</p>
@@ -260,6 +287,10 @@ class IdentityApiRouter:
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <label style="display:block;font-size:12px;color:#c4b5fd;margin-bottom:6px;">Server Nickname (max 32 chars)</label>
+            <input id="nickInput" type="text" maxlength="32" placeholder="Rem" style="width:100%;box-sizing:border-box;background:#131122;color:#fff;border:1px solid rgba(255,255,255,0.14);border-radius:10px;padding:10px 12px;font-size:13px;" />
+          </div>
           <div>
             <label style="display:block;font-size:12px;color:#c4b5fd;margin-bottom:6px;">Server Avatar (PNG, JPG, GIF, WEBP, max 8 MB)</label>
             <input id="avatarInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" />
@@ -274,6 +305,7 @@ class IdentityApiRouter:
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button id="saveBtn" class="btn btn-primary" type="button">Save Identity</button>
+            <button id="syncServerBtn" class="btn btn-secondary" type="button">Sync from Server</button>
             <button id="resetBtn" class="btn btn-danger" type="button">Reset to Default</button>
           </div>
           <div id="statusMsg" class="status"></div>
@@ -303,6 +335,8 @@ class IdentityApiRouter:
       $('previewAvatar').src = pendingAvatar || d.avatar_url || '/public/rem_avatar_static.png';
       const b = pendingBanner || d.banner_url;
       $('previewBanner').style.backgroundImage = b ? `url(${b})` : '';
+      $('previewName').textContent = d.nick || 'Rem';
+      $('nickInput').value = d.nick || '';
       $('bioInput').value = d.bio || '';
       $('previewBio').textContent = d.bio || 'Using default global Rem bio.';
       $('customBadge').textContent = d.is_customized ? 'Customized' : 'Default';
@@ -333,12 +367,20 @@ class IdentityApiRouter:
       const gid = $('guildSelect').value;
       if (!gid) return;
       $('statusMsg').textContent = 'Saving...';
-      const payload = { guild_id: gid, bio: $('bioInput').value };
+      const payload = { guild_id: gid, bio: $('bioInput').value, nick: $('nickInput').value };
       if (pendingAvatar) payload.avatar_data = pendingAvatar;
       if (pendingBanner) payload.banner_data = pendingBanner;
       const r = await apiCall('/api/identity', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       if (r.ok && r.json.data) { pendingAvatar = null; pendingBanner = null; applyIdentity(r.json.data); $('statusMsg').textContent = 'Saved and synced with Discord!'; }
       else { $('statusMsg').textContent = r.json?.error?.message || 'Update failed'; }
+    };
+    $('syncServerBtn').onclick = async () => {
+      const gid = $('guildSelect').value;
+      if (!gid) return;
+      $('statusMsg').textContent = 'Syncing from server icon, banner & name...';
+      const r = await apiCall('/api/identity/sync-server', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guild_id: gid }) });
+      if (r.ok && r.json.data) { pendingAvatar = null; pendingBanner = null; applyIdentity(r.json.data); $('statusMsg').textContent = 'Synced from server branding!'; }
+      else { $('statusMsg').textContent = r.json?.error?.message || 'Sync failed'; }
     };
     $('resetBtn').onclick = async () => {
       const gid = $('guildSelect').value;

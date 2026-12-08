@@ -239,3 +239,37 @@ async def test_reset_functionality_and_discord_api_failure_handling(temp_db, tmp
     assert "Discord rejected" in fail_res.error
     assert await temp_db.get_server_identity(5001) is None
     bot.user.edit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_server_nickname_startup_auto_sync_and_sync_from_guild(temp_db, tmp_path):
+    g1 = FakeGuild(6001, "Thor Apex Community", owner_id=444)
+    g1.me.nick = None
+    g1.me.guild_banner = None
+    g1.icon = SimpleNamespace(read=AsyncMock(return_value=VALID_PNG))
+    g1.banner = SimpleNamespace(read=AsyncMock(return_value=VALID_JPG))
+    bot = _make_bot(temp_db, [g1])
+    svc = IdentityService(db=temp_db, asset_root=tmp_path / "assets")
+
+    # 1. Sync from server icon, banner, and name
+    res = await svc.sync_from_guild(bot, 6001, actor_id=444)
+    assert res.success is True
+    assert res.identity["nick"] == "Thor Apex Community"
+    assert "/6001/avatar.png" in res.identity["avatar_url"]
+    assert "/6001/banner.jpg" in res.identity["banner_url"]
+
+    # 2. Startup auto-sync skips if live guild.me already matches
+    g1.me.edit.reset_mock()
+    g1.me.nick = "Thor Apex Community"
+    g1.me.guild_avatar = SimpleNamespace(url="https://cdn.example.com/av.png")
+    g1.me.guild_banner = SimpleNamespace(url="https://cdn.example.com/bn.jpg")
+    synced_none = await svc.sync_all_identities(bot)
+    assert synced_none == 0
+    g1.me.edit.assert_not_awaited()
+
+    # 3. Startup auto-sync re-applies if live guild.me drifted (e.g. nick cleared or avatar missing)
+    g1.me.nick = None
+    g1.me.guild_avatar = None
+    synced_one = await svc.sync_all_identities(bot)
+    assert synced_one == 1
+    g1.me.edit.assert_awaited_once()

@@ -7,6 +7,7 @@ Rem's global bot identity (bot.user.edit).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import datetime
 import logging
@@ -21,6 +22,7 @@ logger = logging.getLogger("Rem.IdentityService")
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MB Discord limit
 MAX_BIO_LENGTH = 190
+MAX_NICK_LENGTH = 32
 ALLOWED_FORMATS = {
     "png": "image/png",
     "jpg": "image/jpeg",
@@ -131,6 +133,7 @@ class IdentityService:
             "default_avatar_url": default_avatar,
             "banner_url": None,
             "bio": None,
+            "nick": getattr(getattr(guild, "me", None), "nick", None) if guild else None,
             "is_customized": False,
             "updated_by": None,
             "updated_at": None,
@@ -147,9 +150,12 @@ class IdentityService:
             base["avatar_url"] = stored.get("avatar_url") or base["avatar_url"]
             base["banner_url"] = stored.get("banner_url")
             base["bio"] = stored.get("bio")
+            base["nick"] = stored.get("nick") if stored.get("nick") is not None else base["nick"]
             base["updated_by"] = stored.get("updated_by")
             base["updated_at"] = stored.get("updated_at")
-            base["is_customized"] = bool(stored.get("avatar_url") or stored.get("banner_url") or stored.get("bio"))
+            base["is_customized"] = bool(
+                stored.get("avatar_url") or stored.get("banner_url") or stored.get("bio") or stored.get("nick")
+            )
         return base
 
     async def update_identity(
@@ -161,6 +167,7 @@ class IdentityService:
         avatar_bytes: Optional[bytes] = None,
         banner_bytes: Optional[bytes] = None,
         bio: Optional[str] = None,
+        nick: Optional[str] = None,
     ) -> IdentityOperationResult:
         """
         Validate inputs, apply guild-specific profile via guild.me.edit(),
@@ -174,8 +181,8 @@ class IdentityService:
         if not me:
             return IdentityOperationResult(guild_id=guild_id, success=False, error="Bot member profile is unavailable in this server.")
 
-        if avatar_bytes is None and banner_bytes is None and bio is None:
-            return IdentityOperationResult(guild_id=guild_id, success=False, error="Provide at least one field (avatar, banner, or bio) to update.")
+        if avatar_bytes is None and banner_bytes is None and bio is None and nick is None:
+            return IdentityOperationResult(guild_id=guild_id, success=False, error="Provide at least one field (avatar, banner, bio, or name) to update.")
 
         edit_kwargs: Dict[str, Any] = {}
         avatar_info: Optional[Tuple[bytes, str]] = None
@@ -193,6 +200,11 @@ class IdentityService:
                 if len(clean_bio) > MAX_BIO_LENGTH:
                     raise ValueError(f"Bio must be {MAX_BIO_LENGTH} characters or fewer.")
                 edit_kwargs["bio"] = clean_bio
+            if nick is not None:
+                clean_nick = str(nick).strip()
+                if len(clean_nick) > MAX_NICK_LENGTH:
+                    raise ValueError(f"Nickname must be {MAX_NICK_LENGTH} characters or fewer.")
+                edit_kwargs["nick"] = clean_nick or None
         except ValueError as exc:
             return IdentityOperationResult(guild_id=guild_id, success=False, error=str(exc))
 
@@ -227,6 +239,7 @@ class IdentityService:
                 avatar_url=avatar_url,
                 banner_url=banner_url,
                 bio=edit_kwargs.get("bio"),
+                nick=edit_kwargs.get("nick"),
                 updated_by=actor_id,
                 updated_at=now_ts,
                 preserve_unspecified=True,
@@ -245,14 +258,14 @@ class IdentityService:
         me = guild.me
         warnings: list[str] = []
         try:
-            await me.edit(avatar=None, banner=None, bio=None, reason=f"Server identity reset by user {actor_id}")
+            await me.edit(avatar=None, banner=None, bio=None, nick=None, reason=f"Server identity reset by user {actor_id}")
         except discord.HTTPException as exc:
-            # If Discord rejects banner=None/bio=None on guilds where banner/bio isn't supported, reset avatar alone
+            # If Discord rejects banner=None/bio=None on guilds where banner/bio isn't supported, reset avatar + nick alone
             if getattr(exc, "status", None) == 429:
                 return IdentityOperationResult(guild_id=guild_id, success=False, error=f"Discord rate-limited profile reset (429): {exc}")
             try:
-                await me.edit(avatar=None, reason=f"Server identity avatar reset by user {actor_id}")
-                warnings.append(f"Avatar reset succeeded; banner/bio reset returned: {exc}")
+                await me.edit(avatar=None, nick=None, reason=f"Server identity avatar/name reset by user {actor_id}")
+                warnings.append(f"Avatar & name reset succeeded; banner/bio reset returned: {exc}")
             except Exception as inner_exc:
                 return IdentityOperationResult(guild_id=guild_id, success=False, error=f"Discord rejected identity reset: {inner_exc}")
         except Exception as exc:
@@ -265,3 +278,119 @@ class IdentityService:
         logger.info(f"[Identity] Reset guild {guild_id} bot profile to default (actor={actor_id})")
         identity = await self.get_identity(bot, guild_id)
         return IdentityOperationResult(guild_id=guild_id, success=True, identity=identity, warnings=warnings)
+
+    def _read_local_asset(self, guild_id: int, url: Optional[str]) -> Optional[bytes]:
+        if not url or not isinstance(url, str):
+            return None
+        clean = url.split("?", 1)[0]
+        filename = clean.rsplit("/", 1)[-1]
+        if not filename or ".." in filename or "/" in filename or "\\" in filename:
+            return None
+        path = self._guild_dir(guild_id) / filename
+        if path.exists() and path.is_file():
+            return path.read_bytes()
+        return None
+
+    async def sync_guild_identity(self, bot: Any, guild_id: int) -> bool:
+        """
+        Auto-sync a single guild's stored identity (nick, avatar, banner, bio) to Discord
+        only when Discord's live guild.me differs from DB, avoiding redundant API calls.
+        """
+        if not self.db or not hasattr(self.db, "get_server_identity"):
+            return False
+        stored = await self.db.get_server_identity(guild_id)
+        if not stored:
+            return False
+
+        guild = bot.get_guild(guild_id) if (bot and hasattr(bot, "get_guild")) else None
+        me = getattr(guild, "me", None) if guild else None
+        if not me:
+            return False
+
+        edit_kwargs: Dict[str, Any] = {}
+        saved_nick = stored.get("nick")
+        if saved_nick is not None and getattr(me, "nick", None) != saved_nick:
+            edit_kwargs["nick"] = saved_nick
+
+        if stored.get("avatar_url") and getattr(me, "guild_avatar", None) is None:
+            av_bytes = self._read_local_asset(guild_id, stored.get("avatar_url"))
+            if av_bytes:
+                edit_kwargs["avatar"] = av_bytes
+
+        if stored.get("banner_url"):
+            bn_bytes = self._read_local_asset(guild_id, stored.get("banner_url"))
+            if bn_bytes and getattr(me, "guild_banner", None) is None:
+                edit_kwargs["banner"] = bn_bytes
+
+        if not edit_kwargs:
+            return False
+
+        try:
+            await me.edit(reason="Rem auto-sync stored server identity", **edit_kwargs)
+            logger.info(f"[Identity] Auto-synced server identity for guild {guild_id} (fields={list(edit_kwargs.keys())})")
+            return True
+        except discord.HTTPException as exc:
+            if getattr(exc, "status", None) == 429:
+                raise
+            logger.debug(f"[Identity] Auto-sync notice for guild {guild_id}: {exc}")
+            return False
+
+    async def sync_all_identities(self, bot: Any) -> int:
+        """Auto-sync stored per-server identities across connected guilds on startup, halting on 429."""
+        synced = 0
+        for guild in list(getattr(bot, "guilds", []) or []):
+            try:
+                if await self.sync_guild_identity(bot, guild.id):
+                    synced += 1
+                    await asyncio.sleep(0.5)
+            except discord.HTTPException as exc:
+                if getattr(exc, "status", None) == 429:
+                    logger.warning("[Identity] Stopping startup identity auto-sync due to Discord 429 rate limit.")
+                    break
+            except Exception as exc:
+                logger.debug(f"[Identity] Startup sync error for guild {guild.id}: {exc}")
+        return synced
+
+    async def sync_from_guild(self, bot: Any, guild_id: int, *, actor_id: int) -> IdentityOperationResult:
+        """Sync Rem's per-server avatar, banner, and nickname directly from the Discord server's own branding."""
+        guild = bot.get_guild(guild_id) if (bot and hasattr(bot, "get_guild")) else None
+        if not guild:
+            return IdentityOperationResult(guild_id=guild_id, success=False, error="Bot is not connected to this server.")
+
+        avatar_bytes: Optional[bytes] = None
+        banner_bytes: Optional[bytes] = None
+        warnings: list[str] = []
+
+        if getattr(guild, "icon", None):
+            try:
+                avatar_bytes = await guild.icon.read()
+            except Exception as exc:
+                warnings.append(f"Could not read server icon: {exc}")
+
+        if getattr(guild, "banner", None):
+            try:
+                banner_bytes = await guild.banner.read()
+            except Exception as exc:
+                warnings.append(f"Could not read server banner: {exc}")
+
+        target_nick = (getattr(guild, "name", "") or "").strip()[:MAX_NICK_LENGTH] or None
+        res = await self.update_identity(
+            bot,
+            guild_id,
+            actor_id=actor_id,
+            avatar_bytes=avatar_bytes,
+            banner_bytes=banner_bytes,
+            nick=target_nick,
+        )
+        # If banner was rejected by Discord (unsupported on non-boosted/bot tier), retry with avatar + nick
+        if not res.success and banner_bytes is not None and avatar_bytes is not None:
+            warnings.append(f"Server banner skipped ({res.error})")
+            res = await self.update_identity(
+                bot,
+                guild_id,
+                actor_id=actor_id,
+                avatar_bytes=avatar_bytes,
+                nick=target_nick,
+            )
+        res.warnings.extend(warnings)
+        return res

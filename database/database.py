@@ -9993,7 +9993,7 @@ class Database:
         """Fetch stored per-server bot identity for a guild, if customized."""
         async with self._db.execute(
             """
-            SELECT guild_id, avatar_url, banner_url, bio, updated_by, updated_at
+            SELECT guild_id, avatar_url, banner_url, bio, nick, updated_by, updated_at
             FROM server_identities
             WHERE guild_id = ?
             """,
@@ -10009,6 +10009,7 @@ class Database:
         avatar_url: Optional[str] = None,
         banner_url: Optional[str] = None,
         bio: Optional[str] = None,
+        nick: Optional[str] = None,
         updated_by: Optional[int] = None,
         updated_at: Optional[str] = None,
         preserve_unspecified: bool = True,
@@ -10023,19 +10024,22 @@ class Database:
                 banner_url = existing.get("banner_url")
             if bio is None:
                 bio = existing.get("bio")
+            if nick is None:
+                nick = existing.get("nick")
 
         await self._db.execute(
             """
-            INSERT INTO server_identities (guild_id, avatar_url, banner_url, bio, updated_by, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO server_identities (guild_id, avatar_url, banner_url, bio, nick, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(guild_id) DO UPDATE SET
                 avatar_url = excluded.avatar_url,
                 banner_url = excluded.banner_url,
                 bio = excluded.bio,
+                nick = excluded.nick,
                 updated_by = excluded.updated_by,
                 updated_at = excluded.updated_at
             """,
-            (guild_id, avatar_url, banner_url, bio, updated_by, ts),
+            (guild_id, avatar_url, banner_url, bio, nick, updated_by, ts),
         )
         await self._db.commit()
         return await self.get_server_identity(guild_id)

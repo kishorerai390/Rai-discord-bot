@@ -13,7 +13,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from services.identity_service import IdentityService, MAX_BIO_LENGTH, MAX_IMAGE_BYTES
+from services.identity_service import IdentityService, MAX_BIO_LENGTH, MAX_IMAGE_BYTES, MAX_NICK_LENGTH
 
 logger = logging.getLogger("Rem.IdentityCog")
 
@@ -54,6 +54,8 @@ def _build_identity_embed(guild: discord.Guild, identity: dict, *, title: str = 
         ),
         color=discord.Color.purple() if is_custom else discord.Color.blurple(),
     )
+    nick = identity.get("nick") or "*Default (`Rem`)*"
+    embed.add_field(name="Server Name / Nickname", value=nick[:1024], inline=True)
     bio = identity.get("bio") or "*Not set (using default)*"
     embed.add_field(name="Bio", value=bio[:1024], inline=False)
     if identity.get("updated_at"):
@@ -126,6 +128,21 @@ class IdentityPanelView(discord.ui.View):
         await interaction.response.defer()
         identity = await self.cog._get_service().get_identity(self.cog.bot, self.guild.id)
         await interaction.edit_original_response(embed=_build_identity_embed(self.guild, identity), view=self)
+
+    @discord.ui.button(label="Sync from Server", style=discord.ButtonStyle.secondary, emoji="✨")
+    async def sync_server_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        res = await self.cog._get_service().sync_from_guild(
+            self.cog.bot,
+            self.guild.id,
+            actor_id=interaction.user.id,
+        )
+        if not res.success:
+            return await interaction.followup.send(f"❌ {res.error}", ephemeral=True)
+        embed = _build_identity_embed(self.guild, res.identity, title="✨ Synced Identity from Server")
+        if res.warnings:
+            embed.add_field(name="Notices", value="\n".join(res.warnings)[:1000], inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @discord.ui.button(label="Reset to Default", style=discord.ButtonStyle.danger, emoji="🗑️")
     async def reset_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -240,6 +257,46 @@ class IdentityCog(commands.Cog):
             embed=_build_identity_embed(interaction.guild, res.identity, title="✅ Server Bio Updated"),
             ephemeral=True,
         )
+
+    @identity_group.command(name="name", description="Change Rem's server-specific nickname")
+    @app_commands.describe(nickname="New server nickname (max 32 characters)")
+    async def identity_name(self, interaction: discord.Interaction, nickname: str):
+        ok, err = _is_authorized_for_identity(interaction)
+        if not ok:
+            return await interaction.response.send_message(f"❌ {err}", ephemeral=True)
+
+        await interaction.response.defer(ephemeral=True)
+        res = await self._get_service().update_identity(
+            self.bot,
+            interaction.guild.id,
+            actor_id=interaction.user.id,
+            nick=nickname[:MAX_NICK_LENGTH],
+        )
+        if not res.success:
+            return await interaction.followup.send(f"❌ {res.error}", ephemeral=True)
+        await interaction.followup.send(
+            embed=_build_identity_embed(interaction.guild, res.identity, title="✅ Server Nickname Updated"),
+            ephemeral=True,
+        )
+
+    @identity_group.command(name="sync", description="Auto-sync Rem's avatar, banner, and name from this server")
+    async def identity_sync(self, interaction: discord.Interaction):
+        ok, err = _is_authorized_for_identity(interaction)
+        if not ok:
+            return await interaction.response.send_message(f"❌ {err}", ephemeral=True)
+
+        await interaction.response.defer(ephemeral=True)
+        res = await self._get_service().sync_from_guild(
+            self.bot,
+            interaction.guild.id,
+            actor_id=interaction.user.id,
+        )
+        if not res.success:
+            return await interaction.followup.send(f"❌ {res.error}", ephemeral=True)
+        embed = _build_identity_embed(interaction.guild, res.identity, title="✨ Synced Identity from Server")
+        if res.warnings:
+            embed.add_field(name="Notices", value="\n".join(res.warnings)[:1000], inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @identity_group.command(name="preview", description="Preview Rem's current server-specific identity")
     async def identity_preview(self, interaction: discord.Interaction):
