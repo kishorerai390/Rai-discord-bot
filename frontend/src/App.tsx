@@ -7,6 +7,7 @@ import { ServerAnalytics } from './pages/ServerAnalytics';
 import { ListeningParty } from './pages/ListeningParty';
 import { PlayerVisualEffects } from './components/PlayerVisualEffects';
 import { ServerDropdown } from './components/ServerDropdown';
+import { ServerIdentityPanel } from './components/ServerIdentityPanel';
 import { ColorThemePicker } from './components/ColorThemePicker';
 import { WelcomeNeonGraphic } from './components/WelcomeNeonGraphic';
 import { AudioVisualExperience } from './components/AudioVisualExperience';
@@ -64,6 +65,7 @@ import {
   RotateCw,
   Search,
   Settings,
+  UserCheck,
   ShieldCheck,
   Shuffle,
   SkipBack,
@@ -83,7 +85,7 @@ import {
   Users,
 } from 'lucide-react';
 
-type Page = 'overview' | 'live' | 'soundboard' | 'premium' | 'community' | 'analytics' | 'events' | 'commands' | 'history' | 'settings' | 'owner';
+type Page = 'overview' | 'live' | 'soundboard' | 'premium' | 'community' | 'analytics' | 'events' | 'commands' | 'history' | 'identity' | 'settings' | 'owner';
 
 interface ToastItem {
   id: string;
@@ -158,6 +160,7 @@ export default function App() {
       if (path.includes('/events') || path.includes('/party')) return 'events';
       if (path.includes('/commands')) return 'commands';
       if (path.includes('/history')) return 'history';
+      if (path.includes('/identity')) return 'identity';
       if (path.includes('/settings')) return 'settings';
       if (path.includes('/soundboard')) return 'soundboard';
       if (path.includes('/live')) return 'live';
@@ -1235,6 +1238,10 @@ export default function App() {
           <button className={`nav-link ${page === 'commands' ? 'active' : ''}`} onClick={() => { setPage('commands'); setMobileOpen(false); }}>
             <ListMusic size={17} />
             <span>Bot Commands</span>
+          </button>
+          <button className={`nav-link ${page === 'identity' ? 'active' : ''}`} onClick={() => { setPage('identity'); setMobileOpen(false); }}>
+            <UserCheck size={17} />
+            <span>Server Identity</span>
           </button>
           <button className={`nav-link ${page === 'settings' ? 'active' : ''}`} onClick={() => { setPage('settings'); setMobileOpen(false); }}>
             <Settings size={17} />
@@ -2750,6 +2757,14 @@ export default function App() {
                 </div>
               )}
             </section>
+          )}
+
+          {page === 'identity' && (
+            <ServerIdentityPanel
+              isAuthenticated={Boolean(discordAccount)}
+              onLogin={() => { window.location.href = '/api/auth/start'; }}
+              notify={notify}
+            />
           )}
 
           {page === 'settings' && (
