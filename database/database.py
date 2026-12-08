@@ -9985,5 +9985,69 @@ class Database:
         await self._db.commit()
         return await self.get_auto_role_guild_settings(guild_id)
 
+    # =========================================================================
+    # Rem Per-Server Dynamic Identity Manager (v55)
+    # =========================================================================
+
+    async def get_server_identity(self, guild_id: int) -> Optional[dict]:
+        """Fetch stored per-server bot identity for a guild, if customized."""
+        async with self._db.execute(
+            """
+            SELECT guild_id, avatar_url, banner_url, bio, updated_by, updated_at
+            FROM server_identities
+            WHERE guild_id = ?
+            """,
+            (guild_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+
+    async def upsert_server_identity(
+        self,
+        guild_id: int,
+        *,
+        avatar_url: Optional[str] = None,
+        banner_url: Optional[str] = None,
+        bio: Optional[str] = None,
+        updated_by: Optional[int] = None,
+        updated_at: Optional[str] = None,
+        preserve_unspecified: bool = True,
+    ) -> dict:
+        """Insert or update per-server bot identity for a guild."""
+        ts = updated_at or utcnow_iso()
+        if preserve_unspecified:
+            existing = await self.get_server_identity(guild_id) or {}
+            if avatar_url is None:
+                avatar_url = existing.get("avatar_url")
+            if banner_url is None:
+                banner_url = existing.get("banner_url")
+            if bio is None:
+                bio = existing.get("bio")
+
+        await self._db.execute(
+            """
+            INSERT INTO server_identities (guild_id, avatar_url, banner_url, bio, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+                avatar_url = excluded.avatar_url,
+                banner_url = excluded.banner_url,
+                bio = excluded.bio,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at
+            """,
+            (guild_id, avatar_url, banner_url, bio, updated_by, ts),
+        )
+        await self._db.commit()
+        return await self.get_server_identity(guild_id)
+
+    async def delete_server_identity(self, guild_id: int) -> bool:
+        """Remove stored per-server bot identity for a guild (reset to default)."""
+        cur = await self._db.execute(
+            "DELETE FROM server_identities WHERE guild_id = ?",
+            (guild_id,),
+        )
+        await self._db.commit()
+        return (cur.rowcount or 0) > 0
+
 
 

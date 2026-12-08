@@ -2178,6 +2178,22 @@ MIGRATIONS: List[Tuple[int, str, List[str]]] = [
             );
             """
         ]
+    ),
+    (
+        55,
+        "Rem Per-Server Dynamic Identity Manager (server_identities)",
+        [
+            """
+            CREATE TABLE IF NOT EXISTS server_identities (
+                guild_id INTEGER PRIMARY KEY,
+                avatar_url TEXT,
+                banner_url TEXT,
+                bio TEXT,
+                updated_by INTEGER,
+                updated_at TEXT NOT NULL
+            );
+            """
+        ]
     )
 ]
 
