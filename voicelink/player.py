@@ -992,8 +992,6 @@ class Player(VoiceProtocol):
 
                     return await self._node.send(method, query=new_uri, data=data)
 
-
-
             raise
 
         
@@ -1024,7 +1022,7 @@ class Player(VoiceProtocol):
                 and not self._paused
                 and self._disconnected_update_streak >= 3
                 and not getattr(self, "_voice_failover_in_progress", False)
-                and (time.time() - getattr(self, "_last_voice_failover_ts", 0.0)) >= 90.0
+                and (time.time() - getattr(self, "_last_voice_failover_ts", 0.0)) >= 30.0
             ):
                 asyncio.create_task(self._failover_disconnected_node())
         else:
@@ -1057,6 +1055,8 @@ class Player(VoiceProtocol):
                 for node in NodePool._nodes.values()
                 if node is not old_node
                 and getattr(node, "is_connected", False)
+                and getattr(node, "_available", False)
+                and getattr(node, "is_healthy", True)
                 and (now_ts - getattr(node, "_last_error_time", 0.0)) >= 60.0
             ]
             if not candidates:
@@ -2172,7 +2172,11 @@ class Player(VoiceProtocol):
         if not candidates:
             raise NoNodesAvailable('No audio streaming nodes are currently connected.')
 
-        candidates.sort(key=lambda n: 1 if str(getattr(n, "_host", "")).endswith(".onrender.com") else 0)
+        candidates.sort(key=lambda n: (
+            0 if getattr(n, "is_healthy", True) else 1,
+            1 if str(getattr(n, "_host", "")).endswith(".onrender.com") else 0,
+            float(getattr(n, "latency_ms", 50.0) or 50.0),
+        ))
 
         last_err = None
 
@@ -2619,6 +2623,20 @@ class Player(VoiceProtocol):
             return self._current
         except Exception as e:
             err_str = str(e).lower()
+            incompatibility_error = (
+                "mismatching version" in err_str
+                or "failed to decode track" in err_str
+                or "missing plugin" in err_str
+            )
+            if incompatibility_error:
+                failed_node = self._node
+                if failed_node is not None:
+                    failed_node.is_healthy = False
+                    failed_node._last_error_time = time.time()
+                self._logger.warning(
+                    f"[CompatibilityGuard] Node [{getattr(failed_node, '_identifier', '?')}] "
+                    "failed track decoding; quarantined for 5 minutes."
+                )
             # If a legacy node requires encodedTrack instead of track.encoded, fallback to legacy field
             if "encodedtrack" in err_str:
                 try:
@@ -2639,7 +2657,10 @@ class Player(VoiceProtocol):
 
             # Tier 1: Immediate re-resolution on current node (e.g. for Spotify or foreign encoded tracks)
             # Skip if node threw a client/login/bot-detection block, since re-resolving on the same node will fail with the same error.
-            can_re_resolve = not any(k in err_str for k in ("login", "sign in", "not a bot", "allclientsfailed", "restricted"))
+            can_re_resolve = not incompatibility_error and not any(
+                k in err_str
+                for k in ("login", "sign in", "not a bot", "allclientsfailed", "restricted")
+            )
             search_q = track.uri if (track.uri and "spotify" not in track.uri) else f"{track.title} {track.author}"
             if can_re_resolve:
                 try:
@@ -2678,7 +2699,10 @@ class Player(VoiceProtocol):
                     track._node_failover_tried = True
                 except Exception:
                     pass
-                alt_nodes.sort(key=lambda x: getattr(x, "latency_ms", 50.0))
+                alt_nodes.sort(key=lambda x: (
+                    1 if str(getattr(x, "_host", "")).endswith(".onrender.com") else 0,
+                    float(getattr(x, "latency_ms", 50.0) or 50.0),
+                ))
                 best_alt = alt_nodes[0]
                 self._logger.warning(f"Failing over player in guild {self.guild.id} to healthy node [{best_alt._identifier}] for '{track.title}'...")
                 try:
@@ -2696,7 +2720,7 @@ class Player(VoiceProtocol):
 
             # Tier 3: Universal SoundCloud fallback (SoundCloud never requires sign-in and bypasses YouTube blocks)
             sc_tried = getattr(track, "_sc_fallback_tried", False)
-            if not sc_tried:
+            if not sc_tried and not incompatibility_error:
                 try:
                     track._sc_fallback_tried = True
                 except Exception:
@@ -2716,18 +2740,19 @@ class Player(VoiceProtocol):
                     self._logger.warning(f"Tier 3 SoundCloud fallback search failed: {fb_err}")
 
             # Tier 4: Direct AudioResolver fallback
-            try:
-                from music_bot.services.resolver_service import AudioResolver
-                res_list = await AudioResolver.search(f"{track.title} {track.author}", limit=1)
-                if res_list and res_list[0].get("url"):
-                    direct_url = res_list[0]["url"]
-                    direct_tracks = await self.get_tracks(direct_url, requester=getattr(track, "requester", None))
-                    if direct_tracks:
-                        d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
-                        d_trk._recovered = True
-                        return await self.play(d_trk, start=start, end=end)
-            except Exception as d_err:
-                self._logger.debug(f"Tier 4 AudioResolver fallback failed: {d_err}")
+            if not incompatibility_error:
+                try:
+                    from music_bot.services.resolver_service import AudioResolver
+                    res_list = await AudioResolver.search(f"{track.title} {track.author}", limit=1)
+                    if res_list and res_list[0].get("url"):
+                        direct_url = res_list[0]["url"]
+                        direct_tracks = await self.get_tracks(direct_url, requester=getattr(track, "requester", None))
+                        if direct_tracks:
+                            d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
+                            d_trk._recovered = True
+                            return await self.play(d_trk, start=start, end=end)
+                except Exception as d_err:
+                    self._logger.debug(f"Tier 4 AudioResolver fallback failed: {d_err}")
 
             raise
 
@@ -3342,13 +3367,19 @@ class Player(VoiceProtocol):
 
             node = NodePool.get_node(identifier=identifier)
 
-        except:
-
+        except Exception:
             return await self.teardown()
 
-
-
-        self._node._players.pop(self.guild.id)
+        old_node = self._node
+        if old_node is not None:
+            try:
+                old_node._last_error_time = time.time()
+            except Exception:
+                pass
+            try:
+                old_node._players.pop(self.guild.id, None)
+            except Exception:
+                pass
 
         self._node = node
 

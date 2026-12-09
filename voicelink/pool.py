@@ -292,6 +292,18 @@ class Node:
         ) as resp:
             if resp.status >= 300:
                 err_text = await resp.text()
+                lower_err_text = err_text.lower()
+                if (
+                    resp.status >= 500
+                    and (
+                        "mismatching version" in lower_err_text
+                        or "missing plugin" in lower_err_text
+                        or "failed to decode track" in lower_err_text
+                    )
+                ):
+                    self.is_healthy = False
+                    self.consecutive_probe_failures = getattr(self, "consecutive_probe_failures", 0) + 1
+                    self._last_error_time = time.time()
                 if resp.status >= 500:
                     self._last_error_time = time.time()
                 if self._logger:

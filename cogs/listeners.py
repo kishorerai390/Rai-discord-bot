@@ -76,6 +76,11 @@ class Listeners(commands.Cog):
                 for guild in self.bot.guilds:
                     player: voicelink.Player = getattr(guild, "voice_client", None)
                     if player and hasattr(player, "queue") and hasattr(player, "do_next"):
+                        voice_channel = getattr(getattr(guild, "me", None), "voice", None)
+                        discord_connected = bool(getattr(voice_channel, "channel", None))
+                        lavalink_connected = bool(getattr(player, "_is_connected", False))
+                        if not discord_connected or not lavalink_connected:
+                            continue
                         if time.time() < float(getattr(player, "_stream_circuit_open_until", 0.0) or 0.0):
                             continue
                         if not player.is_playing and getattr(player, "current", None) is None and not player.queue.is_empty:
@@ -682,7 +687,33 @@ class Listeners(commands.Cog):
             f"[VoiceWSClosed] guild={guild_id} node={node_id} code={code} byRemote={by_remote} reason={reason}"
         )
         if player and cur_node and code in (4006, 4009, 4015, 4017):
+            now_ts = time.time()
+            last_ws_failover = float(getattr(player, "_last_ws_failover_ts", 0.0) or 0.0)
+            if now_ts - last_ws_failover < 30.0:
+                func.logger.debug(
+                    f"[VoiceWSClosed] Guild {guild_id} is in a 30s WebSocket failover cooldown."
+                )
+                return
+            player._last_ws_failover_ts = now_ts
             cur_node._last_error_time = time.time()
+
+            # Code 4006 is commonly a Discord voice-session websocket replacement,
+            # not a Lavalink transport failure. Re-dispatch the existing session
+            # before switching nodes; immediate node hopping causes the same
+            # voice token to churn across nodes.
+            if code == 4006:
+                voice_state = getattr(player, "_voice_state", None)
+                if voice_state and voice_state.get("sessionId") and voice_state.get("event"):
+                    func.logger.info(
+                        f"[VoiceWSClosed Recovery] Re-registering guild {guild_id} voice session on [{node_id}]..."
+                    )
+                    try:
+                        await player._dispatch_voice_update(voice_state)
+                    except Exception as redispatch_err:
+                        func.logger.debug(
+                            f"[VoiceWSClosed Recovery] voice re-registration failed: {redispatch_err}"
+                        )
+                return
             from voicelink.pool import NodePool
             alt_nodes = [
                 n for n in NodePool._nodes.values()

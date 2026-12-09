@@ -413,11 +413,11 @@ async def test_play_decode_mismatch_recovery():
 
     player.send = AsyncMock(side_effect=mock_send)
 
-    played = await player.play(track)
+    with pytest.raises(voicelink.NodeException):
+        await player.play(track)
 
-    assert played == track
-    assert track.track_id == "new_compatible_track_id"
-    assert player.send.call_count == 2
+    assert node.is_healthy is False
+    assert player.send.call_count == 1
 
 
 # =====================================================================
@@ -1046,6 +1046,56 @@ async def test_on_voicelink_websocket_closed_handles_payload_object_and_fails_ov
     await listeners.on_voicelink_websocket_closed(payload)
     assert bad_node._last_error_time > 0
     player.change_node.assert_awaited_once_with("SERENETIA_V4")
+
+
+@pytest.mark.asyncio
+async def test_voice_ws_4006_re_registers_without_node_failover(monkeypatch):
+    """Verify 4006 voice-session closures re-register voice instead of hopping Lavalink nodes."""
+    from types import SimpleNamespace
+    from voicelink.pool import NodePool
+
+    bot = MagicMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    current_node = MagicMock(
+        _identifier="JIRAYU_V4",
+        _host="lavalink.jirayu.net",
+        _available=True,
+        is_connected=True,
+        _last_error_time=0.0,
+    )
+    alternate_node = MagicMock(
+        _identifier="SERENETIA_V4",
+        _host="lavalinkv4.serenetia.com",
+        _available=True,
+        is_connected=True,
+        _last_error_time=0.0,
+    )
+    player._node = current_node
+    player._voice_state = {
+        "sessionId": "discord-session",
+        "event": {"token": "voice-token", "endpoint": "voice.discord.gg"},
+    }
+    player._dispatch_voice_update = AsyncMock()
+    player.change_node = AsyncMock()
+    player.guild.voice_client = player
+    monkeypatch.setattr(
+        NodePool,
+        "_nodes",
+        {"JIRAYU_V4": current_node, "SERENETIA_V4": alternate_node},
+    )
+
+    payload = SimpleNamespace(
+        guild=player.guild,
+        code=4006,
+        reason="4006",
+        by_remote=True,
+    )
+
+    await listeners.on_voicelink_websocket_closed(payload)
+
+    player._dispatch_voice_update.assert_awaited_once_with(player._voice_state)
+    player.change_node.assert_not_awaited()
 
 
 @pytest.mark.asyncio
