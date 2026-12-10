@@ -1014,13 +1014,38 @@ class Player(VoiceProtocol):
 
         if self._current and not state.get("connected"):
             self._disconnected_update_streak = getattr(self, "_disconnected_update_streak", 0) + 1
-            self._logger.warning(
-                f"[Voice] Lavalink playerUpdate in guild {self.guild.id} on node [{getattr(self._node, '_identifier', '?')}] reports connected=False (pos={self._last_position}, ping={self._ping})"
-            )
+            streak = self._disconnected_update_streak
+            if streak == 1 or streak % 10 == 0:
+                self._logger.warning(
+                    f"[Voice] Lavalink playerUpdate in guild {self.guild.id} on node [{getattr(self._node, '_identifier', '?')}] reports connected=False (pos={self._last_position}, ping={self._ping}, streak={streak})"
+                )
+            else:
+                self._logger.debug(
+                    f"[Voice] Lavalink playerUpdate in guild {self.guild.id} on node [{getattr(self._node, '_identifier', '?')}] reports connected=False (pos={self._last_position}, ping={self._ping}, streak={streak})"
+                )
             if (
                 discord_connected
                 and not self._paused
-                and self._disconnected_update_streak >= 3
+                and streak == 3
+                and not getattr(self, "_voice_failover_in_progress", False)
+            ):
+                # Lightweight recovery: re-register existing voice session on the same node
+                # before attempting heavier node failover.
+                voice_state = getattr(self, "_voice_state", None)
+                if voice_state and voice_state.get("sessionId") and voice_state.get("event"):
+                    async def _same_node_reregister():
+                        try:
+                            self._logger.info(
+                                f"[VoiceRecovery] Re-registering voice session on [{getattr(self._node, '_identifier', '?')}] for guild {self.guild.id} after connected=False streak={streak}."
+                            )
+                            await self._dispatch_voice_update(voice_state)
+                        except Exception as e:
+                            self._logger.debug(f"[VoiceRecovery] Same-node re-register failed for guild {self.guild.id}: {e}")
+                    asyncio.create_task(_same_node_reregister())
+            if (
+                discord_connected
+                and not self._paused
+                and streak >= 8
                 and not getattr(self, "_voice_failover_in_progress", False)
                 and (time.time() - getattr(self, "_last_voice_failover_ts", 0.0)) >= 30.0
             ):
@@ -1060,9 +1085,45 @@ class Player(VoiceProtocol):
                 and (now_ts - getattr(node, "_last_error_time", 0.0)) >= 60.0
             ]
             if not candidates:
-                self._logger.warning(
-                    f"[VoiceFailover] Node [{old_id}] reported connected=False in guild {self.guild.id}, but no alternate connected node is available."
-                )
+                now2 = time.time()
+                last_notice = float(getattr(self, "_last_no_failover_notice_ts", 0.0) or 0.0)
+                if now2 - last_notice >= 60.0:
+                    self._last_no_failover_notice_ts = now2
+                    self._logger.warning(
+                        f"[VoiceFailover] Node [{old_id}] reported connected=False in guild {self.guild.id}, but no alternate connected node is available."
+                    )
+                else:
+                    self._logger.debug(
+                        f"[VoiceFailover] Node [{old_id}] still connected=False in guild {self.guild.id}; no alternate connected node available (suppressed)."
+                    )
+
+                # No alternate node: try re-registering voice state on the current node.
+                # This recovers cases where Lavalink lost the Discord voice WS but the
+                # bot is still in the channel and the node itself is otherwise usable.
+                voice_state = getattr(self, "_voice_state", None)
+                if (
+                    voice_state
+                    and voice_state.get("sessionId")
+                    and voice_state.get("event")
+                    and bool(getattr(getattr(getattr(self.guild, "me", None), "voice", None), "channel", None))
+                ):
+                    try:
+                        self._logger.info(
+                            f"[VoiceFailover] Re-registering voice session on current node [{old_id}] for guild {self.guild.id} (no alternate node)."
+                        )
+                        await self._dispatch_voice_update(voice_state)
+                        # Give Lavalink a moment to report connected state.
+                        await asyncio.sleep(2.0)
+                        if self._is_connected or self.is_playing:
+                            self._disconnected_update_streak = 0
+                            return
+                        # If we have a track but node still reports disconnected, try replaying on same node.
+                        if track is not None and not self.is_playing:
+                            await self.play(track, start=start_ms)
+                    except Exception as re_register_err:
+                        self._logger.warning(
+                            f"[VoiceFailover] Same-node voice re-register failed for guild {self.guild.id} on [{old_id}]: {re_register_err}"
+                        )
                 return
 
             candidates.sort(
@@ -1095,7 +1156,22 @@ class Player(VoiceProtocol):
             if self._voice_state.get("sessionId") and self._voice_state.get("event"):
                 await self._dispatch_voice_update(self._voice_state)
             if track is not None:
-                await self.play(track, start=start_ms)
+                # Avoid duplicate play dispatch if the source node already recovered
+                # the session while this failover was in flight.
+                if self._node is target_node and not self.is_playing:
+                    try:
+                        await self.play(track, start=start_ms)
+                    except Exception as replay_err:
+                        self._logger.warning(
+                            f"[VoiceFailover] Replay on [{new_id}] failed for guild {self.guild.id}: {replay_err}. Attempting same-node voice re-register."
+                        )
+                        # Fall back to current-node re-register instead of leaving playback dead.
+                        if self._voice_state.get("sessionId") and self._voice_state.get("event"):
+                            await self._dispatch_voice_update(self._voice_state)
+                else:
+                    self._logger.info(
+                        f"[VoiceFailover] Skipping replay for guild {self.guild.id}; playback already active or node changed during failover."
+                    )
         except Exception as exc:
             self._logger.warning(f"[VoiceFailover] Failed to switch node in guild {self.guild.id}: {exc}")
         finally:

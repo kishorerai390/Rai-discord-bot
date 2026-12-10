@@ -683,11 +683,77 @@ class Listeners(commands.Cog):
         guild_id = getattr(guild, "id", None) or getattr(getattr(player, "guild", None), "id", None)
         cur_node = getattr(player, "_node", None)
         node_id = getattr(cur_node, "_identifier", "?")
-        func.logger.warning(
-            f"[VoiceWSClosed] guild={guild_id} node={node_id} code={code} byRemote={by_remote} reason={reason}"
-        )
-        if player and cur_node and code in (4006, 4009, 4015, 4017):
+        if code in (4006, 1006):
+            func.logger.info(
+                f"[VoiceWSClosed] guild={guild_id} node={node_id} code={code} byRemote={by_remote} reason={reason}"
+            )
+        else:
+            func.logger.warning(
+                f"[VoiceWSClosed] guild={guild_id} node={node_id} code={code} byRemote={by_remote} reason={reason}"
+            )
+        if player and cur_node and code in (1006, 4006, 4009, 4015, 4017):
             now_ts = time.time()
+
+            # 4006/1006 are commonly Discord voice-session websocket replacements or
+            # transient voice WS drops, not definitive Lavalink transport failures.
+            # Re-dispatch the existing session before switching nodes; immediate node
+            # hopping causes the same voice token to churn across nodes.
+            if code in (1006, 4006):
+                last_key = f"_last_ws_{code}_ts"
+                events_key = f"_ws_{code}_events"
+                last_evt = float(getattr(player, last_key, 0.0) or 0.0)
+                if now_ts - last_evt < 5.0:
+                    func.logger.debug(
+                        f"[VoiceWSClosed] Guild {guild_id} is in a 5s {code} re-register cooldown."
+                    )
+                    return
+                # Escalate to failover if closes keep repeating (session invalidation/churn).
+                recent = [ts for ts in getattr(player, events_key, []) if now_ts - float(ts) < 120.0]
+                recent.append(now_ts)
+                setattr(player, events_key, recent[-10:])
+                setattr(player, last_key, now_ts)
+
+                if len(recent) >= 3:
+                    func.logger.warning(
+                        f"[VoiceWSClosed Recovery] Guild {guild_id} hit repeated {code} closes ({len(recent)} in 120s); escalating to node failover."
+                    )
+                else:
+                    voice_state = getattr(player, "_voice_state", None)
+                    if voice_state and voice_state.get("sessionId") and voice_state.get("event"):
+                        func.logger.info(
+                            f"[VoiceWSClosed Recovery] Re-registering guild {guild_id} voice session on [{node_id}] after code {code}..."
+                        )
+                        try:
+                            await player._dispatch_voice_update(voice_state)
+                            player._disconnected_update_streak = 0
+                            # If the voice session was replaced/dropped, Lavalink can keep
+                            # the player object but lose actual voice output. Nudge playback
+                            # back to life when we have a current track but no active play.
+                            track = getattr(player, "_current", None)
+                            if track is not None and not getattr(player, "is_playing", False):
+                                try:
+                                    start_ms = int(getattr(player, "_last_position", 0) or getattr(track, "position", 0) or 0)
+                                    await player.play(track, start=start_ms)
+                                    func.logger.info(
+                                        f"[VoiceWSClosed Recovery] Replayed current track for guild {guild_id} on [{node_id}] after code {code} (pos={start_ms})."
+                                    )
+                                except Exception as replay_err:
+                                    func.logger.warning(
+                                        f"[VoiceWSClosed Recovery] Replay after code {code} failed on [{node_id}] for guild {guild_id}: {replay_err}"
+                                    )
+                                    # Fall through to failover.
+                                    raise
+                            return
+                        except Exception as redispatch_err:
+                            func.logger.warning(
+                                f"[VoiceWSClosed Recovery] voice re-registration/replay failed on [{node_id}] after code {code}: {redispatch_err}"
+                            )
+                            # Fall through to failover only after re-register fails.
+                    else:
+                        func.logger.warning(
+                            f"[VoiceWSClosed Recovery] Missing voice state for guild {guild_id} after code {code}; falling back to node failover."
+                        )
+
             last_ws_failover = float(getattr(player, "_last_ws_failover_ts", 0.0) or 0.0)
             if now_ts - last_ws_failover < 30.0:
                 func.logger.debug(
@@ -695,25 +761,7 @@ class Listeners(commands.Cog):
                 )
                 return
             player._last_ws_failover_ts = now_ts
-            cur_node._last_error_time = time.time()
-
-            # Code 4006 is commonly a Discord voice-session websocket replacement,
-            # not a Lavalink transport failure. Re-dispatch the existing session
-            # before switching nodes; immediate node hopping causes the same
-            # voice token to churn across nodes.
-            if code == 4006:
-                voice_state = getattr(player, "_voice_state", None)
-                if voice_state and voice_state.get("sessionId") and voice_state.get("event"):
-                    func.logger.info(
-                        f"[VoiceWSClosed Recovery] Re-registering guild {guild_id} voice session on [{node_id}]..."
-                    )
-                    try:
-                        await player._dispatch_voice_update(voice_state)
-                    except Exception as redispatch_err:
-                        func.logger.debug(
-                            f"[VoiceWSClosed Recovery] voice re-registration failed: {redispatch_err}"
-                        )
-                return
+            cur_node._last_error_time = now_ts
             from voicelink.pool import NodePool
             alt_nodes = [
                 n for n in NodePool._nodes.values()
