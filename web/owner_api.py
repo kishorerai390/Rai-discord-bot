@@ -982,7 +982,12 @@ class OwnerApiRouter:
                     if not is_conn or not is_avail:
                         try:
                             if hasattr(node, "connect"):
-                                asyncio.create_task(node.connect())
+                                async def _reconnect_node(voice_node=node):
+                                    try:
+                                        await voice_node.connect()
+                                    except Exception as exc:
+                                        logger.warning(f"[Auto-Rectify] Node reconnection failed: {exc}")
+                                asyncio.create_task(_reconnect_node())
                                 nodes_reconnected += 1
                         except Exception:
                             pass

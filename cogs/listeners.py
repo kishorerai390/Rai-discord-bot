@@ -25,6 +25,9 @@ import os
 import asyncio
 import time
 import inspect
+import re
+import unicodedata
+from difflib import SequenceMatcher
 import discord
 import voicelink
 import function as func
@@ -33,6 +36,85 @@ from discord.ext import commands
 
 from voicelink import MongoDBHandler, Config
 from voicelink.utils import TempCtx
+
+
+_RECOVERY_NOISE_WORDS = {
+    "official", "video", "audio", "lyrics", "lyric", "music", "hd", "hq",
+    "remastered", "remaster", "version", "full", "song", "feat", "featuring",
+    "ft", "with",
+}
+
+
+def _recovery_text(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    normalized = unicodedata.normalize("NFKC", value.casefold())
+    return " ".join(re.findall(r"[^\W_]+", normalized, flags=re.UNICODE))
+
+
+def _recovery_tokens(value: object) -> set[str]:
+    return {
+        token
+        for token in _recovery_text(value).split()
+        if token not in _RECOVERY_NOISE_WORDS
+    }
+
+
+def _fuzzy_token_match(requested: str, candidate: str) -> bool:
+    if requested == candidate:
+        return True
+    shorter = min(len(requested), len(candidate))
+    longer = max(len(requested), len(candidate))
+    if not shorter or shorter / longer < 0.75:
+        return False
+    return SequenceMatcher(None, requested, candidate).ratio() >= 0.82
+
+
+def _recovery_title_match(candidate_title: object, requested_title: object) -> float:
+    """Score title relevance so a failed song is not replaced by an unrelated hit."""
+    candidate = _recovery_text(candidate_title)
+    requested = _recovery_text(requested_title)
+    if not candidate or not requested:
+        return 0.0
+
+    candidate_tokens = _recovery_tokens(candidate_title)
+    requested_tokens = _recovery_tokens(requested_title)
+    if not requested_tokens:
+        padded_candidate = f" {candidate} "
+        padded_requested = f" {requested} "
+        return float(padded_requested in padded_candidate or padded_candidate in padded_requested)
+
+    matched_tokens = sum(
+        any(_fuzzy_token_match(token, candidate_token) for candidate_token in candidate_tokens)
+        for token in requested_tokens
+    )
+    requested_score = matched_tokens / len(requested_tokens)
+    candidate_is_contained = bool(candidate_tokens) and candidate_tokens.issubset(requested_tokens)
+    return max(requested_score, float(candidate_is_contained))
+
+
+def _select_recovery_track(raw_tracks: object, requested_title: object):
+    """Return the best relevant result, or None instead of playing a wrong song."""
+    if not raw_tracks:
+        return None
+    if isinstance(raw_tracks, list):
+        candidates = raw_tracks
+    elif hasattr(raw_tracks, "tracks"):
+        candidates = list(getattr(raw_tracks, "tracks") or [])
+    else:
+        candidates = [raw_tracks]
+
+    ranked = [
+        (_recovery_title_match(getattr(candidate, "title", ""), requested_title), index, candidate)
+        for index, candidate in enumerate(candidates)
+        if candidate
+    ]
+    if not ranked:
+        return None
+
+    score, _, selected = max(ranked, key=lambda item: (item[0], -item[1]))
+    return selected if score >= 0.55 else None
+
 
 class Listeners(commands.Cog):
     """Music Cog."""
@@ -78,8 +160,12 @@ class Listeners(commands.Cog):
                     if player and hasattr(player, "queue") and hasattr(player, "do_next"):
                         voice_channel = getattr(getattr(guild, "me", None), "voice", None)
                         discord_connected = bool(getattr(voice_channel, "channel", None))
-                        lavalink_connected = bool(getattr(player, "_is_connected", False))
-                        if not discord_connected or not lavalink_connected:
+                        lavalink_connected = bool(getattr(player, "_lavalink_connected", getattr(player, "_is_connected", False)))
+                        if not discord_connected:
+                            continue
+                        if getattr(player, "current", None) is not None and not lavalink_connected:
+                            # A current track that lost voice output is handled by
+                            # voice recovery; do not also restart it from here.
                             continue
                         if time.time() < float(getattr(player, "_stream_circuit_open_until", 0.0) or 0.0):
                             continue
@@ -96,6 +182,8 @@ class Listeners(commands.Cog):
                         continue
                     node = self.voicelink._nodes.get(ident)
                     if not node or not node.is_connected:
+                        if node and (getattr(node, "_connecting", False) or getattr(node, "_reconnecting", False)):
+                            continue
                         if node and getattr(node, "_websocket", None) and not node._websocket.closed:
                             continue
                         self.bot.loop.create_task(self._connect_node(conf))
@@ -105,10 +193,15 @@ class Listeners(commands.Cog):
                     if (node._identifier not in self._node_auth_failures
                             and not node.is_connected
                             and not getattr(node, "_connecting", False)
+                            and not getattr(node, "_reconnecting", False)
                             and getattr(node, "_websocket", None)
                             and node._websocket.closed):
                         func.logger.info(f"[Watchdog] Attempting reconnection for offline node [{node._identifier}]...")
-                        self.bot.loop.create_task(node.connect())
+                        conf = cfg_nodes.get(node._identifier)
+                        if conf:
+                            self.bot.loop.create_task(self._connect_node(conf))
+                        else:
+                            self.bot.loop.create_task(self._connect_orphaned_node(node))
                 # 3. Render free-tier Lavalink keep-alive ping every 10 minutes
                 now_ts = time.time()
                 if now_ts - getattr(self, "_last_render_keepalive", 0.0) >= 600:
@@ -139,6 +232,17 @@ class Listeners(commands.Cog):
                 except Exception as exc:
                     func.logger.debug(f"[KeepAlive] Ping skipped for {conf.get('identifier', conf['host'])}: {exc}")
         
+    async def _connect_orphaned_node(self, node) -> None:
+        """Reconnect an existing node without leaking an unhandled task exception."""
+        ident = getattr(node, "_identifier", "LAVALINK")
+        try:
+            await node.connect()
+        except Exception as e:
+            func.logger.warning(f'Node [{ident}] orphaned reconnection failed: {e}')
+            error_text = str(e).lower()
+            if "429" in error_text or "rate-limited" in error_text or "too many requests" in error_text:
+                self._node_retry_after[ident] = time.time() + 120.0
+
     async def _connect_node(self, n: dict) -> None:
         ident = n.get("identifier", "LAVALINK")
         existing = self.voicelink._nodes.get(ident)
@@ -153,7 +257,11 @@ class Listeners(commands.Cog):
         for attempt in range(1, 11):
             try:
                 await self.voicelink.create_node(bot=self.bot, **n)
-                func.logger.info(f'Node [{ident}] is connected!')
+                connected_node = self.voicelink._nodes.get(ident)
+                if connected_node is not None and connected_node.is_connected:
+                    func.logger.info(f'Node [{ident}] is connected!')
+                else:
+                    func.logger.debug(f'Node [{ident}] connection already in progress.')
                 break
             except Exception as e:
                 error_text = str(e).lower()
@@ -430,7 +538,9 @@ class Listeners(commands.Cog):
                     try:
                         alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
                         if alt_tracks:
-                            alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                            alt = _select_recovery_track(alt_tracks, clean_title or getattr(track, "title", ""))
+                            if alt is None:
+                                continue
                             self._recovery_attempted.add(id(alt))
                             if track:
                                 track._recovered = True
@@ -454,14 +564,15 @@ class Listeners(commands.Cog):
                         if candidate_url:
                             direct_tracks = await player.get_tracks(candidate_url, requester=getattr(track, "requester", None))
                         if direct_tracks:
-                            d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
-                            d_trk._recovered = True
-                            await player.play(d_trk, start=int(track_pos or 0))
-                            if hasattr(player, "invoke_controller"):
-                                await player.invoke_controller(d_trk)
-                            if hasattr(player, "start_progress_ticker"):
-                                player.start_progress_ticker()
-                            return
+                            d_trk = _select_recovery_track(direct_tracks, clean_title or getattr(track, "title", ""))
+                            if d_trk is not None:
+                                d_trk._recovered = True
+                                await player.play(d_trk, start=int(track_pos or 0))
+                                if hasattr(player, "invoke_controller"):
+                                    await player.invoke_controller(d_trk)
+                                if hasattr(player, "start_progress_ticker"):
+                                    player.start_progress_ticker()
+                                return
                 except Exception:
                     pass
             failures = int(getattr(player, "_consecutive_stream_failures", 0) or 0) + 1
@@ -730,7 +841,7 @@ class Listeners(commands.Cog):
                             # the player object but lose actual voice output. Nudge playback
                             # back to life when we have a current track but no active play.
                             track = getattr(player, "_current", None)
-                            if track is not None and not getattr(player, "is_playing", False):
+                            if track is not None and not getattr(player, "_lavalink_connected", False):
                                 try:
                                     start_ms = int(getattr(player, "_last_position", 0) or getattr(track, "position", 0) or 0)
                                     await player.play(track, start=start_ms)
@@ -854,7 +965,7 @@ class Listeners(commands.Cog):
                 try:
                     alt_tracks = await player.get_tracks(recovery_query, requester=getattr(track, "requester", None))
                     if alt_tracks:
-                        alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
+                        alt = _select_recovery_track(alt_tracks, clean_title or getattr(track, "title", ""))
                         if alt and getattr(alt, "track_id", None) and alt is not track:
                             if track:
                                 track._recovered = True
@@ -876,10 +987,11 @@ class Listeners(commands.Cog):
                         if candidate_url:
                             direct_tracks = await player.get_tracks(candidate_url, requester=getattr(track, "requester", None))
                         if direct_tracks:
-                            d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
-                            d_trk._recovered = True
-                            await player.play(d_trk)
-                            recovered = True
+                            d_trk = _select_recovery_track(direct_tracks, clean_title or getattr(track, "title", ""))
+                            if d_trk is not None:
+                                d_trk._recovered = True
+                                await player.play(d_trk)
+                                recovered = True
                 except Exception:
                     pass
 

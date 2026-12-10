@@ -383,6 +383,9 @@ class Player(VoiceProtocol):
         self._paused: bool = False
 
         self._is_connected: bool = False
+        # _is_connected also remains true when Discord voice is present. Keep
+        # Lavalink's own voice transport state separate for recovery checks.
+        self._lavalink_connected: bool = False
 
         self._ping: float = 0.0
 
@@ -1005,14 +1008,15 @@ class Player(VoiceProtocol):
         self._last_update = time.time() * 1000
 
         discord_connected = bool(getattr(getattr(getattr(self.guild, "me", None), "voice", None), "channel", None))
-        self._is_connected = bool(state.get("connected")) or discord_connected
+        self._lavalink_connected = bool(state.get("connected"))
+        self._is_connected = self._lavalink_connected or discord_connected
 
         if state.get("position") is not None:
             self._last_position = state.get("position")
 
         self._ping = state.get("ping")
 
-        if self._current and not state.get("connected"):
+        if self._current and not self._lavalink_connected:
             self._disconnected_update_streak = getattr(self, "_disconnected_update_streak", 0) + 1
             streak = self._disconnected_update_streak
             if streak == 1 or streak % 10 == 0:
@@ -1069,6 +1073,8 @@ class Player(VoiceProtocol):
             return
         self._voice_failover_in_progress = True
         self._last_voice_failover_ts = time.time()
+        track = self._current
+        start_ms = int(self._last_position or 0)
         try:
             old_node = self._node
             old_id = getattr(old_node, "_identifier", "?")
@@ -1114,11 +1120,11 @@ class Player(VoiceProtocol):
                         await self._dispatch_voice_update(voice_state)
                         # Give Lavalink a moment to report connected state.
                         await asyncio.sleep(2.0)
-                        if self._is_connected or self.is_playing:
+                        if getattr(self, "_lavalink_connected", False):
                             self._disconnected_update_streak = 0
                             return
                         # If we have a track but node still reports disconnected, try replaying on same node.
-                        if track is not None and not self.is_playing:
+                        if track is not None and not getattr(self, "_lavalink_connected", False):
                             await self.play(track, start=start_ms)
                     except Exception as re_register_err:
                         self._logger.warning(
@@ -1134,8 +1140,6 @@ class Player(VoiceProtocol):
             )
             target_node = candidates[0]
             new_id = getattr(target_node, "_identifier", "?")
-            track = self._current
-            start_ms = int(self._last_position or 0)
 
             try:
                 if getattr(old_node, "_session_id", None):
@@ -1158,7 +1162,7 @@ class Player(VoiceProtocol):
             if track is not None:
                 # Avoid duplicate play dispatch if the source node already recovered
                 # the session while this failover was in flight.
-                if self._node is target_node and not self.is_playing:
+                if self._node is target_node and not getattr(self, "_lavalink_connected", False):
                     try:
                         await self.play(track, start=start_ms)
                     except Exception as replay_err:
@@ -2585,6 +2589,7 @@ class Player(VoiceProtocol):
             self.cleanup()
 
             self._is_connected = False
+            self._lavalink_connected = False
 
             self.channel = None
 

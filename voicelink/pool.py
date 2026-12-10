@@ -63,6 +63,25 @@ URL_REGEX = re.compile(
 
 NODE_VERSION = "v4"
 
+# A reconnect loop and external watchdogs can both notice a closed socket. Keep
+# retries capped, and honor a shared cooldown when the server asks us to back
+# off (notably HTTP 429 responses from free/community Lavalink nodes).
+MAX_RECONNECT_BACKOFF_SECONDS = 60.0
+RATE_LIMIT_RETRY_SECONDS = 120.0
+
+
+def _is_rate_limited_error(error: Exception) -> bool:
+    """Return whether an exception represents an upstream HTTP 429/rate limit."""
+    message = str(error).lower()
+    return (
+        "429" in message
+        or "too many requests" in message
+        or "rate-limited" in message
+        or "rate limited" in message
+        or "rate limit" in message
+    )
+
+
 class Node:
     """The base class for a node. 
        This node object represents a Lavalink node.
@@ -106,6 +125,11 @@ class Node:
         self._session_id: str = None
         self._available: bool = False
         self._connecting: bool = False
+        # One reconnect scheduler per node; external watchdogs must not race it.
+        self._reconnecting: bool = False
+        self._reconnect_task: Optional[asyncio.Task] = None
+        # monotonic timestamp; shared by the reconnect loop and external callers
+        self._retry_after: float = 0.0
 
         user_id = str(bot.user.id) if (bot and bot.user) else str(getattr(bot, "client_id", 0) or os.getenv("CLIENT_ID", "1556676516274905218"))
         self._headers: Dict[str, str] = {
@@ -205,8 +229,6 @@ class Node:
                 await player.on_voice_state_update(data["d"])
             
     async def _listen(self) -> None:
-        backoff = ExponentialBackoff(base=7)
-
         while True:
             try:
                 msg = await self._websocket.receive()
@@ -217,6 +239,7 @@ class Node:
                     break
 
                 elif msg.type == aiohttp.WSMsgType.ERROR:
+                    self._available = False
                     self._logger.error(f"WebSocket error for node [{self._identifier}]")
                     break
                 
@@ -233,18 +256,41 @@ class Node:
                 self._available = False
                 break
 
-        while not self._available:
-            retry = backoff.delay()
-            self._logger.info(f"Trying to reconnect node [{self._identifier}] in {round(retry)}s")
-            await asyncio.sleep(retry)
-            if getattr(self, "_connecting", False):
-                continue
-            try:
-                await self.connect()
-            except Exception as e:
-                self._logger.error(f"Reconnection failed: {e}")
-                if "429" in str(e):
-                    await asyncio.sleep(45)
+        self._schedule_reconnect()
+
+    def _schedule_reconnect(self) -> None:
+        """Start at most one reconnect scheduler for this node."""
+        if self._available and self.is_connected:
+            return
+        if getattr(self, "_reconnecting", False) or getattr(self, "_connecting", False):
+            return
+
+        self._reconnecting = True
+        self._reconnect_task = self._bot.loop.create_task(self._reconnect_loop())
+
+    async def _reconnect_loop(self) -> None:
+        backoff = ExponentialBackoff(base=7)
+        try:
+            while not self._available:
+                retry = min(backoff.delay(), MAX_RECONNECT_BACKOFF_SECONDS)
+                retry_after = max(0.0, getattr(self, "_retry_after", 0.0) - time.monotonic())
+                retry = max(retry, retry_after)
+                self._logger.info(f"Trying to reconnect node [{self._identifier}] in {round(retry)}s")
+                await asyncio.sleep(retry)
+                if getattr(self, "_connecting", False):
+                    continue
+                try:
+                    await self.connect()
+                except Exception as e:
+                    error_detail = str(e).strip() or type(e).__name__
+                    self._logger.error(f"Reconnection failed: {error_detail}")
+                    if _is_rate_limited_error(e):
+                        self._retry_after = max(
+                            getattr(self, "_retry_after", 0.0),
+                            time.monotonic() + RATE_LIMIT_RETRY_SECONDS,
+                        )
+        finally:
+            self._reconnecting = False
 
     async def _handle_payload(self, data: dict) -> None:
         op = data.get("op", None)
@@ -307,11 +353,12 @@ class Node:
                 if resp.status >= 500:
                     self._last_error_time = time.time()
                 if self._logger:
-                    self._logger.error(f"Lavalink REST error on {method.value} {uri}: {resp.status} - {err_text[:120]}")
+                    error_body = err_text[:120].strip() or getattr(resp, "reason", None) or "empty response body"
+                    self._logger.error(f"Lavalink REST error on {method.value} {uri}: {resp.status} - {error_body}")
                 if "<html" in err_text.lower():
                     clean_err = f"Gateway Error {resp.status} (Upstream Lavalink node unreachable)"
                 else:
-                    clean_err = err_text[:200]
+                    clean_err = err_text[:200].strip() or getattr(resp, "reason", None) or "empty response body"
                 raise NodeException(f"Getting errors from Lavalink REST api: HTTP {resp.status} - {clean_err}")
             
             if method == RequestMethod.DELETE:
@@ -328,51 +375,93 @@ class Node:
         if self._websocket and self._websocket.closed:
             self._available = False
 
+        # If this node's reconnect scheduler is active, let it own retry timing
+        # instead of allowing watchdogs and other callers to race it.
+        if getattr(self, "_reconnecting", False):
+            if asyncio.current_task() is not getattr(self, "_reconnect_task", None):
+                return self
         if getattr(self, "_connecting", False):
             return self
 
-        self._connecting = True
-        try:
-            self._websocket = await self._session.ws_connect(
-                self._websocket_uri, headers=self._headers, heartbeat=self._heartbeat
+        # All reconnect schedulers share this cooldown. Without it, the node's
+        # reconnect loop, Listeners' watchdog, and callers can hammer a node
+        # which is already returning HTTP 429.
+        retry_after = max(0.0, getattr(self, "_retry_after", 0.0) - time.monotonic())
+        if retry_after > 0:
+            raise NodeConnectionFailure(
+                f"Node '{self._identifier}' is temporarily rate-limited (HTTP 429); "
+                f"retry in {retry_after:.1f}s."
             )
 
-            self._task = self._bot.loop.create_task(self._listen())
+        self._connecting = True
+        try:
+            try:
+                old_websocket = getattr(self, "_websocket", None)
+                if old_websocket is not None and not getattr(old_websocket, "closed", False):
+                    try:
+                        await old_websocket.close()
+                    except Exception:
+                        pass
+                self._websocket = await self._session.ws_connect(
+                    self._websocket_uri, headers=self._headers, heartbeat=self._heartbeat
+                )
+            except aiohttp.ClientConnectorError:
+                raise NodeConnectionFailure(
+                    f"The connection to node '{self._identifier}' failed."
+                )
+            except aiohttp.WSServerHandshakeError as e:
+                status = getattr(e, "status", None)
+                if status == 429:
+                    raise NodeConnectionFailure(
+                        f"Node '{self._identifier}' is temporarily rate-limited (HTTP 429 Too Many Requests)."
+                    )
+                elif status in (401, 403):
+                    raise NodeConnectionFailure(
+                        f"The password for node '{self._identifier}' is invalid."
+                    )
+                else:
+                    raise NodeConnectionFailure(
+                        f"Node '{self._identifier}' handshake failed: HTTP {status}."
+                    )
+            except aiohttp.InvalidURL:
+                raise NodeConnectionFailure(
+                    f"The URI for node '{self._identifier}' is invalid."
+                )
+
             self._available = True
             self._info = NodeInfo(await self.send(RequestMethod.GET, query="info"))
+
+            # Start receiving only after connection setup succeeds. If setup
+            # fails, a second _listen() task must not start a competing retry
+            # scheduler for the same node.
+            self._task = self._bot.loop.create_task(self._listen())
+            self._retry_after = 0.0
             
             self._logger.info(f"Node [{self._identifier}] is connected!")
         
-        except aiohttp.ClientConnectorError:
-            raise NodeConnectionFailure(
-                f"The connection to node '{self._identifier}' failed."
-            )
-        except aiohttp.WSServerHandshakeError as e:
-            status = getattr(e, "status", None)
-            if status == 429:
-                raise NodeConnectionFailure(
-                    f"Node '{self._identifier}' is temporarily rate-limited (HTTP 429 Too Many Requests)."
+        except BaseException as e:
+            self._available = False
+            if isinstance(e, Exception) and _is_rate_limited_error(e):
+                self._retry_after = max(
+                    getattr(self, "_retry_after", 0.0),
+                    time.monotonic() + RATE_LIMIT_RETRY_SECONDS,
                 )
-            elif status in (401, 403):
-                raise NodeConnectionFailure(
-                    f"The password for node '{self._identifier}' is invalid."
-                )
-            else:
-                raise NodeConnectionFailure(
-                    f"Node '{self._identifier}' handshake failed: HTTP {status}."
-                )
-        except aiohttp.InvalidURL:
-            raise NodeConnectionFailure(
-                f"The URI for node '{self._identifier}' is invalid."
-            )
+
+            websocket = getattr(self, "_websocket", None)
+            if websocket is not None and not getattr(websocket, "closed", False):
+                try:
+                    await websocket.close()
+                except Exception:
+                    pass
+            raise
         finally:
             self._connecting = False
-        
+
         if self.players:
             await self.reconnect()
 
         return self
-              
+
     async def disconnect(self, remove_from_pool: bool = False) -> None:
         """Disconnects a connected Lavalink node and removes it from the node pool.
            This also destroys any players connected to the node.
@@ -384,7 +473,11 @@ class Node:
         if remove_from_pool:
             del self._pool._nodes[self._identifier]
         self._available = False
-        self._task.cancel()
+        if self._task:
+            self._task.cancel()
+        if self._reconnect_task:
+            self._reconnect_task.cancel()
+        self._reconnecting = False
         
         self._logger.info(f"Node [{self._identifier}] is disconnected!")
 
@@ -630,7 +723,7 @@ class Node:
                         cand = Track(track_id=ldata[0]["encoded"], info=ldata[0]["info"], requester=requester)
                     elif ltype == "track" and ldata:
                         cand = Track(track_id=ldata["encoded"], info=ldata["info"], requester=requester)
-                    
+
                     if cand:
                         cand.title = meta.title
                         cand.author = meta.artist
@@ -664,7 +757,7 @@ class Node:
                                     cand = Track(track_id=ldata[0]["encoded"], info=ldata[0]["info"], requester=requester)
                                 elif ltype == "track" and ldata:
                                     cand = Track(track_id=ldata["encoded"], info=ldata["info"], requester=requester)
-                                
+
                                 if cand:
                                     cand.title = sp_t.title
                                     cand.author = sp_t.artist

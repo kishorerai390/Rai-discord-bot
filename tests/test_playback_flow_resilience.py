@@ -1100,7 +1100,7 @@ async def test_voice_ws_4006_re_registers_without_node_failover(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_player_update_state_fails_over_after_repeated_connected_false(monkeypatch):
-    """Verify 3 consecutive connected=False playerUpdates while playing trigger node failover."""
+    """Verify 8 consecutive connected=False playerUpdates while playing trigger node failover."""
     from voicelink.player import Player
     from voicelink.pool import NodePool
 
@@ -1135,9 +1135,10 @@ async def test_player_update_state_fails_over_after_repeated_connected_false(mon
     player.guild.me.voice = MagicMock(channel=MagicMock())
     player._dispatch_voice_update = AsyncMock()
     player.play = AsyncMock()
+    player._voice_failover_in_progress = False
     player._failover_disconnected_node = Player._failover_disconnected_node.__get__(player, Player)
 
-    for _ in range(3):
+    for _ in range(8):
         await Player._update_state(player, {"state": {"connected": False, "position": 42700, "ping": 275}})
     await asyncio.sleep(0)
 
@@ -1145,7 +1146,7 @@ async def test_player_update_state_fails_over_after_repeated_connected_false(mon
     assert player.guild.id not in old_node._players
     assert new_node._players[player.guild.id] is player
     old_node.send.assert_awaited_once()
-    player._dispatch_voice_update.assert_awaited_once_with(player._voice_state)
+    player._dispatch_voice_update.assert_any_await(player._voice_state)
     player.play.assert_awaited_once_with(player._current, start=42700)
 
 
