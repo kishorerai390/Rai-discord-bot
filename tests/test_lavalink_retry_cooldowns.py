@@ -52,8 +52,13 @@ from voicelink.exceptions import NoNodesAvailable
 from voicelink.pool import NodePool
 
 
+class _NodeStub(SimpleNamespace):
+    # NodePool stores candidate nodes in sets, like the production Node class.
+    __hash__ = object.__hash__
+
+
 def _mock_node(identifier, *, host="vps.example.net", healthy=True, latency=40.0):
-    return SimpleNamespace(
+    return _NodeStub(
         _identifier=identifier,
         _host=host,
         _available=True,
