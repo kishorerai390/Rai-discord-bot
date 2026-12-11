@@ -1031,11 +1031,17 @@ class NodePool:
     @classmethod
     async def probe_node_health(cls, node: Node) -> bool:
         """Pings /v4/stats on a node, measuring real HTTP latency and health."""
-        if not node or not node.is_connected:
+        if (
+            not node
+            or not getattr(node, "_available", False)
+            or not node.is_connected
+        ):
             return False
         start_t = time.monotonic()
         try:
             resp = await node.send(RequestMethod.GET, "stats")
+            if not isinstance(resp, dict):
+                raise ValueError("Lavalink stats probe returned an invalid response.")
             latency = round((time.monotonic() - start_t) * 1000.0, 1)
             node.latency_ms = latency
             node.server_players = resp.get("players", 0) if isinstance(resp, dict) else 0
