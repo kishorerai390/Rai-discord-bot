@@ -531,6 +531,7 @@ class Listeners(commands.Cog):
                     n for n in NodePool._nodes.values()
                     if getattr(n, "_available", False)
                     and getattr(n, "is_connected", False)
+                    and getattr(n, "is_healthy", True)
                     and n != getattr(player, "_node", None)
                 ]
             if alt_nodes:
@@ -705,6 +706,7 @@ class Listeners(commands.Cog):
                     node for node in NodePool._nodes.values()
                     if getattr(node, "_available", False)
                     and getattr(node, "is_connected", False)
+                    and getattr(node, "is_healthy", True)
                     and node is not player._node
                 ]
             if alt_nodes:
@@ -897,6 +899,7 @@ class Listeners(commands.Cog):
                 n for n in NodePool._nodes.values()
                 if getattr(n, "_available", False)
                 and getattr(n, "is_connected", False)
+                and getattr(n, "is_healthy", True)
                 and n != cur_node
                 and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60
             ]
@@ -940,6 +943,7 @@ class Listeners(commands.Cog):
                     n for n in NodePool._nodes.values()
                     if getattr(n, "_available", False)
                     and getattr(n, "is_connected", False)
+                    and getattr(n, "is_healthy", True)
                     and n != player._node
                 ]
             if alt_nodes:
