@@ -49,4 +49,5 @@ jobs:
             tests/test_playback_flow_resilience.py \
             tests/test_youtube_playback_resilience.py \
             tests/test_skip_loop_and_listener_repair.py \
-            tests/test_spotify_production_lookup_and_playback.py
+            tests/test_spotify_production_lookup_and_playback.py \
+            tests/test_lavalink_retry_cooldowns.py

@@ -70,6 +70,33 @@ MAX_RECONNECT_BACKOFF_SECONDS = 60.0
 RATE_LIMIT_RETRY_SECONDS = 120.0
 
 
+def _node_retry_cooldown_seconds(error: object) -> float:
+    """Return a bounded cooldown for transient Lavalink endpoint failures."""
+    message = str(error).lower()
+    if "http 404" in message or "handshake failed: http 404" in message:
+        return 300.0
+    if _is_rate_limited_error(Exception(message)):
+        return RATE_LIMIT_RETRY_SECONDS
+    if any(marker in message for marker in (
+        "http 500", "http 502", "http 503", "http 504",
+        "proxy error", "upstream", "bad gateway", "service unavailable",
+        "gateway timeout",
+    )):
+        return 60.0
+    if any(marker in message for marker in (
+        "connection refused", "connection failed", "cannot connect",
+        "clientconnectorerror", "server disconnected",
+    )):
+        return 30.0
+    return 0.0
+
+
+def _websocket_retry_cooldown_seconds(consecutive_closures: int) -> float:
+    """Increase reconnect delay for repeatedly flapping WebSocket sessions."""
+    failures = max(1, int(consecutive_closures))
+    return min(30.0 * (2 ** min(failures - 1, 4)), 300.0)
+
+
 def _is_rate_limited_error(error: Exception) -> bool:
     """Return whether an exception represents an upstream HTTP 429/rate limit."""
     message = str(error).lower()
@@ -130,6 +157,8 @@ class Node:
         self._reconnect_task: Optional[asyncio.Task] = None
         # monotonic timestamp; shared by the reconnect loop and external callers
         self._retry_after: float = 0.0
+        self._connected_at: float = 0.0
+        self._consecutive_ws_closures: int = 0
 
         user_id = str(bot.user.id) if (bot and bot.user) else str(getattr(bot, "client_id", 0) or os.getenv("CLIENT_ID", "1556676516274905218"))
         self._headers: Dict[str, str] = {
@@ -256,6 +285,27 @@ class Node:
                 self._available = False
                 break
 
+        # A closed or errored socket is not eligible for playback until the
+        # reconnect handshake and a fresh /stats health probe both succeed.
+        self.is_healthy = False
+        self._last_error_time = time.time()
+
+        # A socket that repeatedly closes immediately is a flapping upstream.
+        # Back off independently of the reconnect-loop jitter so every new loop
+        # does not restart at the same short delay.
+        connected_at = getattr(self, "_connected_at", 0.0)
+        if connected_at and (time.monotonic() - connected_at) >= 120.0:
+            self._consecutive_ws_closures = 0
+        self._consecutive_ws_closures = getattr(self, "_consecutive_ws_closures", 0) + 1
+        ws_cooldown = _websocket_retry_cooldown_seconds(self._consecutive_ws_closures)
+        self._retry_after = max(
+            getattr(self, "_retry_after", 0.0),
+            time.monotonic() + ws_cooldown,
+        )
+        self._logger.warning(
+            f"Node [{self._identifier}] WebSocket is unstable; "
+            f"retry cooldown set to {int(ws_cooldown)}s."
+        )
         self._schedule_reconnect()
 
     def _schedule_reconnect(self) -> None:
@@ -299,6 +349,11 @@ class Node:
 
         if op == "ready":
             self._session_id = data.get("sessionId")
+            # The WebSocket handshake alone is not enough to restore a node:
+            # require a successful REST stats probe before node selection.
+            if self._session_id:
+                await NodePool.probe_node_health(self)
+            return
 
         if op == "stats":
             self._stats = NodeStats(data)
@@ -339,18 +394,9 @@ class Node:
             if resp.status >= 300:
                 err_text = await resp.text()
                 lower_err_text = err_text.lower()
-                if (
-                    resp.status >= 500
-                    and (
-                        "mismatching version" in lower_err_text
-                        or "missing plugin" in lower_err_text
-                        or "failed to decode track" in lower_err_text
-                    )
-                ):
+                if resp.status >= 500:
                     self.is_healthy = False
                     self.consecutive_probe_failures = getattr(self, "consecutive_probe_failures", 0) + 1
-                    self._last_error_time = time.time()
-                if resp.status >= 500:
                     self._last_error_time = time.time()
                 if self._logger:
                     error_body = err_text[:120].strip() or getattr(resp, "reason", None) or "empty response body"
@@ -389,7 +435,7 @@ class Node:
         retry_after = max(0.0, getattr(self, "_retry_after", 0.0) - time.monotonic())
         if retry_after > 0:
             raise NodeConnectionFailure(
-                f"Node '{self._identifier}' is temporarily rate-limited (HTTP 429); "
+                f"Node '{self._identifier}' is in reconnect cooldown; "
                 f"retry in {retry_after:.1f}s."
             )
 
@@ -405,9 +451,13 @@ class Node:
                 self._websocket = await self._session.ws_connect(
                     self._websocket_uri, headers=self._headers, heartbeat=self._heartbeat
                 )
-            except aiohttp.ClientConnectorError:
+            except aiohttp.ClientConnectorError as e:
+                self._retry_after = max(
+                    getattr(self, "_retry_after", 0.0),
+                    time.monotonic() + _node_retry_cooldown_seconds(e),
+                )
                 raise NodeConnectionFailure(
-                    f"The connection to node '{self._identifier}' failed."
+                    f"The connection to node '{self._identifier}' failed: {e}."
                 )
             except aiohttp.WSServerHandshakeError as e:
                 status = getattr(e, "status", None)
@@ -435,17 +485,26 @@ class Node:
             # fails, a second _listen() task must not start a competing retry
             # scheduler for the same node.
             self._task = self._bot.loop.create_task(self._listen())
+            self._connected_at = time.monotonic()
             self._retry_after = 0.0
+            # Keep the node out of selection until _handle_payload receives
+            # Lavalink's ready event and /stats confirms the REST API is healthy.
+            self.is_healthy = False
+            self.consecutive_probe_failures = 0
             
             self._logger.info(f"Node [{self._identifier}] is connected!")
         
         except BaseException as e:
             self._available = False
-            if isinstance(e, Exception) and _is_rate_limited_error(e):
-                self._retry_after = max(
-                    getattr(self, "_retry_after", 0.0),
-                    time.monotonic() + RATE_LIMIT_RETRY_SECONDS,
-                )
+            if isinstance(e, Exception):
+                cooldown = _node_retry_cooldown_seconds(e)
+                if cooldown:
+                    self._retry_after = max(
+                        getattr(self, "_retry_after", 0.0),
+                        time.monotonic() + cooldown,
+                    )
+                    self.is_healthy = False
+                    self._last_error_time = time.time()
 
             websocket = getattr(self, "_websocket", None)
             if websocket is not None and not getattr(websocket, "closed", False):
@@ -871,15 +930,20 @@ class NodePool:
          based on how players it has. This method will return a node with
          the least amount of players
         """
-        available_nodes = [node for node in cls._nodes.values() if node._available]
+        now = time.time()
+        available_nodes = [
+            node for node in cls._nodes.values()
+            if getattr(node, "_available", False)
+            and getattr(node, "is_connected", False)
+            and getattr(node, "is_healthy", True)
+            and (
+                not getattr(node, "_last_error_time", 0)
+                or (now - node._last_error_time) > 60
+            )
+        ]
 
         if not available_nodes:
-            raise NoNodesAvailable("There are no nodes available.")
-
-        now = time.time()
-        healthy = [n for n in available_nodes if not getattr(n, "_last_error_time", 0) or (now - n._last_error_time) > 60]
-        if healthy:
-            available_nodes = healthy
+            raise NoNodesAvailable("There are no healthy, connected nodes available.")
 
         if algorithm == NodeAlgorithm.BY_PING:
             tested_nodes = {node: node.latency for node in available_nodes}
@@ -891,7 +955,12 @@ class NodePool:
 
     @classmethod
     def has_available_node(cls, *, identifier: str = None) -> bool:
-        nodes = [node for node in cls._nodes.values() if node.is_connected]
+        nodes = [
+            node for node in cls._nodes.values()
+            if getattr(node, "_available", False)
+            and getattr(node, "is_connected", False)
+            and getattr(node, "is_healthy", True)
+        ]
         if identifier:
             nodes = [node for node in nodes if node._identifier == identifier]
         return len(nodes) > 0
@@ -902,32 +971,29 @@ class NodePool:
            If no identifier is provided, it will choose a node at random.
         """
 
+        now = time.time()
         available_nodes = {
             node
-            for _, node in cls._nodes.items()
-            if node.is_connected and getattr(node, "_available", False)
+            for node in cls._nodes.values()
+            if getattr(node, "_available", False)
+            and getattr(node, "is_connected", False)
+            and getattr(node, "is_healthy", True)
+            and (
+                not getattr(node, "_last_error_time", 0)
+                or (now - node._last_error_time) > 60
+            )
         }
-        if not available_nodes:
-            available_nodes = {
-                node
-                for _, node in cls._nodes.items()
-                if node.is_connected
-            }
 
         if identifier:
-            available_nodes = { node for node in available_nodes if node._identifier == identifier }
+            available_nodes = {
+                node for node in available_nodes
+                if node._identifier == identifier
+            }
 
+        # Never fall back to a merely-open WebSocket: unhealthy nodes must not
+        # receive new searches or players while their REST endpoint is failing.
         if not available_nodes:
-            fallback = [node for node in cls._nodes.values() if getattr(node, "_websocket", None) and not node._websocket.closed]
-            if fallback:
-                available_nodes = set(fallback)
-            else:
-                raise NoNodesAvailable("There are no nodes available.")
-
-        now = time.time()
-        healthy = {n for n in available_nodes if getattr(n, "is_healthy", True) and (not getattr(n, "_last_error_time", 0) or (now - n._last_error_time) > 60)}
-        if healthy:
-            available_nodes = healthy
+            raise NoNodesAvailable("There are no healthy, connected nodes available.")
 
         def node_score(n):
             local_p = len(n.players.keys())
@@ -965,17 +1031,25 @@ class NodePool:
     @classmethod
     async def probe_node_health(cls, node: Node) -> bool:
         """Pings /v4/stats on a node, measuring real HTTP latency and health."""
-        if not node or not node.is_connected:
+        if (
+            not node
+            or not getattr(node, "_available", False)
+            or not node.is_connected
+        ):
             return False
         start_t = time.monotonic()
         try:
             resp = await node.send(RequestMethod.GET, "stats")
+            if not isinstance(resp, dict):
+                raise ValueError("Lavalink stats probe returned an invalid response.")
             latency = round((time.monotonic() - start_t) * 1000.0, 1)
             node.latency_ms = latency
             node.server_players = resp.get("players", 0) if isinstance(resp, dict) else 0
             node.is_healthy = True
             node.consecutive_probe_failures = 0
             node.last_probe_time = time.time()
+            node._last_error_time = 0.0
+            node._retry_after = 0.0
             return True
         except Exception:
             node.consecutive_probe_failures = getattr(node, "consecutive_probe_failures", 0) + 1
@@ -998,7 +1072,10 @@ class NodePool:
                     if player and getattr(player, "is_playing", False):
                         healthy_nodes = [
                             n for n in cls._nodes.values()
-                            if getattr(n, "is_healthy", True) and n.is_connected and n != node
+                            if getattr(n, "_available", False)
+                            and getattr(n, "is_healthy", True)
+                            and n.is_connected
+                            and n != node
                         ]
                         if healthy_nodes:
                             best = min(healthy_nodes, key=lambda x: getattr(x, "latency_ms", 9999))

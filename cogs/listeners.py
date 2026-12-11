@@ -282,6 +282,25 @@ class Listeners(commands.Cog):
                     self._node_retry_after[ident] = time.time() + 300
                     func.logger.warning(f"Node [{ident}] returned HTTP 404 on handshake; backing off retries for 5m.")
                     break
+                if any(marker in error_text for marker in (
+                    "http 500", "http 502", "http 503", "http 504",
+                    "proxy error", "upstream", "bad gateway", "service unavailable",
+                    "gateway timeout",
+                )):
+                    self._node_retry_after[ident] = time.time() + 60
+                    func.logger.warning(
+                        f"Node [{ident}] upstream returned a server error; "
+                        "backing off retries for 60s."
+                    )
+                    break
+                if any(marker in error_text for marker in (
+                    "connection refused", "connection failed", "cannot connect",
+                )):
+                    self._node_retry_after[ident] = time.time() + 30
+                    func.logger.warning(
+                        f"Node [{ident}] is unreachable; backing off retries for 30s."
+                    )
+                    break
                 if attempt >= 10:
                     func.logger.warning(f'Node [{ident}] connection failed (will retry in watchdog): {e}')
                 else:
@@ -512,6 +531,7 @@ class Listeners(commands.Cog):
                     n for n in NodePool._nodes.values()
                     if getattr(n, "_available", False)
                     and getattr(n, "is_connected", False)
+                    and getattr(n, "is_healthy", True)
                     and n != getattr(player, "_node", None)
                 ]
             if alt_nodes:
@@ -686,6 +706,7 @@ class Listeners(commands.Cog):
                     node for node in NodePool._nodes.values()
                     if getattr(node, "_available", False)
                     and getattr(node, "is_connected", False)
+                    and getattr(node, "is_healthy", True)
                     and node is not player._node
                 ]
             if alt_nodes:
@@ -878,6 +899,7 @@ class Listeners(commands.Cog):
                 n for n in NodePool._nodes.values()
                 if getattr(n, "_available", False)
                 and getattr(n, "is_connected", False)
+                and getattr(n, "is_healthy", True)
                 and n != cur_node
                 and (time.time() - getattr(n, "_last_error_time", 0.0)) > 60
             ]
@@ -921,6 +943,7 @@ class Listeners(commands.Cog):
                     n for n in NodePool._nodes.values()
                     if getattr(n, "_available", False)
                     and getattr(n, "is_connected", False)
+                    and getattr(n, "is_healthy", True)
                     and n != player._node
                 ]
             if alt_nodes:
