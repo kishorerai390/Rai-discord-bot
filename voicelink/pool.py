@@ -285,6 +285,11 @@ class Node:
                 self._available = False
                 break
 
+        # A closed or errored socket is not eligible for playback until the
+        # reconnect handshake and a fresh /stats health probe both succeed.
+        self.is_healthy = False
+        self._last_error_time = time.time()
+
         # A socket that repeatedly closes immediately is a flapping upstream.
         # Back off independently of the reconnect-loop jitter so every new loop
         # does not restart at the same short delay.
@@ -344,6 +349,11 @@ class Node:
 
         if op == "ready":
             self._session_id = data.get("sessionId")
+            # The WebSocket handshake alone is not enough to restore a node:
+            # require a successful REST stats probe before node selection.
+            if self._session_id:
+                await NodePool.probe_node_health(self)
+            return
 
         if op == "stats":
             self._stats = NodeStats(data)
@@ -477,9 +487,10 @@ class Node:
             self._task = self._bot.loop.create_task(self._listen())
             self._connected_at = time.monotonic()
             self._retry_after = 0.0
-            self.is_healthy = True
+            # Keep the node out of selection until _handle_payload receives
+            # Lavalink's ready event and /stats confirms the REST API is healthy.
+            self.is_healthy = False
             self.consecutive_probe_failures = 0
-            self._last_error_time = 0.0
             
             self._logger.info(f"Node [{self._identifier}] is connected!")
         
@@ -919,15 +930,20 @@ class NodePool:
          based on how players it has. This method will return a node with
          the least amount of players
         """
-        available_nodes = [node for node in cls._nodes.values() if node._available]
+        now = time.time()
+        available_nodes = [
+            node for node in cls._nodes.values()
+            if getattr(node, "_available", False)
+            and getattr(node, "is_connected", False)
+            and getattr(node, "is_healthy", True)
+            and (
+                not getattr(node, "_last_error_time", 0)
+                or (now - node._last_error_time) > 60
+            )
+        ]
 
         if not available_nodes:
-            raise NoNodesAvailable("There are no nodes available.")
-
-        now = time.time()
-        healthy = [n for n in available_nodes if not getattr(n, "_last_error_time", 0) or (now - n._last_error_time) > 60]
-        if healthy:
-            available_nodes = healthy
+            raise NoNodesAvailable("There are no healthy, connected nodes available.")
 
         if algorithm == NodeAlgorithm.BY_PING:
             tested_nodes = {node: node.latency for node in available_nodes}
@@ -939,7 +955,12 @@ class NodePool:
 
     @classmethod
     def has_available_node(cls, *, identifier: str = None) -> bool:
-        nodes = [node for node in cls._nodes.values() if node.is_connected]
+        nodes = [
+            node for node in cls._nodes.values()
+            if getattr(node, "_available", False)
+            and getattr(node, "is_connected", False)
+            and getattr(node, "is_healthy", True)
+        ]
         if identifier:
             nodes = [node for node in nodes if node._identifier == identifier]
         return len(nodes) > 0
@@ -950,32 +971,29 @@ class NodePool:
            If no identifier is provided, it will choose a node at random.
         """
 
+        now = time.time()
         available_nodes = {
             node
-            for _, node in cls._nodes.items()
-            if node.is_connected and getattr(node, "_available", False)
+            for node in cls._nodes.values()
+            if getattr(node, "_available", False)
+            and getattr(node, "is_connected", False)
+            and getattr(node, "is_healthy", True)
+            and (
+                not getattr(node, "_last_error_time", 0)
+                or (now - node._last_error_time) > 60
+            )
         }
-        if not available_nodes:
-            available_nodes = {
-                node
-                for _, node in cls._nodes.items()
-                if node.is_connected
-            }
 
         if identifier:
-            available_nodes = { node for node in available_nodes if node._identifier == identifier }
+            available_nodes = {
+                node for node in available_nodes
+                if node._identifier == identifier
+            }
 
+        # Never fall back to a merely-open WebSocket: unhealthy nodes must not
+        # receive new searches or players while their REST endpoint is failing.
         if not available_nodes:
-            fallback = [node for node in cls._nodes.values() if getattr(node, "_websocket", None) and not node._websocket.closed]
-            if fallback:
-                available_nodes = set(fallback)
-            else:
-                raise NoNodesAvailable("There are no nodes available.")
-
-        now = time.time()
-        healthy = {n for n in available_nodes if getattr(n, "is_healthy", True) and (not getattr(n, "_last_error_time", 0) or (now - n._last_error_time) > 60)}
-        if healthy:
-            available_nodes = healthy
+            raise NoNodesAvailable("There are no healthy, connected nodes available.")
 
         def node_score(n):
             local_p = len(n.players.keys())
@@ -1024,6 +1042,8 @@ class NodePool:
             node.is_healthy = True
             node.consecutive_probe_failures = 0
             node.last_probe_time = time.time()
+            node._last_error_time = 0.0
+            node._retry_after = 0.0
             return True
         except Exception:
             node.consecutive_probe_failures = getattr(node, "consecutive_probe_failures", 0) + 1
@@ -1046,7 +1066,10 @@ class NodePool:
                     if player and getattr(player, "is_playing", False):
                         healthy_nodes = [
                             n for n in cls._nodes.values()
-                            if getattr(n, "is_healthy", True) and n.is_connected and n != node
+                            if getattr(n, "_available", False)
+                            and getattr(n, "is_healthy", True)
+                            and n.is_connected
+                            and n != node
                         ]
                         if healthy_nodes:
                             best = min(healthy_nodes, key=lambda x: getattr(x, "latency_ms", 9999))
