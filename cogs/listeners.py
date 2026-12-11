@@ -282,6 +282,25 @@ class Listeners(commands.Cog):
                     self._node_retry_after[ident] = time.time() + 300
                     func.logger.warning(f"Node [{ident}] returned HTTP 404 on handshake; backing off retries for 5m.")
                     break
+                if any(marker in error_text for marker in (
+                    "http 500", "http 502", "http 503", "http 504",
+                    "proxy error", "upstream", "bad gateway", "service unavailable",
+                    "gateway timeout",
+                )):
+                    self._node_retry_after[ident] = time.time() + 60
+                    func.logger.warning(
+                        f"Node [{ident}] upstream returned a server error; "
+                        "backing off retries for 60s."
+                    )
+                    break
+                if any(marker in error_text for marker in (
+                    "connection refused", "connection failed", "cannot connect",
+                )):
+                    self._node_retry_after[ident] = time.time() + 30
+                    func.logger.warning(
+                        f"Node [{ident}] is unreachable; backing off retries for 30s."
+                    )
+                    break
                 if attempt >= 10:
                     func.logger.warning(f'Node [{ident}] connection failed (will retry in watchdog): {e}')
                 else:
