@@ -2701,8 +2701,18 @@ class Player(VoiceProtocol):
             self._last_position = int(start or 0)
             self._last_update = time.time() * 1000
             self._is_connected = True
+            track._playback_recovery_attempted = False
             return self._current
         except Exception as e:
+            # A recovered track can be played once, but its failure must not
+            # recursively start another failover/SoundCloud recovery chain.
+            if getattr(track, "_playback_recovery_attempted", False):
+                self._logger.warning(
+                    f"[PlaybackRecovery] Bounded recovery attempt failed for '{track.title}' "
+                    f"on node [{getattr(self._node, '_identifier', '?')}]; stopping retries."
+                )
+                raise
+            track._playback_recovery_attempted = True
             err_str = str(e).lower()
             incompatibility_error = (
                 "mismatching version" in err_str
@@ -2742,9 +2752,26 @@ class Player(VoiceProtocol):
                 k in err_str
                 for k in ("login", "sign in", "not a bot", "allclientsfailed", "restricted")
             )
-            search_q = track.uri if (track.uri and "spotify" not in track.uri) else f"{track.title} {track.author}"
+            source_name = str(getattr(track, "source", "") or "").lower().replace("_", "").replace(" ", "")
+            track_uri = str(getattr(track, "uri", "") or "")
+            is_youtube_source = (
+                source_name in ("youtube", "youtubemusic", "yt", "ytm")
+                or "youtube.com/" in track_uri.lower()
+                or "youtu.be/" in track_uri.lower()
+            )
+            # Re-resolve YouTube failures by title/artist search, not by replaying
+            # the same direct URL that just failed inside Lavalink's AudioLoader.
+            search_q = (
+                f"{track.title} {track.author}".strip()
+                if is_youtube_source or not (track_uri and "spotify" not in track_uri.lower())
+                else track_uri
+            )
             if can_re_resolve:
                 try:
+                    # Bypass a potentially stale encoded-track cache entry for this
+                    # exact node/query before attempting a fresh source resolution.
+                    cache_key = f"{getattr(self._node, '_identifier', 'unknown')}:{search_q.strip().lower()}"
+                    NodePool._RESOLVER_CACHE.pop(cache_key, None)
                     resolved = await self._node.get_tracks(search_q, requester=getattr(track, "requester", None))
                     if resolved:
                         new_track = resolved[0] if isinstance(resolved, list) else (resolved.tracks[0] if hasattr(resolved, "tracks") and resolved.tracks else None)
@@ -2795,6 +2822,9 @@ class Player(VoiceProtocol):
                             re_res = cands[0] if isinstance(cands, list) else (cands.tracks[0] if hasattr(cands, "tracks") and cands.tracks else None)
                     except Exception:
                         pass
+                    if re_res is not None:
+                        re_res._playback_recovery_attempted = True
+                        re_res._node_failover_tried = True
                     return await self.play(re_res or track, start=start, end=end)
                 except Exception as failover_err:
                     self._logger.warning(f"Tier 2 node failover failed: {failover_err}")
@@ -2815,6 +2845,11 @@ class Player(VoiceProtocol):
                     if alt_tracks:
                         alt = alt_tracks[0] if isinstance(alt_tracks, list) else alt_tracks
                         alt._recovered = True
+                        # Do not let a failed fallback recurse into another
+                        # identical SoundCloud search / player PATCH loop.
+                        alt._playback_recovery_attempted = True
+                        alt._sc_fallback_tried = True
+                        alt._node_failover_tried = True
                         self._logger.info(f"Playing Tier 3 SoundCloud fallback for '{track.title}': {alt.title}")
                         return await self.play(alt, start=start, end=end)
                 except Exception as fb_err:
@@ -2831,6 +2866,9 @@ class Player(VoiceProtocol):
                         if direct_tracks:
                             d_trk = direct_tracks[0] if isinstance(direct_tracks, list) else direct_tracks
                             d_trk._recovered = True
+                            d_trk._playback_recovery_attempted = True
+                            d_trk._node_failover_tried = True
+                            d_trk._sc_fallback_tried = True
                             return await self.play(d_trk, start=start, end=end)
                 except Exception as d_err:
                     self._logger.debug(f"Tier 4 AudioResolver fallback failed: {d_err}")
