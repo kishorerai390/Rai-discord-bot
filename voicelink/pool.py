@@ -591,7 +591,11 @@ class Node:
         if not search_type:
             search_type = Config().search_platform
 
-        cache_key = query.strip().lower() if query else ""
+        # Encoded Lavalink tracks are node/version specific. A process-wide cache keyed
+        # only by query can return a track encoded by another node, which Lavalink
+        # rejects with HTTP 400 when the player PATCH tries to decode it.
+        node_cache_scope = str(getattr(self, "_identifier", "unknown"))
+        cache_key = f"{node_cache_scope}:{query.strip().lower()}" if query else ""
         if cache_key:
             cached = NodePool._RESOLVER_CACHE.get(cache_key)
             if cached and (time.time() - cached.get("time", 0)) < 7200:
