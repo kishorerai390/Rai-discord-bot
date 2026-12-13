@@ -2781,6 +2781,7 @@ class Player(VoiceProtocol):
                             await self.send(method=RequestMethod.PATCH, query=f"noReplace={ignore_if_playing}", data=data)
                             track.track_id = new_track.track_id
                             self._current = track
+                            track._playback_recovery_attempted = False
                             return self._current
                 except Exception as res_err:
                     self._logger.debug(f"Tier 1 re-resolution failed for '{track.title}': {res_err}")
