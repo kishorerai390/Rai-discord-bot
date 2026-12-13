@@ -68,6 +68,9 @@ NODE_VERSION = "v4"
 # off (notably HTTP 429 responses from free/community Lavalink nodes).
 MAX_RECONNECT_BACKOFF_SECONDS = 60.0
 RATE_LIMIT_RETRY_SECONDS = 120.0
+# Connections which repeatedly open and close before they are stable need a
+# separate cooldown; successful websocket setup alone must not reset backoff.
+STABLE_CONNECTION_SECONDS = 30.0
 
 
 def _node_retry_cooldown_seconds(error: object) -> float:
@@ -159,6 +162,8 @@ class Node:
         self._retry_after: float = 0.0
         self._connected_at: float = 0.0
         self._consecutive_ws_closures: int = 0
+        self._reconnect_not_before: float = 0.0
+        self._unstable_connections: int = 0
 
         user_id = str(bot.user.id) if (bot and bot.user) else str(getattr(bot, "client_id", 0) or os.getenv("CLIENT_ID", "1556676516274905218"))
         self._headers: Dict[str, str] = {
@@ -308,6 +313,32 @@ class Node:
         )
         self._schedule_reconnect()
 
+    def _note_disconnected(self) -> None:
+        """Back off repeated connections which close before becoming stable."""
+        connected_at = getattr(self, "_connected_at", 0.0)
+        if not connected_at:
+            return
+
+        now = time.monotonic()
+        connected_duration = max(0.0, now - connected_at)
+        self._connected_at = 0.0
+        if connected_duration >= STABLE_CONNECTION_SECONDS:
+            self._unstable_connections = 0
+            self._reconnect_not_before = 0.0
+            return
+
+        self._unstable_connections = getattr(self, "_unstable_connections", 0) + 1
+        exponent = min(self._unstable_connections, 6)
+        delay = min(MAX_RECONNECT_BACKOFF_SECONDS, 2.0 ** exponent)
+        self._reconnect_not_before = max(
+            getattr(self, "_reconnect_not_before", 0.0),
+            now + delay,
+        )
+        self._logger.info(
+            f"Node [{self._identifier}] connection closed after {connected_duration:.1f}s; "
+            f"backing off reconnect for {delay:.1f}s."
+        )
+
     def _schedule_reconnect(self) -> None:
         """Start at most one reconnect scheduler for this node."""
         if self._available and self.is_connected:
@@ -323,7 +354,9 @@ class Node:
         try:
             while not self._available:
                 retry = min(backoff.delay(), MAX_RECONNECT_BACKOFF_SECONDS)
-                retry_after = max(0.0, getattr(self, "_retry_after", 0.0) - time.monotonic())
+                now = time.monotonic()
+                retry_after = max(0.0, getattr(self, "_retry_after", 0.0) - now)
+                retry_after = max(retry_after, max(0.0, getattr(self, "_reconnect_not_before", 0.0) - now))
                 retry = max(retry, retry_after)
                 self._logger.info(f"Trying to reconnect node [{self._identifier}] in {round(retry)}s")
                 await asyncio.sleep(retry)
@@ -400,7 +433,8 @@ class Node:
                     self._last_error_time = time.time()
                 if self._logger:
                     error_body = err_text[:120].strip() or getattr(resp, "reason", None) or "empty response body"
-                    self._logger.error(f"Lavalink REST error on {method.value} {uri}: {resp.status} - {error_body}")
+                    log = self._logger.warning if resp.status >= 500 else self._logger.error
+                    log(f"Lavalink REST error on {method.value} {uri}: {resp.status} - {error_body}")
                 if "<html" in err_text.lower():
                     clean_err = f"Gateway Error {resp.status} (Upstream Lavalink node unreachable)"
                 else:
@@ -451,6 +485,7 @@ class Node:
                 self._websocket = await self._session.ws_connect(
                     self._websocket_uri, headers=self._headers, heartbeat=self._heartbeat
                 )
+                self._connected_at = time.monotonic()
             except aiohttp.ClientConnectorError as e:
                 self._retry_after = max(
                     getattr(self, "_retry_after", 0.0),
@@ -471,7 +506,7 @@ class Node:
                     )
                 else:
                     raise NodeConnectionFailure(
-                        f"Node '{self._identifier}' handshake failed: HTTP {status}."
+                        f"Node '{self._identifier}' handshake failed: HTTP {status} ({self._websocket_uri})."
                     )
             except aiohttp.InvalidURL:
                 raise NodeConnectionFailure(
@@ -496,6 +531,7 @@ class Node:
         
         except BaseException as e:
             self._available = False
+            self._connected_at = 0.0
             if isinstance(e, Exception):
                 cooldown = _node_retry_cooldown_seconds(e)
                 if cooldown:

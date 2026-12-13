@@ -278,9 +278,17 @@ class Listeners(commands.Cog):
                     func.logger.warning(f"Node [{ident}] is temporarily rate-limited (429). Retries backed off.")
                     self._node_retry_after[ident] = time.time() + 120
                     break
+                if (
+                    any(marker in error_text for marker in ("http 500", "http 502", "http 503", "http 504"))
+                    or "proxy error" in error_text
+                    or ("upstream" in error_text and "error" in error_text)
+                ):
+                    self._node_retry_after[ident] = time.time() + 120
+                    func.logger.warning(f"Node [{ident}] upstream returned a server error; backing off retries for 2m: {e}")
+                    break
                 if "http 404" in error_text or "handshake failed: http 404" in error_text:
                     self._node_retry_after[ident] = time.time() + 300
-                    func.logger.warning(f"Node [{ident}] returned HTTP 404 on handshake; backing off retries for 5m.")
+                    func.logger.warning(f"Node [{ident}] returned HTTP 404 on handshake; backing off retries for 5m. {e}")
                     break
                 if any(marker in error_text for marker in (
                     "http 500", "http 502", "http 503", "http 504",

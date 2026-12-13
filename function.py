@@ -95,13 +95,6 @@ def ensure_settings() -> dict:
             "secure": True,
             "identifier": "SERENETIA_V4"
         },
-        "JIRAYU_V4": {
-            "host": "lavalink.jirayu.net",
-            "port": 443,
-            "password": "youshallnotpass",
-            "secure": True,
-            "identifier": "JIRAYU_V4"
-        },
         "RAI_PRIVATE_LAVALINK": {
             "host": "rai-lavalink.onrender.com",
             "port": 443,
@@ -125,8 +118,18 @@ def ensure_settings() -> dict:
     private_host = _clean_str(os.getenv("MUSICMAID_LAVALINK_HOST"))
     private_password = _clean_str(os.getenv("MUSICMAID_LAVALINK_PASSWORD"))
     if private_host and private_password:
+        # Normalize common copy/paste formats (full URL, trailing slash, host:port).
+        private_host = private_host.replace("https://", "").replace("http://", "").replace("wss://", "").replace("ws://", "").strip().rstrip("/")
+        if "/" in private_host:
+            private_host = private_host.split("/", 1)[0]
+        host_port_override = None
+        if ":" in private_host and private_host.rsplit(":", 1)[-1].isdigit():
+            private_host, host_port_override = private_host.rsplit(":", 1)
+        port_raw = os.getenv("MUSICMAID_LAVALINK_PORT")
+        if port_raw is None and host_port_override is not None:
+            port_raw = host_port_override
         try:
-            private_port = int(os.getenv("MUSICMAID_LAVALINK_PORT", "443"))
+            private_port = int(port_raw or "443")
         except ValueError:
             private_port = 443
         private_secure = os.getenv("MUSICMAID_LAVALINK_SECURE", "true").lower() == "true"

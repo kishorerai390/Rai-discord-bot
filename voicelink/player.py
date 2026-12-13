@@ -635,6 +635,10 @@ class Player(VoiceProtocol):
 
         return self.settings.get("autoplay", False)
 
+    @autoplay.setter
+    def autoplay(self, value: bool) -> None:
+        self.settings["autoplay"] = bool(value)
+
     
 
     @property
