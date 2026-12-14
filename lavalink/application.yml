@@ -45,15 +45,16 @@ plugins:
     allowDirectPlaylistIds: true
     # Valid client identifiers supported by youtube-plugin 1.18.2.
     # Clients are attempted in order; failures fall through to the next client.
+    # Prefer web/music clients first (ANDROID variants are commonly blocked with HTTP 400).
     clients:
-      - ANDROID_VR
-      - ANDROID_MUSIC
-      - IOS
-      - MWEB
+      - MUSIC
       - WEB
+      - MWEB
       - WEBEMBEDDED
       - TVHTML5_SIMPLY
-      - MUSIC
+      - IOS
+      - ANDROID_MUSIC
+      - ANDROID_VR
     oauth:
       enabled: false
     # Optional PO Token (youtube-plugin 1.18.2+) to prevent YouTube 400 / bot-check errors:
