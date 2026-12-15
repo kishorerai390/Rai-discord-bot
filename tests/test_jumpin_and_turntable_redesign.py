@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 from discord.ext import commands
 
-from voicelink.views.jumpin import JumpInView, JumpInSearchModal
+from voicelink.views.jumpin import CreateVoiceChannelModal, JumpInView, JumpInSearchModal
 from web.ui import UI_HTML
 
 
@@ -27,11 +27,11 @@ class TestJumpInAndTurntableRedesign(unittest.IsolatedAsyncioTestCase):
         self.member.voice = MagicMock()
         self.member.voice.channel = self.voice_channel
 
-    async def test_01_jumpin_view_has_three_exact_buttons_and_styles(self):
-        """Verify JumpInView matches the screenshot layout with 3 interactive buttons."""
+    async def test_01_jumpin_view_has_vc_picker_create_and_mute_controls(self):
+        """Verify JumpInView includes Continue, Search, Mute Notification, Create VC, and VC ChannelSelect."""
         view = JumpInView(bot=self.bot, member=self.member)
         children = view.children
-        self.assertEqual(len(children), 3)
+        self.assertEqual(len(children), 5)
 
         # Button 1: Continue where I left off (Success / Green, row 0)
         btn_continue = children[0]
@@ -40,19 +40,31 @@ class TestJumpInAndTurntableRedesign(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(str(btn_continue.emoji), "▶️")
         self.assertEqual(btn_continue.row, 0)
 
-        # Button 2: Search for song (Primary / Blurple, row 1)
+        # Button 2: Search for song (Primary / Blurple, row 0)
         btn_search = children[1]
         self.assertIn("Search for song", btn_search.label)
         self.assertEqual(btn_search.style, discord.ButtonStyle.primary)
         self.assertEqual(str(btn_search.emoji), "🔍")
-        self.assertEqual(btn_search.row, 1)
+        self.assertEqual(btn_search.row, 0)
 
-        # Button 3: Notifications off (Secondary / Grey, row 1)
+        # Button 3: Mute Notification (Secondary / Grey, row 0)
         btn_notify = children[2]
-        self.assertIn("Notifications off", btn_notify.label)
+        self.assertIn("Mute Notification", btn_notify.label)
         self.assertEqual(btn_notify.style, discord.ButtonStyle.secondary)
         self.assertEqual(str(btn_notify.emoji), "🔕")
-        self.assertEqual(btn_notify.row, 1)
+        self.assertEqual(btn_notify.row, 0)
+
+        # Button 4: Create VC (Secondary / Grey, row 1)
+        btn_create_vc = children[3]
+        self.assertIn("Create VC", btn_create_vc.label)
+        self.assertEqual(btn_create_vc.style, discord.ButtonStyle.secondary)
+        self.assertEqual(str(btn_create_vc.emoji), "➕")
+        self.assertEqual(btn_create_vc.row, 1)
+
+        # Select 5: Pick an existing Voice Channel (ChannelSelect, row 2)
+        vc_select = children[4]
+        self.assertIsInstance(vc_select, discord.ui.ChannelSelect)
+        self.assertEqual(vc_select.row, 2)
 
     async def test_02_jumpin_continue_resumes_paused_player(self):
         """Verify Continue button resumes playback if player is paused."""
@@ -101,6 +113,58 @@ class TestJumpInAndTurntableRedesign(unittest.IsolatedAsyncioTestCase):
         interaction.response.edit_message.assert_awaited_once()
         for child in view.children:
             self.assertTrue(child.disabled)
+
+    async def test_06_jumpin_prompts_vc_selection_when_not_in_voice(self):
+        """Verify Continue prompts user to Create VC or Pick VC when not in a voice channel."""
+        self.member.voice = None
+        view = JumpInView(bot=self.bot, member=self.member)
+        interaction = MagicMock(spec=discord.Interaction)
+        interaction.user = self.member
+        interaction.guild = self.guild
+        interaction.response = MagicMock()
+        interaction.response.is_done = MagicMock(return_value=False)
+        interaction.response.defer = AsyncMock()
+        interaction.followup = MagicMock()
+        interaction.followup.send = AsyncMock()
+
+        await view.continue_btn.callback(interaction)
+
+        interaction.followup.send.assert_awaited_once()
+        msg = interaction.followup.send.call_args[0][0]
+        self.assertIn("Create VC", msg)
+        self.assertIn("Pick a Voice Channel", msg)
+
+    async def test_07_create_vc_modal_creates_and_selects_channel(self):
+        """Verify CreateVoiceChannelModal creates a VC and sets view.selected_vc."""
+        self.member.voice = None
+        self.member.display_name = "Rai"
+        view = JumpInView(bot=self.bot, member=self.member)
+        modal = CreateVoiceChannelModal(view)
+        modal.vc_name_input._value = "🎵 Rai Lounge"
+
+        created_vc = MagicMock(spec=discord.VoiceChannel)
+        created_vc.mention = "<#8888>"
+        self.guild.me = MagicMock()
+        self.guild.me.guild_permissions = discord.Permissions(manage_channels=True, move_members=False)
+        self.guild.voice_client = MagicMock()
+        self.guild.create_voice_channel = AsyncMock(return_value=created_vc)
+
+        interaction = MagicMock(spec=discord.Interaction)
+        interaction.user = self.member
+        interaction.guild = self.guild
+        interaction.channel = MagicMock()
+        interaction.response = MagicMock()
+        interaction.response.is_done = MagicMock(return_value=False)
+        interaction.response.defer = AsyncMock()
+        interaction.followup = MagicMock()
+        interaction.followup.send = AsyncMock()
+
+        await modal.on_submit(interaction)
+
+        self.guild.create_voice_channel.assert_awaited_once()
+        self.assertIs(view.selected_vc, created_vc)
+        interaction.followup.send.assert_awaited_once()
+        self.assertIn("Created and selected", interaction.followup.send.call_args[0][0])
 
     async def test_05_web_ui_turntable_console_and_main_play_redesign(self):
         """Verify bundled web UI includes the redesigned turntable console unit and glowing main-play button."""

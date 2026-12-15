@@ -78,6 +78,8 @@ class PlayerPlaceholder:
             "volume": self.volume,
             "dj": self.dj,
             "loop_mode": self.loop_mode,
+            "autoplay_mode": self.autoplay_mode,
+            "active_filters": self.active_filters,
             "default_embed_color": self.default_embed_color,
             "bot_icon": self.bot_icon,
             "server_invite_link": Config().invite_link,
@@ -168,7 +170,24 @@ class PlayerPlaceholder:
         return self.player.volume if self.player else 0
 
     def loop_mode(self) -> str:
-        return self.player.queue.repeat if self.player else "Off"
+        if not self.player:
+            return "Off"
+        repeat = getattr(self.player.queue, "repeat", "off")
+        return str(repeat).capitalize() if repeat else "Off"
+
+    def autoplay_mode(self) -> str:
+        if not self.player:
+            return "Off"
+        return "On" if getattr(self.player, "autoplay", False) else "Off"
+
+    def active_filters(self) -> str:
+        if not self.player:
+            return "None"
+        filters = getattr(self.player, "filters", None)
+        if filters and hasattr(filters, "get_filters"):
+            names = [getattr(f, "tag", str(f)) for f in filters.get_filters()]
+            return ", ".join(names) if names else "None"
+        return "None"
 
     def default_embed_color(self) -> int:
         return Config().embed_color

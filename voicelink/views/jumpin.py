@@ -30,6 +30,83 @@ import voicelink
 logger = logging.getLogger("musicmaid.jumpin")
 
 
+class CreateVoiceChannelModal(ui.Modal, title="➕ Create Voice Channel"):
+    vc_name_input = ui.TextInput(
+        label="Voice channel name",
+        placeholder="e.g. 🎵 Chill Lounge",
+        required=True,
+        max_length=80,
+        style=discord.TextStyle.short,
+    )
+
+    def __init__(self, view: "JumpInView"):
+        super().__init__()
+        self.parent_view = view
+        default_name = f"🎵 {view.member.display_name}'s Lounge"
+        self.vc_name_input.default = default_name[:80]
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except Exception:
+                pass
+
+        guild = interaction.guild
+        if not guild:
+            return await interaction.followup.send("❌ Voice channels can only be created inside a server.", ephemeral=True)
+
+        me = guild.me
+        if me and not me.guild_permissions.manage_channels:
+            return await interaction.followup.send(
+                "❌ I need the **Manage Channels** permission to create a voice channel. Please pick an existing VC instead.",
+                ephemeral=True,
+            )
+
+        name = self.vc_name_input.value.strip() or f"🎵 {interaction.user.display_name}'s Lounge"
+        try:
+            category = getattr(getattr(interaction.channel, "category", None), "id", None)
+            target_category = guild.get_channel(category) if category else None
+            new_vc = await guild.create_voice_channel(
+                name=name[:100],
+                category=target_category if isinstance(target_category, discord.CategoryChannel) else None,
+                reason=f"JumpIn VC created by {interaction.user} ({interaction.user.id})",
+            )
+            self.parent_view.selected_vc = new_vc
+
+            # Connect player to the newly created VC if not already connected
+            player: voicelink.Player = guild.voice_client
+            if not player:
+                try:
+                    await voicelink.connect_channel(interaction, channel=new_vc)
+                except Exception as conn_err:
+                    return await interaction.followup.send(
+                        f"✅ Created {new_vc.mention}, but could not connect automatically: {conn_err}",
+                        ephemeral=True,
+                    )
+
+            # Move the member in if they are already connected to another VC and bot has permission
+            member_voice = getattr(getattr(interaction.user, "voice", None), "channel", None)
+            if member_voice and me and me.guild_permissions.move_members:
+                try:
+                    await interaction.user.move_to(new_vc)
+                except Exception:
+                    pass
+
+            await interaction.followup.send(
+                f"✅ Created and selected {new_vc.mention}! Join {new_vc.mention} and click **Continue where I left off** or **Search for song**.",
+                ephemeral=True,
+            )
+        except discord.Forbidden:
+            await interaction.followup.send(
+                "❌ I don't have permission to create voice channels here. Please pick an existing VC from the dropdown.",
+                ephemeral=True,
+            )
+        except Exception as e:
+            logger.exception("JumpIn create VC error")
+            await interaction.followup.send(f"❌ Failed to create voice channel: {e}", ephemeral=True)
+
+
 class JumpInSearchModal(ui.Modal, title="🔍 Search for song"):
     query_input = ui.TextInput(
         label="Song title, artist, or URL",
@@ -39,10 +116,11 @@ class JumpInSearchModal(ui.Modal, title="🔍 Search for song"):
         style=discord.TextStyle.short
     )
 
-    def __init__(self, bot, member: discord.Member):
+    def __init__(self, bot, member: discord.Member, selected_vc: Optional[discord.abc.Connectable] = None):
         super().__init__()
         self.bot = bot
         self.member = member
+        self.selected_vc = selected_vc
 
     async def on_submit(self, interaction: discord.Interaction):
         if not interaction.response.is_done():
@@ -51,9 +129,12 @@ class JumpInSearchModal(ui.Modal, title="🔍 Search for song"):
             except Exception:
                 pass
 
-        user_voice = getattr(getattr(interaction.user, "voice", None), "channel", None)
+        user_voice = getattr(getattr(interaction.user, "voice", None), "channel", None) or self.selected_vc
         if not user_voice:
-            return await interaction.followup.send("⚠️ Please join a voice channel first to play music!", ephemeral=True)
+            return await interaction.followup.send(
+                "⚠️ Please **Create VC** or **Pick a Voice Channel** first before playing music!",
+                ephemeral=True,
+            )
 
         guild = interaction.guild
         player: voicelink.Player = guild.voice_client
@@ -93,10 +174,25 @@ class JumpInView(ui.View):
         super().__init__(timeout=timeout)
         self.bot = bot
         self.member = member
+        self.selected_vc: Optional[discord.abc.Connectable] = getattr(
+            getattr(member, "voice", None), "channel", None
+        )
+
+    def _is_authorized(self, interaction: discord.Interaction) -> bool:
+        return (
+            interaction.user.id == self.member.id
+            or interaction.user.guild_permissions.manage_guild
+        )
+
+    def _resolve_target_vc(self, interaction: discord.Interaction) -> Optional[discord.abc.Connectable]:
+        return (
+            getattr(getattr(interaction.user, "voice", None), "channel", None)
+            or self.selected_vc
+        )
 
     @ui.button(label="Continue where I left off", style=discord.ButtonStyle.success, emoji="▶️", row=0)
     async def continue_btn(self, interaction: discord.Interaction, button: ui.Button):
-        if interaction.user.id != self.member.id and not interaction.user.guild_permissions.manage_guild:
+        if not self._is_authorized(interaction):
             return await interaction.response.send_message(f"❌ This Jump In menu is for {self.member.mention}", ephemeral=True)
 
         if not interaction.response.is_done():
@@ -105,9 +201,12 @@ class JumpInView(ui.View):
             except Exception:
                 pass
 
-        user_voice = getattr(getattr(interaction.user, "voice", None), "channel", None)
+        user_voice = self._resolve_target_vc(interaction)
         if not user_voice:
-            return await interaction.followup.send("⚠️ Please join a voice channel to continue playback!", ephemeral=True)
+            return await interaction.followup.send(
+                "⚠️ First **Create VC** or **Pick a Voice Channel** from the dropdown below before continuing!",
+                ephemeral=True,
+            )
 
         guild = interaction.guild
         player: voicelink.Player = guild.voice_client
@@ -177,15 +276,21 @@ class JumpInView(ui.View):
 
         await interaction.followup.send("ℹ️ No previous track found in your history. Click **🔍 Search for song** to select any song!", ephemeral=True)
 
-    @ui.button(label="Search for song", style=discord.ButtonStyle.primary, emoji="🔍", row=1)
+    @ui.button(label="Search for song", style=discord.ButtonStyle.primary, emoji="🔍", row=0)
     async def search_btn(self, interaction: discord.Interaction, button: ui.Button):
-        if interaction.user.id != self.member.id and not interaction.user.guild_permissions.manage_guild:
+        if not self._is_authorized(interaction):
             return await interaction.response.send_message(f"❌ This Jump In menu is for {self.member.mention}", ephemeral=True)
-        await interaction.response.send_modal(JumpInSearchModal(bot=self.bot, member=self.member))
+        target_vc = self._resolve_target_vc(interaction)
+        if not target_vc:
+            return await interaction.response.send_message(
+                "⚠️ First **Create VC** or **Pick a Voice Channel** from the dropdown below!",
+                ephemeral=True,
+            )
+        await interaction.response.send_modal(JumpInSearchModal(bot=self.bot, member=self.member, selected_vc=target_vc))
 
-    @ui.button(label="Notifications off", style=discord.ButtonStyle.secondary, emoji="🔕", row=1)
+    @ui.button(label="Mute Notification", style=discord.ButtonStyle.secondary, emoji="🔕", row=0)
     async def notifications_off_btn(self, interaction: discord.Interaction, button: ui.Button):
-        if interaction.user.id != self.member.id and not interaction.user.guild_permissions.manage_guild:
+        if not self._is_authorized(interaction):
             return await interaction.response.send_message(f"❌ This Jump In menu is for {self.member.mention}", ephemeral=True)
 
         try:
@@ -197,11 +302,55 @@ class JumpInView(ui.View):
             child.disabled = True
         try:
             await interaction.response.edit_message(
-                content=f"🔕 Jump-in notifications turned off for {self.member.mention}. (You can still type `/jumpin` anytime!)",
+                content=f"🔕 Jump-in notifications muted for {self.member.mention}. (You can still run `/jumpin` anytime!)",
                 embed=None,
                 view=None
             )
         except Exception:
-            await interaction.response.send_message("🔕 Jump-in notifications turned off.", ephemeral=True)
+            await interaction.response.send_message("🔕 Jump-in notifications muted.", ephemeral=True)
         self.stop()
 
+    @ui.button(label="Create VC", style=discord.ButtonStyle.secondary, emoji="➕", row=1)
+    async def create_vc_btn(self, interaction: discord.Interaction, button: ui.Button):
+        if not self._is_authorized(interaction):
+            return await interaction.response.send_message(f"❌ This Jump In menu is for {self.member.mention}", ephemeral=True)
+        await interaction.response.send_modal(CreateVoiceChannelModal(self))
+
+    @ui.select(
+        cls=ui.ChannelSelect,
+        channel_types=[discord.ChannelType.voice, discord.ChannelType.stage_voice],
+        placeholder="🎧 Pick an existing Voice Channel...",
+        min_values=1,
+        max_values=1,
+        row=2,
+    )
+    async def pick_vc_select(self, interaction: discord.Interaction, select: ui.ChannelSelect):
+        if not self._is_authorized(interaction):
+            return await interaction.response.send_message(f"❌ This Jump In menu is for {self.member.mention}", ephemeral=True)
+
+        if not interaction.response.is_done():
+            try:
+                await interaction.response.defer(ephemeral=True)
+            except Exception:
+                pass
+
+        chosen = select.values[0]
+        resolved = interaction.guild.get_channel(chosen.id) if interaction.guild else None
+        target_vc = resolved or chosen
+        self.selected_vc = target_vc
+
+        guild = interaction.guild
+        player: Optional[voicelink.Player] = getattr(guild, "voice_client", None) if guild else None
+        if guild and not player:
+            try:
+                await voicelink.connect_channel(interaction, channel=target_vc)
+            except Exception as e:
+                return await interaction.followup.send(
+                    f"✅ Selected {target_vc.mention}, but could not connect automatically: {e}",
+                    ephemeral=True,
+                )
+
+        await interaction.followup.send(
+            f"🎧 Selected {target_vc.mention}! Click **Continue where I left off** or **Search for song** to start playing.",
+            ephemeral=True,
+        )

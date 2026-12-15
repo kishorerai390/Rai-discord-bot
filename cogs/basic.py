@@ -1578,7 +1578,11 @@ class Basic(commands.Cog):
         """Open your personal Jump Back In music player controls."""
         embed = discord.Embed(
             title="🎵 Jump back in",
-            color=discord.Color.from_rgb(124, 58, 237)
+            description=(
+                "First **Create VC** or **Pick an existing Voice Channel** below, "
+                "then resume or search for a song — or click **Mute Notification** to silence these prompts."
+            ),
+            color=discord.Color.from_rgb(124, 58, 237),
         )
         view = JumpInView(bot=self.bot, member=ctx.author)
         await ctx.send(content=ctx.author.mention, embed=embed, view=view)

@@ -129,6 +129,55 @@ if TYPE_CHECKING:
 
 
 
+def _recovery_track_candidates(raw_tracks: object) -> List[Track]:
+    """Normalize Lavalink search results without discarding matching tracks."""
+    if not raw_tracks:
+        return []
+    if isinstance(raw_tracks, list):
+        candidates = raw_tracks
+    elif hasattr(raw_tracks, "tracks"):
+        candidates = list(getattr(raw_tracks, "tracks") or [])
+    else:
+        candidates = [raw_tracks]
+    return [candidate for candidate in candidates if candidate and getattr(candidate, "track_id", None)]
+
+
+def _title_key(value: object) -> str:
+    return " ".join(value.casefold().split()) if isinstance(value, str) else ""
+
+
+async def _re_resolve_track_for_node(node: Node, track: Track) -> Optional[Track]:
+    """Re-resolve a failed track using the target node's own source data."""
+    requester = getattr(track, "requester", None)
+    original_uri = str(getattr(track, "uri", "") or "")
+    if original_uri.startswith(("http://", "https://")):
+        try:
+            raw_tracks = await node.get_tracks(original_uri, requester=requester)
+            candidates = _recovery_track_candidates(raw_tracks)
+            if candidates:
+                return candidates[0]
+        except Exception:
+            pass
+
+    title = str(getattr(track, "title", "") or "").strip()
+    author = str(getattr(track, "author", "") or "").strip()
+    query_base = f"{title} {author}".strip()
+    if not query_base:
+        return None
+
+    # SoundCloud is a useful independent source when a node cannot load a
+    # YouTube stream. Require a title match rather than accepting an unrelated hit.
+    try:
+        raw_tracks = await node.get_tracks(f"scsearch:{query_base}", requester=requester)
+        wanted_title = _title_key(title)
+        for candidate in _recovery_track_candidates(raw_tracks):
+            if _title_key(getattr(candidate, "title", "")) == wanted_title:
+                return candidate
+    except Exception:
+        pass
+    return None
+
+
 def _resolve_requested_voice_channel(
 
     ctx: Union[commands.Context, Interaction],
@@ -249,21 +298,23 @@ DEFAULT_CONTROLLER = {
 
         "active": {
 
+            "color": "0x06b6d4",
+
             "title": {
 
-                "name": "🎵 Now Playing in @@channel_name@@",
+                "name": "🎵 Now Playing",
 
                 "url": "@@track_url@@"
 
             },
 
-            "description": "### [@@track_name@@](@@track_url@@)\n> 👤 **Artist:** `@@track_author@@`\n> 🎧 **Requester:** @@track_requester_mention@@\n> 🎚️ **Volume:** `@@volume@@%` • 🔁 **Loop:** `@@loop_mode@@`",
+            "description": "**[@@track_name@@](@@track_url@@)**\n\n👤 **Artist:** @@track_author@@\n⏱️ **Duration:** @@track_duration@@\n🎧 **Requester:** @@track_requester_mention@@\n\n`Volume: @@volume@@% | Loop: @@loop_mode@@ | Autoplay: @@autoplay_mode@@ | Queue: @@queue_length@@ | Filters: @@active_filters@@`",
 
             "thumbnail": "@@track_thumbnail@@",
 
             "footer": {
 
-                "text": "Queue: @@queue_length@@ tracks • Rem 🎧💜",
+                "text": "Rem 🎧 • Queue: @@queue_length@@ tracks",
 
                 "icon_url": "https://rai-discord-bot.onrender.com/public/rem_avatar_static.png"
 
@@ -1168,7 +1219,8 @@ class Player(VoiceProtocol):
                 # the session while this failover was in flight.
                 if self._node is target_node and not getattr(self, "_lavalink_connected", False):
                     try:
-                        await self.play(track, start=start_ms)
+                        replay_track = await _re_resolve_track_for_node(target_node, track) or track
+                        await self.play(replay_track, start=start_ms)
                     except Exception as replay_err:
                         self._logger.warning(
                             f"[VoiceFailover] Replay on [{new_id}] failed for guild {self.guild.id}: {replay_err}. Attempting same-node voice re-register."
@@ -3478,7 +3530,11 @@ class Player(VoiceProtocol):
 
         if self.current:
 
-            await self.play(self.current, start=self.position)
+            current_track = self.current
+            start_position = self.position
+            replay_track = await _re_resolve_track_for_node(node, current_track) or current_track
+
+            await self.play(replay_track, start=start_position)
 
             self._last_update = time.time() * 1000
 

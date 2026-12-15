@@ -1130,7 +1130,11 @@ class Listeners(commands.Cog):
                             from voicelink.views.jumpin import JumpInView
                             embed = discord.Embed(
                                 title="🎵 Jump back in",
-                                color=discord.Color.from_rgb(124, 58, 237)
+                                description=(
+                                    "First **Create VC** or **Pick an existing Voice Channel** below, "
+                                    "then resume or search for a song — or click **Mute Notification** to silence these prompts."
+                                ),
+                                color=discord.Color.from_rgb(124, 58, 237),
                             )
                             view = JumpInView(bot=self.bot, member=member)
                             await target_ch.send(content=member.mention, embed=embed, view=view)
@@ -1146,17 +1150,8 @@ class Listeners(commands.Cog):
                 if not unmuted:
                     await player.duck_audio(False, duration=0.30)
             if not player.is_paused and len([m for m in player.channel.members if not m.bot or not m.voice.self_deaf]) == 0:
-                player._schedule_inactive_cleanup_timer()
-                if not player.settings.get("24/7", False):
-                    notice_ch = getattr(player, "bound_channel", None) or getattr(getattr(player, "context", None), "channel", None)
-                    if notice_ch and hasattr(notice_ch, "send"):
-                        try:
-                            await notice_ch.send(
-                                "💤 Everyone left the voice channel — I'll disconnect shortly if no one rejoins.",
-                                delete_after=15,
-                            )
-                        except Exception:
-                            pass
+                # Stay connected in the voice channel when users leave; never auto-disconnect.
+                player._cancel_inactive_cleanup_timer()
 
         # if dj is not in the channel, find a new DJ
         if player.dj not in player.channel.members:

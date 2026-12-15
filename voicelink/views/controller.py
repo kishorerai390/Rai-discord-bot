@@ -829,6 +829,27 @@ class QueueButton(ControlButton):
         else:
             view.response = await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
+class GrabButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        track = self.player.current if self.player else None
+        if not track:
+            return await self.send(interaction, "player.errors.noTrackPlaying", ephemeral=True)
+        embed = discord.Embed(
+            title="💾 Saved Track",
+            description=f"**[{track.title}]({track.uri})**\n**Artist:** {track.author}\n**Duration:** `{track.formatted_length}`",
+            color=0x06B6D4,
+        )
+        if track.thumbnail:
+            embed.set_thumbnail(url=track.thumbnail)
+        try:
+            await interaction.user.send(embed=embed)
+            await dispatch_message(interaction, "💾 Sent the current track to your DMs!")
+        except discord.Forbidden:
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+
 BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "back": Back,
     "play-pause": PlayPause,
@@ -859,38 +880,46 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "badumtss": BaDumTssButton,
     "remcheer": RemCheerButton,
     "queue": QueueButton,
+    "grab": GrabButton,
 }
 
 DEFAULT_BUTTONS = [
     {
-        "back": {"emoji": "⏮️", "emoji_key": "lastpage", "label": "Prev"},
-        "play-pause": {
-            "states": {
-                "pause": {"emoji": "⏸️", "emoji_key": "spotifypause", "label": "Pause"},
-                "resume": {"emoji": "▶️", "emoji_key": "musicbeat", "label": "Resume"}
-            }
-        },
-        "skip": {"emoji": "⏭️", "emoji_key": "nextpage", "label": "Skip"},
-        "shuffle": {"emoji": "🔀", "emoji_key": "yaeheartsparkles", "label": "Mix"},
-        "lyrics": {"emoji": "🎤", "emoji_key": "musicnotes", "label": "Lyrics"}
-    },
-    {
-        "volumedown": {"emoji": "🔉", "label": "-10%"},
-        "volumeup": {"emoji": "🔊", "label": "+10%"},
+        "back": {"emoji": "⏮️", "label": "Previous"},
         "loop": {
             "states": {
-                "off": {"emoji": "🔁", "label": "Loop"},
-                "track": {"emoji": "🔂", "label": "Track"},
-                "queue": {"emoji": "🔁", "label": "Queue"}
+                "off": {"emoji": "🔁", "label": "Loop: Off"},
+                "track": {"emoji": "🔂", "label": "Loop: Track"},
+                "queue": {"emoji": "🔁", "label": "Loop: Queue"}
             }
         },
+        "play-pause": {
+            "states": {
+                "pause": {"emoji": "⏸️", "label": "Pause"},
+                "resume": {"emoji": "▶️", "label": "Resume"}
+            }
+        },
+        "shuffle": {"emoji": "🔀", "label": "Shuffle"},
+        "skip": {"emoji": "⏭️", "label": "Skip"}
+    },
+    {
+        "rewind": {"emoji": "⏪", "label": "-10s"},
+        "queue": {"emoji": "📜", "label": "Queue"},
+        "stop": {"emoji": "⏹️", "label": "Stop", "style": "red"},
+        "effects": {"emoji": "🎛️", "label": "Filters"},
+        "forward": {"emoji": "⏩", "label": "+10s"}
+    },
+    {
+        "volumedown": {"emoji": "🔉", "label": "Vol -"},
+        "grab": {"emoji": "💾", "label": "Grab"},
+        "add-fav": {"emoji": "🤍", "label": "Like"},
         "autoplay": {
             "states": {
-                "on": {"emoji": "♾️", "emoji_key": "whitesparklies", "label": "Auto: ON", "style": "green"},
-                "off": {"emoji": "♾️", "emoji_key": "aec", "label": "Auto: OFF", "style": "gray"}
+                "on": {"emoji": "♾️", "label": "Autoplay: On", "style": "green"},
+                "off": {"emoji": "♾️", "label": "Autoplay: Off", "style": "gray"}
             }
         },
-        "queue": {"emoji": "📜", "emoji_key": "spotifyqueueadd", "label": "Queue"}
+        "volumeup": {"emoji": "🔊", "label": "Vol +"}
     }
 ]
 
