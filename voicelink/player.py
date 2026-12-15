@@ -118,6 +118,7 @@ from .mongodb import MongoDBHandler
 from .language import LangHandler
 
 from .views import InteractiveController
+from .views.controller import InteractiveLayoutController
 
 from .utils import format_ms, dispatch_message
 
@@ -722,7 +723,11 @@ class Player(VoiceProtocol):
 
             "position": self.position,
 
-            "autoplay": self.autoplay
+            "autoplay": self.autoplay,
+            "volume": self.volume,
+            "is_247": self.is_247,
+            "idle_radio_preset": self.settings.get("idle_radio_preset", "lofi"),
+            "current_track_id": self.current.track_id if self.current else None,
 
         }
 
@@ -916,9 +921,10 @@ class Player(VoiceProtocol):
         if embed.url and not (isinstance(embed.url, str) and embed.url.strip().lower().startswith(('http://', 'https://'))):
             embed.url = None
 
-        # JukeBox-style clean Now Playing card
+        # Compact JukeBox-style Now Playing card with custom emojis
         if current_track:
-            embed.title = "⏸️ Paused" if getattr(self, "is_paused", False) else "🎵 Now Playing"
+            from utils.emojis import get_emoji
+            embed.title = f"{get_emoji('spotifypause')} Paused" if getattr(self, "is_paused", False) else f"{get_emoji('musicbeat')} Now Playing"
             embed.color = discord.Color.from_rgb(6, 182, 212)
 
             dur = getattr(current_track, "length", 0) or 0
@@ -938,19 +944,18 @@ class Player(VoiceProtocol):
             loop_str = str(repeat).capitalize() if repeat else "Off"
             auto_str = "On" if getattr(self, "autoplay", False) else "Off"
             queue_len = getattr(self.queue, "count", len(self.queue))
-            queue_str = f"{queue_len}" if queue_len else "None"
+            queue_str = f"{queue_len}" if queue_len else "0"
             filters_obj = getattr(self, "filters", None)
             filter_names = [getattr(f, "tag", str(f)) for f in filters_obj.get_filters()] if (filters_obj and hasattr(filters_obj, "get_filters")) else []
-            filter_str = ", ".join(filter_names) if filter_names else "None"
+            fx_part = f" • 🎛️ {', '.join(filter_names)}" if filter_names else ""
 
             title_line = f"**[{track_title}](<{track_url}>)**" if track_url else f"**{track_title}**"
             embed.description = (
-                f"{title_line}\n\n"
-                f"👤 **Artist:** {author}\n"
-                f"⏱️ **Duration:** {dur_str}\n"
-                f"🎧 **Requester:** {req_mention}\n\n"
-                f"Volume: {vol}% | Loop: {loop_str} | Autoplay: {auto_str} | Queue: {queue_str} | Filters: {filter_str}"
+                f"{title_line} — *{author}* (`{dur_str}`)\n"
+                f"{get_emoji('heartweb')} {req_mention} • 🔊 {vol}% • 🔁 {loop_str} • {get_emoji('whitesparklies')} {auto_str} • {get_emoji('spotifyqueueadd')} {queue_str}{fx_part}"
             )
+            if embed.footer:
+                embed.set_footer(text=f"Rem 🎧 • Queue: {queue_str}", icon_url=bot_avatar)
 
         return embed
 
@@ -1062,7 +1067,7 @@ class Player(VoiceProtocol):
         if self._current and not self._lavalink_connected:
             self._disconnected_update_streak = getattr(self, "_disconnected_update_streak", 0) + 1
             streak = self._disconnected_update_streak
-            if streak == 1 or streak % 10 == 0:
+            if discord_connected and not self._paused and streak in (3, 15):
                 self._logger.warning(
                     f"[Voice] Lavalink playerUpdate in guild {self.guild.id} on node [{getattr(self._node, '_identifier', '?')}] reports connected=False (pos={self._last_position}, ping={self._ping}, streak={streak})"
                 )
@@ -1316,6 +1321,12 @@ class Player(VoiceProtocol):
         """Dispatches an event based on the type of event data received."""
 
         event_type = data.get("type")
+        if event_type == "SegmentsLoaded":
+            await self._handle_sponsorblock_segments(data.get("segments") or [])
+            return
+        if event_type == "SegmentSkipped":
+            return
+
         event_class = getattr(events, event_type, None) if isinstance(event_type, str) else None
 
         # Lavalink forks/plugins may emit events unknown to this Voicelink build
@@ -1451,15 +1462,16 @@ class Player(VoiceProtocol):
 
                     self.stop_progress_ticker()
                     await self.invoke_controller()
-                    await self.update_voice_status()
+                    await self.update_voice_status(remove_status=True)
                     return
 
                 else:
 
                     try:
-                        # Volume Safety: if volume was muted or set to 0, auto-restore to 80% so playback is audible
+                        # Volume Safety & Smart Volume Normalization (Feature 10)
                         if self.volume <= 0:
                             await self.set_volume(80)
+                        await self._apply_smart_volume_normalization(track)
                         await self.play(track, start=track.position)
                         self._consecutive_play_failures = 0
                     except Exception as e:
@@ -1514,12 +1526,18 @@ class Player(VoiceProtocol):
 
                     break
 
+            # Pre-fetch Spotify-style Autoplay recommendations while current track plays for 0-gap transitions
+            if self.autoplay and self.queue.count <= 1 and track is not None:
+                asyncio.create_task(self.get_recommendations(track=track))
 
-
-            await self.invoke_controller()
+            asyncio.create_task(self._ensure_premium_vc_bitrate())
+            if track is not None:
+                asyncio.create_task(self._apply_mood_auto_fx(track))
+                if not getattr(track, "position", 0):
+                    asyncio.create_task(self._fade_in_playback())
+            asyncio.create_task(self.invoke_controller())
             self.start_progress_ticker()
-
-            await self.update_voice_status()
+            asyncio.create_task(self.update_voice_status())
 
 
 
@@ -1593,7 +1611,8 @@ class Player(VoiceProtocol):
 
         if vc_chat:
             try:
-                return await vc_chat.send(embed=embed, view=view)
+                send_kwargs = {"view": view} if embed is None else {"embed": embed, "view": view}
+                return await vc_chat.send(**send_kwargs)
             except Exception as e:
                 is_rl, retry_after = self._is_rate_limit_error(e)
                 if is_rl:
@@ -1604,7 +1623,7 @@ class Player(VoiceProtocol):
                     return None
                 self._logger.warning(f"Posting controller to vc_chat #{getattr(vc_chat, 'name', 'vc')} failed ({e}), falling back to target_ctx")
 
-        if target_ctx:
+        if target_ctx and embed is not None:
             try:
                 sent = await dispatch_message(target_ctx, content=embed, view=view, delete_after=None, requires_fetch=True)
                 if sent:
@@ -1621,7 +1640,8 @@ class Player(VoiceProtocol):
 
         if text_channel:
             try:
-                return await text_channel.send(embed=embed, view=view)
+                send_kwargs = {"view": view} if embed is None else {"embed": embed, "view": view}
+                return await text_channel.send(**send_kwargs)
             except Exception as e:
                 is_rl, retry_after = self._is_rate_limit_error(e)
                 if is_rl:
@@ -1671,17 +1691,22 @@ class Player(VoiceProtocol):
 
         try:
             current_track = target_track
-            embed, view = self.build_embed(current_track), InteractiveController(self)
+            if current_track is not None:
+                embed = None
+                view = InteractiveLayoutController(self, current_track)
+            else:
+                embed, view = self.build_embed(None), InteractiveController(self)
+                if not embed.color:
+                    embed.color = Config().embed_color
 
-            if not embed.color:
-                embed.color = Config().embed_color
+            edit_kwargs = {"view": view} if embed is None else {"embed": embed, "view": view}
 
             # Edit in place for button/state refreshes; repost at bottom on track start (repost=True)
             # unless pinned in a dedicated music_request_channel.
             should_repost = bool(repost and not self.settings.get("music_request_channel"))
             if self.controller and not should_repost:
                 try:
-                    await self.controller.edit(embed=embed, view=view)
+                    await self.controller.edit(**edit_kwargs)
                     return
                 except errors.NotFound:
                     self.controller = None
@@ -1746,7 +1771,7 @@ class Player(VoiceProtocol):
 
                             self.controller = await channel.fetch_message(request_channel_data.get("controller_msg_id"))
 
-                            await self.controller.edit(embed=embed, view=view)
+                            await self.controller.edit(**edit_kwargs)
 
                         except errors.NotFound:
 
@@ -1779,7 +1804,7 @@ class Player(VoiceProtocol):
 
             else:
 
-                await self.controller.edit(embed=embed, view=view)
+                await self.controller.edit(**edit_kwargs)
 
 
 
@@ -2963,6 +2988,106 @@ class Player(VoiceProtocol):
 
         )
 
+    async def _apply_smart_volume_normalization(self, track: Track) -> None:
+        """Feature 10: Gently normalize per-source loudness around the user's base volume."""
+        try:
+            if not self.settings.get("normalize_volume", True):
+                return
+            base = getattr(self, "_normalize_base_volume", None)
+            if base is None:
+                base = int(self.volume or 88)
+                self._normalize_base_volume = base
+            source = (getattr(track, "source", "") or "").lower()
+            offset = 0
+            if "soundcloud" in source:
+                offset = -6
+            elif "http" in source or "twitch" in source:
+                offset = -8
+            elif "youtube" in source and "music" not in source:
+                offset = -2
+            target = max(15, min(120, base + offset))
+            if abs(int(self.volume or 0) - target) >= 2:
+                await self.set_volume(target)
+        except Exception:
+            pass
+
+    async def _apply_mood_auto_fx(self, track: Track) -> None:
+        """Mood-Driven Auto-FX: select studio EQ (piano / bassboost / rich) based on track vibe."""
+        try:
+            if not self.settings.get("auto_fx", True) or getattr(self, "_manual_fx_lock", False):
+                return
+            haystack = f"{getattr(track, 'title', '')} {getattr(track, 'author', '')}".lower()
+            from .filters import Equalizer
+            if any(k in haystack for k in ("piano", "acoustic", "lofi", "lo-fi", "unplugged", "violin")):
+                preset = Equalizer.piano()
+            elif any(k in haystack for k in ("phonk", "bass", "edm", "club", "trap", "dubstep")):
+                preset = Equalizer.boost()
+            else:
+                preset = Equalizer.rich()
+
+            prev_tag = getattr(self, "_auto_fx_tag", None)
+            if prev_tag == preset.tag and self._filters.has_filter(filter_tag=preset.tag):
+                return
+            if prev_tag and prev_tag != preset.tag and self._filters.has_filter(filter_tag=prev_tag):
+                self._filters.remove_filter(filter_tag=prev_tag)
+            self._auto_fx_tag = preset.tag
+            await self.add_filter(preset, fast_apply=True)
+        except Exception:
+            pass
+
+    async def _fade_in_playback(self) -> None:
+        """Feature 1: Smooth DJ deck fade-in over ~0.9s on new track start."""
+        try:
+            if not self.settings.get("crossfade", True):
+                return
+            target = int(self.volume or 88)
+            if target < 25:
+                return
+            for ratio in (0.60, 0.80, 1.0):
+                if not self.is_playing or self._paused:
+                    return
+                await self.set_volume(max(10, int(target * ratio)))
+                if ratio < 1.0:
+                    await asyncio.sleep(0.3)
+        except Exception:
+            pass
+
+    async def _handle_sponsorblock_segments(self, segments: list) -> None:
+        """Feature 3: Skip non-music intros/sponsor segments via Lavalink SponsorBlock."""
+        try:
+            self._sponsorblock_segments = list(segments)
+            if not self.settings.get("sponsorblock", True) or not self.current:
+                return
+            dur = getattr(self.current, "length", 0) or 0
+            for seg in segments:
+                cat = str(seg.get("category", "")).lower()
+                start_ms = int(seg.get("start", 0) or 0)
+                end_ms = int(seg.get("end", 0) or 0)
+                if cat in ("intro", "music_offtopic", "sponsor") and start_ms <= 2500 and 3000 < end_ms < max(0, dur - 10000):
+                    await self.seek(end_ms)
+                    self._logger.info(f"[SponsorBlock] Skipped {cat} segment (0ms -> {end_ms}ms) in {self.guild.name}")
+                    break
+        except Exception:
+            pass
+
+    async def _ensure_premium_vc_bitrate(self) -> None:
+        """Upgrade voice channel bitrate to the guild's maximum supported limit for premium audio quality."""
+        try:
+            ch = self.channel
+            guild = self.guild
+            if not ch or not guild or not isinstance(ch, VoiceChannel):
+                return
+            if getattr(self, "_bitrate_checked_ch_id", None) == ch.id:
+                return
+            self._bitrate_checked_ch_id = ch.id
+            max_bitrate = int(getattr(guild, "bitrate_limit", 96000) or 96000)
+            cur_bitrate = int(getattr(ch, "bitrate", 64000) or 64000)
+            if cur_bitrate < max_bitrate and ch.permissions_for(guild.me).manage_channels:
+                await ch.edit(bitrate=max_bitrate, reason="Rem Premium Audio Quality")
+                self._logger.info(f"Upgraded VC #{ch.name} bitrate from {cur_bitrate // 1000}kbps to {max_bitrate // 1000}kbps")
+        except Exception as e:
+            self._logger.debug(f"Could not upgrade VC bitrate: {e}")
+
         
 
     async def add_track(self, raw_tracks: Union[Track, List[Track]], *, start_time: int = 0, end_time: int = 0, at_front: bool = False, duplicate: bool = False, is_unlimited: bool = False, **kwargs) -> int:
@@ -3620,46 +3745,48 @@ class Player(VoiceProtocol):
 
         tracks = await track.get_recommendations(self._node)
 
-        # Smart Vibe Clustering: Enhance recommendations with room energy and cultural context
-        if not tracks or len(tracks) < 5:
-            title_low = getattr(track, "title", "").lower()
-            author_low = getattr(track, "author", "").lower()
-            hype = getattr(self, "hype_count", 0)
-            personality = getattr(self, "maid_personality", "maid")
-
-            vibe_tag = ""
-            if hype >= 5 or personality == "hype":
-                vibe_tag = "upbeat energetic"
-            elif personality == "chill" or getattr(self, "is_247", False):
-                vibe_tag = "chill acoustic lo-fi"
-
-            lang_anchor = ""
-            if any(k in title_low or k in author_low for k in ("tamil", "anirudh", "sai abhyankkar", "ar rahman", "harris", "yuvan")):
-                lang_anchor = "tamil songs official"
-            elif any(k in title_low or k in author_low for k in ("hindi", "arijit", "pritam", "shreya ghoshal", "bollywood")):
-                lang_anchor = "hindi songs"
-            elif any(k in title_low or k in author_low for k in ("anime", "ost", "yoasobi", "lisa", "radwimps", "j-pop", "jpop")):
-                lang_anchor = "anime ost jpop"
-
-            query_parts = [p for p in (lang_anchor or f"{track.author} songs", vibe_tag) if p]
-            cluster_q = f"ytmsearch:{' '.join(query_parts)}".strip()
-            try:
-                cluster_res = await self._node.get_tracks(cluster_q, requester=getattr(track, "requester", None))
-                if cluster_res:
-                    c_tracks = cluster_res.tracks if hasattr(cluster_res, "tracks") else (cluster_res if isinstance(cluster_res, list) else [cluster_res])
-                    tracks = (tracks or []) + [t for t in c_tracks if getattr(t, "title", "") != getattr(track, "title", "")]
-            except Exception as e:
-                self._logger.debug(f"Smart vibe recommendation fallback: {e}")
+        # Spotify-style Autoplay: stay anchored to the previous song & artist, never repeating recent tracks
+        seed_title = getattr(track, "title", "").strip()
+        seed_author = getattr(track, "author", "").strip()
+        if not tracks or len(tracks) < 3:
+            for query_text in (
+                f"ytmsearch:{seed_title} {seed_author} similar songs".strip(),
+                f"ytmsearch:{seed_author} radio mix".strip(),
+            ):
+                if len(tracks or []) >= 6:
+                    break
+                try:
+                    cluster_res = await self._node.get_tracks(query_text, requester=getattr(track, "requester", None))
+                    if cluster_res:
+                        c_tracks = cluster_res.tracks if hasattr(cluster_res, "tracks") else (cluster_res if isinstance(cluster_res, list) else [cluster_res])
+                        tracks = (tracks or []) + list(c_tracks)
+                except Exception as e:
+                    self._logger.debug(f"Spotify-style autoplay fallback failed ({query_text}): {e}")
 
         if tracks:
-            # Filter out amateur DJ remixes and bootlegs from autoplay recommendations
+            recent_titles = {seed_title.lower()}
+            for q_item in list(self.queue.history()) + list(self.queue.tracks()):
+                t_name = getattr(q_item, "title", "")
+                if t_name:
+                    recent_titles.add(t_name.strip().lower())
+
             remix_keywords = ("remix", "dj ", "dj-", "(dj", "[dj", "mashup", "slowed", "sped up", "reverb", "bass boosted", "bootleg", "club mix")
-            clean_tracks = [
-                t for t in tracks
-                if not any(rk in getattr(t, "title", "").lower() or rk in getattr(t, "author", "").lower() for rk in remix_keywords)
-            ]
-            if clean_tracks:
-                tracks = clean_tracks
+            filtered_tracks = []
+            seen_candidates = set()
+            for t in tracks:
+                cand_title = getattr(t, "title", "").strip()
+                cand_low = cand_title.lower()
+                if not cand_title or cand_low in recent_titles or cand_low in seen_candidates:
+                    continue
+                if getattr(t, "length", 0) > 720_000:
+                    continue
+                if any(rk in cand_low or rk in getattr(t, "author", "").lower() for rk in remix_keywords):
+                    continue
+                seen_candidates.add(cand_low)
+                filtered_tracks.append(t)
+
+            if filtered_tracks:
+                tracks = filtered_tracks
 
             available_slots = max(0, max_autoplay - current_count)
 

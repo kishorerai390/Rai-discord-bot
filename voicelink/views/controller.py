@@ -115,6 +115,21 @@ class ControlButton(discord.ui.Button):
             ephemeral=ephemeral
         )
 
+    async def _refresh_controller_message(self, interaction: discord.Interaction) -> None:
+        """Refresh the controller card in place for both Components V2 LayoutView and legacy Embed+View."""
+        if isinstance(self.view, discord.ui.LayoutView):
+            new_view = InteractiveLayoutController(self.player, getattr(self.player, "current", None))
+            if not interaction.response.is_done():
+                await interaction.response.edit_message(view=new_view)
+            elif interaction.message:
+                await interaction.message.edit(view=new_view)
+            return
+        embed = self.player.build_embed(getattr(self.player, "current", None))
+        if not interaction.response.is_done():
+            await interaction.response.edit_message(embed=embed, view=self.view)
+        elif interaction.message:
+            await interaction.message.edit(embed=embed, view=self.view)
+
 class ControlSelect(discord.ui.Select):
     def __init__(
         self,
@@ -199,8 +214,7 @@ class PlayPause(ControlButton):
 
         await self.player.set_pause(is_paused, interaction.user)
         self.change_states("resume" if self.player.is_paused else "pause")
-        if not interaction.response.is_done():
-            await interaction.response.edit_message(view=self.view)
+        await self._refresh_controller_message(interaction)
 
 class Skip(ControlButton):
     def __init__(self, **kwargs):
@@ -284,9 +298,8 @@ class Loop(ControlButton):
             return await self.send(interaction, 'permissions.missingMode', ephemeral=True)
 
         self.change_states(self.player.queue._repeat.peek_next().name)
-        if not interaction.response.is_done():
-            await interaction.response.edit_message(view=self.view)
         await self.player.set_repeat(requester=interaction.user)
+        await self._refresh_controller_message(interaction)
         
 class VolumeUp(ControlButton):
     def __init__(self, **kwargs):
@@ -298,11 +311,7 @@ class VolumeUp(ControlButton):
 
         value = min(150, self.player.volume + 10)
         await self.player.set_volume(value, interaction.user)
-        # Update the existing controller instead of posting a new confirmation per click.
-        if not interaction.response.is_done():
-            await interaction.response.edit_message(embed=self.player.build_embed(self.player.current), view=self.view)
-        elif interaction.message:
-            await interaction.message.edit(embed=self.player.build_embed(self.player.current), view=self.view)
+        await self._refresh_controller_message(interaction)
 
 class VolumeDown(ControlButton):
     def __init__(self, **kwargs):
@@ -314,11 +323,7 @@ class VolumeDown(ControlButton):
 
         value = max(0, self.player.volume - 10)
         await self.player.set_volume(value, interaction.user)
-        # Update the existing controller instead of posting a new confirmation per click.
-        if not interaction.response.is_done():
-            await interaction.response.edit_message(embed=self.player.build_embed(self.player.current), view=self.view)
-        elif interaction.message:
-            await interaction.message.edit(embed=self.player.build_embed(self.player.current), view=self.view)
+        await self._refresh_controller_message(interaction)
 
 class VolumeMute(ControlButton):
     def __init__(self, **kwargs):
@@ -335,7 +340,7 @@ class VolumeMute(ControlButton):
         value = 0 if is_muted else self.player.settings.get("volume", 100)
         self.change_states("muted" if value else "mute")
         await self.player.set_volume(value, interaction.user)
-        await interaction.response.edit_message(view=self.view)
+        await self._refresh_controller_message(interaction)
 
 class AutoPlay(ControlButton):
     def __init__(self, **kwargs):
@@ -351,18 +356,14 @@ class AutoPlay(ControlButton):
         check = not self.player.settings.get("autoplay", False)
         self.player.settings['autoplay'] = check
         self.change_states("on" if check else "off")
-        # Acknowledge the button once and update the existing controller in place.
-        if not interaction.response.is_done():
-            await interaction.response.edit_message(embed=self.player.build_embed(self.player.current), view=self.view)
-        elif interaction.message:
-            await interaction.message.edit(embed=self.player.build_embed(), view=self.view)
+        await self._refresh_controller_message(interaction)
 
-        if check and (self.player.queue.is_empty or not self.player.is_playing):
+        if check and not self.player.is_playing:
+            await self.player.get_recommendations()
+            await self.player.do_next()
+        elif check and self.player.queue.is_empty:
             import asyncio
             asyncio.create_task(self.player.get_recommendations())
-
-        if not self.player.is_playing:
-            await self.player.do_next()
 
 class Shuffle(ControlButton):
     def __init__(self, **kwargs):
@@ -897,41 +898,41 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
 
 DEFAULT_BUTTONS = [
     {
-        "back": {"emoji": "⏮️", "label": "Previous"},
+        "back": {"emoji": "⏮️", "emoji_key": "lastpage", "label": "Prev"},
         "loop": {
             "states": {
-                "off": {"emoji": "🔁", "label": "Loop: Off"},
-                "track": {"emoji": "🔂", "label": "Loop: Track"},
-                "queue": {"emoji": "🔁", "label": "Loop: Queue"}
+                "off": {"emoji": "🔁", "label": "Loop"},
+                "track": {"emoji": "🔂", "label": "1x"},
+                "queue": {"emoji": "🔁", "label": "All"}
             }
         },
         "play-pause": {
             "states": {
-                "pause": {"emoji": "⏸️", "label": "Pause"},
-                "resume": {"emoji": "▶️", "label": "Resume"}
+                "pause": {"emoji": "⏸️", "emoji_key": "spotifypause", "label": "Pause"},
+                "resume": {"emoji": "▶️", "emoji_key": "musicbeat", "label": "Play"}
             }
         },
-        "shuffle": {"emoji": "🔀", "label": "Shuffle"},
-        "skip": {"emoji": "⏭️", "label": "Skip"}
+        "shuffle": {"emoji": "🔀", "emoji_key": "yaeheartsparkles", "label": "Mix"},
+        "skip": {"emoji": "⏭️", "emoji_key": "nextpage", "label": "Skip"}
     },
     {
         "rewind": {"emoji": "⏪", "label": "-10s"},
-        "queue": {"emoji": "📜", "label": "Queue"},
+        "queue": {"emoji": "📜", "emoji_key": "spotifyqueueadd", "label": "Queue"},
         "stop": {"emoji": "⏹️", "label": "Stop", "style": "red"},
-        "filters": {"emoji": "🎛️", "label": "Filters"},
+        "filters": {"emoji": "🎛️", "label": "FX"},
         "forward": {"emoji": "⏩", "label": "+10s"}
     },
     {
-        "volumedown": {"emoji": "🔉", "label": "Vol -"},
-        "grab": {"emoji": "💾", "label": "Grab"},
-        "add-fav": {"emoji": "🤍", "label": "Like"},
+        "volumedown": {"emoji": "🔉", "label": "Vol-"},
+        "grab": {"emoji": "💾", "emoji_key": "spotifydownload", "label": "Grab"},
+        "add-fav": {"emoji": "💜", "emoji_key": "spotifyfavourite", "label": "Like"},
         "autoplay": {
             "states": {
-                "on": {"emoji": "♾️", "label": "Autoplay: On", "style": "green"},
-                "off": {"emoji": "♾️", "label": "Autoplay: Off", "style": "gray"}
+                "on": {"emoji": "♾️", "emoji_key": "whitesparklies", "label": "Auto: ON", "style": "green"},
+                "off": {"emoji": "♾️", "emoji_key": "aec", "label": "Auto: OFF", "style": "gray"}
             }
         },
-        "volumeup": {"emoji": "🔊", "label": "Vol +"}
+        "volumeup": {"emoji": "🔊", "label": "Vol+"}
     }
 ]
 
@@ -1030,6 +1031,110 @@ class InteractiveController(discord.ui.View):
             return await report(str(error))
         
         await super().on_error(interaction, error, item)
+
+
+class InteractiveLayoutController(discord.ui.LayoutView):
+    """Discord Components V2 JukeBox-style Now Playing card with buttons inside the cyan container."""
+
+    def __init__(self, player: "voicelink.Player", current_track=None):
+        super().__init__(timeout=None)
+        self.player: voicelink.Player = player
+        self.cooldown = commands.CooldownMapping.from_cooldown(5.0, 5.0, key)
+
+        from utils.emojis import get_emoji
+        track = current_track or getattr(player, "current", None)
+        bot_avatar = (
+            player.bot.user.display_avatar.url
+            if getattr(player, "bot", None) and getattr(player.bot, "user", None)
+            else "https://cdn.discordapp.com/embed/avatars/0.png"
+        )
+
+        if track:
+            header = f"{get_emoji('spotifypause')} Paused" if getattr(player, "is_paused", False) else f"{get_emoji('musicbeat')} Now Playing"
+            dur_ms = getattr(track, "length", 0) or 0
+            dur_sec = max(1, int(dur_ms / 1000))
+            hrs, rem_sec = divmod(dur_sec, 3600)
+            mins, secs = divmod(rem_sec, 60)
+            dur_str = f"{hrs}h {mins}m" if hrs else f"{mins}:{secs:02d}"
+
+            track_url = getattr(track, "uri", "") or ""
+            track_title = getattr(track, "title", "Unknown Track")
+            author = getattr(track, "author", "Unknown Artist")
+            requester = getattr(track, "requester", None)
+            req_mention = requester.mention if requester else "Unknown"
+            thumb_url = getattr(track, "thumbnail", None) or bot_avatar
+            title_line = f"**[{track_title}](<{track_url}>)**" if track_url else f"**{track_title}**"
+            body_text = (
+                f"### {header}\n"
+                f"{title_line}\n\n"
+                f"{get_emoji('musicnotes')} **Artist:** {author}\n"
+                f"⏱️ **Duration:** {dur_str}\n"
+                f"{get_emoji('heartweb')} **Requester:** {req_mention}"
+            )
+        else:
+            thumb_url = bot_avatar
+            body_text = (
+                f"### {get_emoji('whitebutterfly')} Rem Music\n"
+                f"Ready to play! Use `/play <song>` in your voice channel."
+            )
+
+        vol = getattr(player, "volume", 100)
+        repeat = getattr(player.queue, "repeat", "off")
+        loop_str = str(repeat).capitalize() if repeat else "Off"
+        auto_str = "On" if getattr(player, "autoplay", False) else "Off"
+        q = getattr(player, "queue", None)
+        queue_len = q.count if hasattr(q, "count") else (len(q) if q is not None and hasattr(q, "__len__") else 0)
+        queue_str = f"{queue_len}" if queue_len else "None"
+        filters_obj = getattr(player, "filters", None)
+        filter_names = (
+            [getattr(f, "tag", str(f)) for f in filters_obj.get_filters()]
+            if (filters_obj and hasattr(filters_obj, "get_filters"))
+            else []
+        )
+        filter_str = ", ".join(filter_names) if filter_names else "None"
+        status_line = f"Volume: {vol}% | Loop: {loop_str} | Autoplay: {auto_str} | Queue: {queue_str} | Filters: {filter_str}"
+
+        children: list[discord.ui.Item] = [
+            discord.ui.Section(
+                discord.ui.TextDisplay(body_text),
+                accessory=discord.ui.Thumbnail(media=thumb_url),
+            ),
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small, visible=True),
+            discord.ui.TextDisplay(status_line),
+        ]
+
+        buttons_config = Config().controller.get("buttons") if isinstance(Config().controller, dict) else None
+        if not buttons_config or len(buttons_config) < 2:
+            buttons_config = DEFAULT_BUTTONS
+
+        for btn_row in buttons_config[:3]:
+            row_items = []
+            for btn_name, btn_data in btn_row.items():
+                btn_class = BUTTON_TYPE.get(btn_name.lower())
+                if not btn_class or issubclass(btn_class, ControlSelect):
+                    continue
+                try:
+                    row_items.append(btn_class(player=player, btn_data=btn_data))
+                except Exception:
+                    pass
+            if row_items:
+                children.append(discord.ui.ActionRow(*row_items[:5]))
+
+        self.add_item(
+            discord.ui.Container(
+                *children,
+                accent_colour=discord.Color.from_rgb(6, 182, 212),
+            )
+        )
+
+    def _is_user_in_player_vc(self, user: discord.abc.User) -> bool:
+        return InteractiveController._is_user_in_player_vc(self, user)
+
+    async def interaction_check(self, interaction: discord.Interaction):
+        return await InteractiveController.interaction_check(self, interaction)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item) -> None:
+        return await InteractiveController.on_error(self, interaction, error, item)
 
 class AutoDJPromptView(discord.ui.View):
     def __init__(self, player: "voicelink.Player"):

@@ -133,6 +133,7 @@ class Listeners(commands.Cog):
         self._node_connecting: set[str] = set()
         self._node_retry_after: dict[str, float] = {}
         self._last_render_keepalive: float = 0.0
+        self._last_session_save: float = 0.0
 
         bot.loop.create_task(self.start_nodes())
         bot.loop.create_task(self.restore_last_session_players())
@@ -207,6 +208,11 @@ class Listeners(commands.Cog):
                 if now_ts - getattr(self, "_last_render_keepalive", 0.0) >= 600:
                     self._last_render_keepalive = now_ts
                     self.bot.loop.create_task(self._ping_render_nodes(cfg_nodes))
+
+                # 4. Persist active 24/7 sessions for restart auto-resume
+                if now_ts - getattr(self, "_last_session_save", 0.0) >= 60:
+                    self._last_session_save = now_ts
+                    self.save_last_session_players()
             except Exception as e:
                 func.logger.debug(f"[Watchdog] Monitor check error: {e}")
 
@@ -326,77 +332,168 @@ class Listeners(commands.Cog):
         except Exception as e:
             func.logger.debug(f"[Sentinel] Watchdog init error: {e}")
 
+    def save_last_session_players(self) -> None:
+        """Persist active players so 24/7 sessions can auto-resume after restart."""
+        try:
+            import json
+            player_data = []
+            for _, node in voicelink.NodePool._nodes.items():
+                for _, player in node._players.copy().items():
+                    try:
+                        if not player or not getattr(player, "guild", None) or not getattr(player, "channel", None):
+                            continue
+                        if not player.is_247 and not player.is_playing and player.queue.is_empty:
+                            continue
+                        player_data.append(player.data)
+                    except Exception:
+                        continue
+
+            if not player_data:
+                if os.path.exists(Config.LAST_SESSION_FILE_DIR):
+                    os.remove(Config.LAST_SESSION_FILE_DIR)
+                return
+
+            tmp_path = f"{Config.LAST_SESSION_FILE_DIR}.tmp"
+            with open(tmp_path, "w", encoding="utf8") as f:
+                json.dump(player_data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_path, Config.LAST_SESSION_FILE_DIR)
+        except Exception as e:
+            func.logger.debug(f"[24/7 Resume] Failed to save session snapshot: {e}")
+
     async def restore_last_session_players(self) -> None:
         """Re-establish connections for players from the last session."""
         await self.bot.wait_until_ready()
+        # Give Lavalink nodes a moment to connect after startup.
+        for _ in range(30):
+            if any(getattr(n, "is_connected", False) for n in self.voicelink._nodes.values()):
+                break
+            await asyncio.sleep(2)
         players = func.open_json(Config.LAST_SESSION_FILE_DIR)
         if not players:
             return
 
+        restored = 0
         for data in players:
+            channel_id = data.get("channel_id")
             try:
-                channel_id = data.get("channel_id")
                 if not channel_id:
                     continue
 
                 channel = self.bot.get_channel(channel_id)
                 if not channel:
                     continue
-                elif not any(False if member.bot or member.voice.self_deaf else True for member in channel.members):
-                    continue
-                    
-                dj_member = channel.guild.get_member(data.get("dj"))
-                if not dj_member:
-                    continue
 
                 # Get the guild settings
                 settings = await MongoDBHandler.get_settings(channel.guild.id)
 
-                # Connect to the channel and initialize the player.
-                player: voicelink.Player = await channel.connect(
-                    cls=voicelink.Player(self.bot, channel, TempCtx(dj_member, channel), settings)
+                # Persisted 24/7 state takes precedence for restart auto-resume.
+                if data.get("is_247"):
+                    settings["24/7"] = True
+                    settings["is_247"] = True
+                if data.get("idle_radio_preset"):
+                    settings["idle_radio_preset"] = data.get("idle_radio_preset")
+
+                is_247 = bool(settings.get("24/7", False) or settings.get("is_247", False))
+                queue_tracks = data.get("queue", {}).get("tracks", [])
+                can_resume = is_247 or any(
+                    (not m.bot or not m.voice.self_deaf) for m in getattr(channel, "members", [])
                 )
+                if not can_resume:
+                    continue
+
+                dj_member = channel.guild.get_member(data.get("dj"))
+                requester_ctx = TempCtx(dj_member, channel) if dj_member else None
+
+                # Avoid duplicate reconnect if a player already exists.
+                existing: voicelink.Player = channel.guild.voice_client
+                if existing and existing.channel and existing.channel.id != channel.id and not is_247:
+                    continue
+
+                if existing and existing.channel and existing.channel.id == channel.id:
+                    player = existing
+                else:
+                    # Connect to the channel and initialize the player.
+                    player: voicelink.Player = await channel.connect(
+                        cls=voicelink.Player(self.bot, channel, requester_ctx, settings)
+                    )
+
+                if dj_member:
+                    player.dj = dj_member
 
                 # Restore the queue.
                 queue_data = data.get("queue", {})
-                for track_data in queue_data.get("tracks", []):
-                    track_id = track_data.get("track_id")
-                    if not track_id:
-                        continue
+                if not player.queue._queue:
+                    for track_data in queue_tracks:
+                        track_id = track_data.get("track_id")
+                        if not track_id:
+                            continue
 
-                    decoded_track = voicelink.Track.decode(track_id)
-                    requester = channel.guild.get_member(track_data.get("requester_id"))
-                    track = voicelink.Track(track_id=track_id, info=decoded_track, requester=requester)
-                    player.queue._queue.append(track)
-                
-                # Restore queue settings.
-                player.queue._position = queue_data.get("position", 0) - 1
-                repeat_mode = queue_data.get("repeat_mode", "OFF")
-                try:
-                    loop_mode = voicelink.LoopType[repeat_mode]
-                except KeyError:
-                    loop_mode = voicelink.LoopType.OFF
-                player.queue._repeat.set_mode(loop_mode)
-                player.queue._repeat_position = queue_data.get("repeat_position")
+                        decoded_track = voicelink.Track.decode(track_id)
+                        requester = channel.guild.get_member(track_data.get("requester_id"))
+                        track = voicelink.Track(track_id=track_id, info=decoded_track, requester=requester)
+                        player.queue._queue.append(track)
+                    
+                    # Restore queue settings.
+                    player.queue._position = max(-1, queue_data.get("position", 0) - 1)
+                    repeat_mode = queue_data.get("repeat_mode", "OFF")
+                    try:
+                        loop_mode = voicelink.LoopType[repeat_mode]
+                    except KeyError:
+                        loop_mode = voicelink.LoopType.OFF
+                    player.queue._repeat.set_mode(loop_mode)
+                    player.queue._repeat_position = queue_data.get("repeat_position")
 
                 # Restore player settings
-                player.dj = dj_member
                 player.settings['autoplay'] = data.get('autoplay', False)
+                if "volume" in data:
+                    try:
+                        await player.set_volume(max(0, min(150, int(data.get("volume", 100)))))
+                    except Exception:
+                        pass
 
-                # Resume playback or invoke the controller based on the player's state.
+                # 24/7 auto-resume: rejoin VC and resume/start idle radio after restart.
                 if not player.is_playing:
-                    await player.do_next()
+                    current_track_id = data.get("current_track_id")
+                    if current_track_id and not player.queue._queue:
+                        try:
+                            decoded_track = voicelink.Track.decode(current_track_id)
+                            requester = channel.guild.get_member(data.get("dj"))
+                            player.queue._queue.append(voicelink.Track(track_id=current_track_id, info=decoded_track, requester=requester))
+                            player.queue._position = -1
+                        except Exception:
+                            pass
 
-                    if is_paused := data.get("is_paused"):
-                        await player.set_pause(is_paused, self.bot.user)
-                    
-                    if position := data.get("position"):
-                        await player.seek(int(position), self.bot.user)
+                    if not player.queue.is_empty:
+                        await player.do_next()
 
-                await asyncio.sleep(5)
+                        if is_paused := data.get("is_paused"):
+                            await player.set_pause(is_paused, self.bot.user)
+                        
+                        if position := data.get("position"):
+                            try:
+                                await player.seek(int(position), self.bot.user)
+                            except Exception:
+                                pass
+                    elif is_247 and hasattr(player, "_play_idle_radio"):
+                        await player._play_idle_radio()
+
+                restored += 1
+                func.logger.info(f"[24/7 Resume] Restored player for guild {channel.guild.id} in #{channel.name} (247={is_247}, queue={len(queue_tracks)}).")
+                await asyncio.sleep(2)
 
             except Exception as e:
                 func.logger.error(f"Error encountered while restoring a player for channel ID {channel_id}.", exc_info=e)
+
+        if restored:
+            func.logger.info(f"[24/7 Resume] Restored {restored} session player(s) after restart.")
+
+        # Delete the last session file if it exists.
+        try:
+            if os.path.exists(Config.LAST_SESSION_FILE_DIR):
+                os.remove(Config.LAST_SESSION_FILE_DIR)
+
+        except Exception as del_error:
+            func.logger.error("Failed to remove session file: %s", Config.LAST_SESSION_FILE_DIR, exc_info=del_error)
 
         # Delete the last session file if it exists.
         try:

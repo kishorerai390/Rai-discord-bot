@@ -1307,6 +1307,13 @@ class Rem(commands.Bot):
             _HANDOFF_IN_PROGRESS = False
 
     async def close(self):
+        # Persist 24/7 sessions so the bot can auto-rejoin and resume after restart.
+        try:
+            listeners = self.get_cog("Listeners")
+            if listeners and hasattr(listeners, "save_last_session_players"):
+                listeners.save_last_session_players()
+        except Exception:
+            pass
         if hasattr(self, "web_server") and self.web_server:
             try:
                 await self.web_server.stop()

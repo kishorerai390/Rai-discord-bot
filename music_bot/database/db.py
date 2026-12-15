@@ -907,6 +907,7 @@ class MusicDatabase:
                         is_server=bool(r["is_server"]),
                         created_at=r["created_at"],
                         tracks=[],
+                        track_count=int(r["track_count"] or 0),
                     )
                     for r in rows
                 ]

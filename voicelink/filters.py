@@ -85,6 +85,7 @@ class Filters:
     @classmethod
     def get_available_filters(cls) -> Dict[str, Filter]:
         return {
+            "rich": Equalizer.rich,
             "bassboost": Equalizer.boost,
             "karaoke": Karaoke,
             "tremolo": Tremolo,
@@ -180,6 +181,16 @@ class Equalizer(Filter):
             (9, 0.0), (10, 0.0), (11, 0.5), (12, 0.25), (13, -0.025)
         ]
         return cls(tag="piano", levels=levels)
+
+    @classmethod
+    def rich(cls):
+        """Warm studio EQ preset for rich bass, clear vocals, and crisp highs without clipping."""
+        levels = [
+            (0, 0.12), (1, 0.14), (2, 0.10), (3, 0.04), (4, 0.0),
+            (5, 0.02), (6, 0.05), (7, 0.06), (8, 0.04), (9, 0.05),
+            (10, 0.08), (11, 0.10), (12, 0.10), (13, 0.08), (14, 0.05),
+        ]
+        return cls(tag="rich", levels=levels)
 
 class Timescale(Filter):
     """Filter which changes the speed and pitch of a track.

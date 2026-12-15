@@ -731,6 +731,11 @@ class MusicApiRouter:
                         "duration": total,
                         "requester_id": str(track.requester.id) if getattr(track, "requester", None) else None,
                         "requester_name": getattr(track.requester, "display_name", "Member") if getattr(track, "requester", None) else "Member",
+                        "rich_metadata": {
+                            "source_badge": (getattr(track, "source", "youtube") or "youtube").upper(),
+                            "mood_color": "#1db954" if "spotify" in (getattr(track, "source", "") or "").lower() else "#06b6d4",
+                            "audio_quality": "Rich Studio 320kbps",
+                        },
                     },
                     "position_seconds": elapsed,
                     "duration_seconds": total,
@@ -2766,7 +2771,7 @@ class MusicApiRouter:
                 "id": p.id,
                 "name": p.name,
                 "is_server": p.is_server,
-                "track_count": getattr(p, "track_count", len(p.tracks)),
+                "track_count": getattr(p, "track_count", 0) or len(p.tracks),
                 "created_at": p.created_at,
             })
         return json_success({"guild_id": str(guild_id), "playlists": result})
@@ -2820,7 +2825,7 @@ class MusicApiRouter:
         if not pl_id:
             return json_error("CREATE_FAILED", f"A playlist named '{name}' already exists in this server")
 
-        for t in tracks_to_save[:100]:
+        for t in tracks_to_save[:500]:
             await self.db.add_playlist_track(playlist_id=pl_id, track=t)
 
         return json_success({"playlist_id": pl_id, "name": name, "track_count": len(tracks_to_save)})
@@ -2903,6 +2908,63 @@ class MusicApiRouter:
 
         return json_success({"deleted": bool(deleted), "name": name, "playlist_id": playlist_id})
 
+    async def export_history_playlist(self, request: web.Request) -> web.Response:
+        """Feature 9: Export current session history + active queue into a Cloud Playlist."""
+        await self._ensure_db()
+        body = await request.json()
+        guild_id = int(body.get("guild_id", 1525030316845301781))
+        name = (body.get("name") or "").strip()
+        is_server = bool(body.get("is_server", False))
+
+        if not name:
+            return json_error("MISSING_NAME", "Playlist name is required")
+
+        user = await self._require_authenticated_user(request)
+        user_id = user["user_id"]
+        await self._verify_guild_access(user, guild_id)
+
+        if is_server and not user.get("is_admin") and not user.get("is_owner"):
+            is_server = False
+
+        tracks_to_save: List[Dict[str, Any]] = []
+        seen_titles = set()
+        g = self.bot.get_guild(guild_id) if (self.bot and hasattr(self.bot, "get_guild")) else None
+        vl_player = g.voice_client if g else None
+        if vl_player and getattr(vl_player, "queue", None):
+            candidates = list(vl_player.queue.history())
+            if getattr(vl_player, "current", None):
+                candidates.append(vl_player.current)
+            candidates.extend(list(vl_player.queue.tracks()))
+            for t in candidates:
+                t_title = getattr(t, "title", None)
+                if not t_title or t_title.lower() in seen_titles:
+                    continue
+                seen_titles.add(t_title.lower())
+                tracks_to_save.append({
+                    "title": t_title,
+                    "url": getattr(t, "uri", "") or "",
+                    "duration": getattr(t, "length", 0) or 0,
+                    "artist": getattr(t, "author", "Unknown") or "Unknown",
+                })
+
+        if not tracks_to_save:
+            return json_error("EMPTY_HISTORY", "No session history or active tracks to export.")
+
+        pl_id = await self.db.create_playlist(guild_id, user_id, name, is_server=is_server)
+        if not pl_id:
+            return json_error("CREATE_FAILED", f"A playlist named '{name}' already exists in this server")
+
+        for item in tracks_to_save[:500]:
+            await self.db.add_playlist_track(
+                playlist_id=pl_id,
+                title=item["title"],
+                url=item["url"],
+                duration=item["duration"],
+                artist=item["artist"],
+            )
+
+        return json_success({"playlist_id": pl_id, "name": name, "track_count": min(len(tracks_to_save), 500)})
+
     async def import_spotify_playlist(self, request: web.Request) -> web.Response:
         """Import a Spotify playlist, album, or track: enqueues directly to voice or saves to cloud playlists."""
         await self._ensure_db()
@@ -2924,7 +2986,7 @@ class MusicApiRouter:
             is_server = False
 
         is_prem = bool(user.get("is_premium") or user.get("is_owner"))
-        max_import = 100 if is_prem else 25
+        max_import = 500 if is_prem else 100
 
         from music_bot.services.spotify_service import SpotifyItemType, SpotifyService, SpotifyTrack
         parsed = SpotifyService.match_spotify_link(spotify_url)
@@ -3019,7 +3081,7 @@ class MusicApiRouter:
         if action in ("save", "both") and tracks_loaded:
             pl_id = await self.db.create_playlist(guild_id, user_id, collection_title, is_server=is_server)
             if pl_id:
-                for t in tracks_loaded[:100]:
+                for t in tracks_loaded[:500]:
                     await self.db.add_playlist_track(
                         playlist_id=pl_id,
                         title=getattr(t, "title", "Unknown Track"),
@@ -3028,13 +3090,13 @@ class MusicApiRouter:
                         artist=getattr(t, "artist", getattr(t, "author", "Unknown Artist")),
                         thumbnail=getattr(t, "thumbnail_url", getattr(t, "thumbnail", None)),
                     )
-                saved_count = len(tracks_loaded[:100])
+                saved_count = len(tracks_loaded[:500])
 
         # If user wanted to queue or both, but voice client is not connected, save to cloud playlist
         if enqueued_count == 0 and saved_count == 0 and tracks_loaded:
             pl_id = await self.db.create_playlist(guild_id, user_id, collection_title, is_server=is_server)
             if pl_id:
-                for t in tracks_loaded[:100]:
+                for t in tracks_loaded[:500]:
                     await self.db.add_playlist_track(
                         playlist_id=pl_id,
                         title=getattr(t, "title", "Unknown Track"),
@@ -3043,7 +3105,7 @@ class MusicApiRouter:
                         artist=getattr(t, "artist", getattr(t, "author", "Unknown Artist")),
                         thumbnail=getattr(t, "thumbnail_url", getattr(t, "thumbnail", None)),
                     )
-                saved_count = len(tracks_loaded[:100])
+                saved_count = len(tracks_loaded[:500])
 
         # If SpotifyService metadata scraping failed, attempt Lavalink direct node resolution as fallback
         if not tracks_loaded and self.bot:
@@ -3068,7 +3130,7 @@ class MusicApiRouter:
                         if action in ("save", "both") and tracks_loaded:
                             pl_id = await self.db.create_playlist(guild_id, user_id, collection_title, is_server=is_server)
                             if pl_id:
-                                for t in tracks_loaded[:100]:
+                                for t in tracks_loaded[:500]:
                                     await self.db.add_playlist_track(
                                         playlist_id=pl_id,
                                         title=getattr(t, "title", "Unknown Track"),
@@ -3077,7 +3139,7 @@ class MusicApiRouter:
                                         artist=getattr(t, "artist", getattr(t, "author", "Unknown Artist")),
                                         thumbnail=getattr(t, "thumbnail_url", getattr(t, "thumbnail", None)),
                                     )
-                                saved_count = len(tracks_loaded[:100])
+                                saved_count = len(tracks_loaded[:500])
             except Exception as pl_fb_err:
                 logger.info(f"[SpotifyImport] NodePool fallback resolution notice: {pl_fb_err}")
 
@@ -3100,6 +3162,103 @@ class MusicApiRouter:
             "total_tracks": len(tracks_loaded),
             "message": msg
         })
+
+    async def spotify_blend(self, request: web.Request) -> web.Response:
+        """Spotify Feature 1: Blend saved favorites from active VC members into a shared queue."""
+        await self._ensure_db()
+        body = await request.json()
+        guild_id = int(body.get("guild_id", 1525030316845301781))
+        user = await self._require_authenticated_user(request)
+        user_id = user["user_id"]
+        await self._verify_guild_access(user, guild_id)
+
+        g = self.bot.get_guild(guild_id) if (self.bot and hasattr(self.bot, "get_guild")) else None
+        vl_player = g.voice_client if g else None
+        if not vl_player or not getattr(vl_player, "channel", None):
+            return json_error("NOT_IN_VOICE", "Rem must be in a voice channel to start a Blend.", 400)
+
+        members = [m for m in vl_player.channel.members if not getattr(m, "bot", False)]
+        if not members:
+            return json_error("NO_LISTENERS", "Join the voice channel to blend your tastes.", 400)
+
+        import random
+        seed_queries: List[str] = []
+        for m in members[:8]:
+            try:
+                favs = await self.db.get_favorites(guild_id, m.id) if hasattr(self.db, "get_favorites") else []
+                for f in (favs or [])[:3]:
+                    title = getattr(f, "title", None) or (f.get("title") if isinstance(f, dict) else None)
+                    if title:
+                        seed_queries.append(title)
+            except Exception:
+                pass
+        if not seed_queries and getattr(vl_player, "current", None):
+            seed_queries.append(f"{getattr(vl_player.current, 'author', '')} mix".strip())
+
+        random.shuffle(seed_queries)
+        added = 0
+        requester = g.get_member(int(user_id)) if str(user_id).isdigit() else getattr(g, "me", None)
+        for q in seed_queries[:10]:
+            try:
+                res = await vl_player.get_tracks(f"ytmsearch:{q}", requester=requester)
+                if res:
+                    trk = res[0] if isinstance(res, list) else (res.tracks[0] if hasattr(res, "tracks") else res)
+                    await vl_player.add_track(trk, duplicate=False)
+                    added += 1
+            except Exception:
+                continue
+        if added > 0 and not getattr(vl_player, "is_playing", False) and hasattr(vl_player, "do_next"):
+            await vl_player.do_next()
+        return json_success({"blended_members": len(members), "tracks_added": added})
+
+    async def sync_spotify_playlist(self, request: web.Request) -> web.Response:
+        """Spotify Feature 3: Refresh an existing Cloud Playlist with new tracks from a Spotify URL."""
+        await self._ensure_db()
+        body = await request.json()
+        guild_id = int(body.get("guild_id", 1525030316845301781))
+        name = (body.get("name") or "").strip()
+        spotify_url = (body.get("url") or "").strip()
+        if not name or not spotify_url:
+            return json_error("MISSING_PARAMS", "Both playlist 'name' and Spotify 'url' are required.", 400)
+
+        user = await self._require_authenticated_user(request)
+        user_id = user["user_id"]
+        await self._verify_guild_access(user, guild_id)
+
+        existing = await self.db.get_playlist(guild_id, name, user_id)
+        if not existing:
+            return json_error("NOT_FOUND", f"Playlist '{name}' not found.", 404)
+
+        from music_bot.services.spotify_service import SpotifyItemType, SpotifyService
+        parsed = SpotifyService.match_spotify_link(spotify_url)
+        if not parsed or parsed[0] not in (SpotifyItemType.PLAYLIST, SpotifyItemType.ALBUM):
+            return json_error("INVALID_SPOTIFY_URL", "Provide a valid Spotify playlist or album URL.", 400)
+
+        col = await (
+            SpotifyService.get_playlist(parsed[1], limit=500)
+            if parsed[0] == SpotifyItemType.PLAYLIST
+            else SpotifyService.get_album(parsed[1], limit=500)
+        )
+        if not col or not col.tracks:
+            return json_error("LOAD_FAILED", "Could not fetch tracks from Spotify.", 404)
+
+        existing_titles = {getattr(t, "title", "").strip().lower() for t in existing.tracks}
+        added = 0
+        for t in col.tracks[:500]:
+            t_title = getattr(t, "title", "").strip()
+            if not t_title or t_title.lower() in existing_titles:
+                continue
+            existing_titles.add(t_title.lower())
+            await self.db.add_playlist_track(
+                playlist_id=existing.id,
+                title=t_title,
+                url=getattr(t, "url", ""),
+                duration=getattr(t, "duration_seconds", 0),
+                artist=getattr(t, "artist", "Unknown Artist"),
+                thumbnail=getattr(t, "thumbnail_url", None),
+            )
+            added += 1
+        return json_success({"name": name, "added_tracks": added, "total_tracks": len(existing_titles)})
 
     # ==========================================
     # 9. AUTO-DJ (STATUS, SETTINGS, RECOMMENDATIONS)

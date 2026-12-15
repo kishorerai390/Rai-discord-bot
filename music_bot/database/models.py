@@ -114,6 +114,7 @@ class MusicPlaylist:
     is_server: bool = False
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     tracks: List[QueuedTrack] = field(default_factory=list)
+    track_count: int = 0
 
 
 @dataclass
