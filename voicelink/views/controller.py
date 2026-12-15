@@ -850,6 +850,17 @@ class GrabButton(ControlButton):
         except discord.Forbidden:
             await interaction.response.send_message(embed=embed, ephemeral=True)
 
+class FiltersButton(ControlButton):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    async def callback(self, interaction: discord.Interaction):
+        if not self.player:
+            return await self.send(interaction, "player.errors.noPlayer", ephemeral=True)
+        view = discord.ui.View(timeout=60)
+        view.add_item(Effects(self.player, {"label": "Select an audio filter..."}, row=0))
+        await interaction.response.send_message("🎛️ **Choose an audio filter:**", view=view, ephemeral=True)
+
 BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "back": Back,
     "play-pause": PlayPause,
@@ -881,6 +892,7 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "remcheer": RemCheerButton,
     "queue": QueueButton,
     "grab": GrabButton,
+    "filters": FiltersButton,
 }
 
 DEFAULT_BUTTONS = [
@@ -906,7 +918,7 @@ DEFAULT_BUTTONS = [
         "rewind": {"emoji": "⏪", "label": "-10s"},
         "queue": {"emoji": "📜", "label": "Queue"},
         "stop": {"emoji": "⏹️", "label": "Stop", "style": "red"},
-        "effects": {"emoji": "🎛️", "label": "Filters"},
+        "filters": {"emoji": "🎛️", "label": "Filters"},
         "forward": {"emoji": "⏩", "label": "+10s"}
     },
     {
