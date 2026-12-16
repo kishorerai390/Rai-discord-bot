@@ -3012,9 +3012,22 @@ class Player(VoiceProtocol):
             pass
 
     async def _apply_mood_auto_fx(self, track: Track) -> None:
-        """Mood-Driven Auto-FX: select studio EQ (piano / bassboost / rich) based on track vibe."""
+        """Mood-Driven Auto-FX: select studio EQ (piano / bassboost / rich) based on track vibe.
+
+        Disabled by default: the automatic "rich"/"boost" presets added noticeable
+        bass to every song, and the forced re-seek they triggered caused audible
+        stutters at the start of playback.
+        """
         try:
-            if not self.settings.get("auto_fx", True) or getattr(self, "_manual_fx_lock", False):
+            if getattr(self, "_manual_fx_lock", False):
+                return
+            prev_tag = getattr(self, "_auto_fx_tag", None)
+            if not self.settings.get("auto_fx", False):
+                # Remove an EQ left over from an earlier auto-FX session.
+                if prev_tag and self._filters.has_filter(filter_tag=prev_tag):
+                    self._filters.remove_filter(filter_tag=prev_tag)
+                    self._auto_fx_tag = None
+                    await self.send(method=RequestMethod.PATCH, data={"filters": self._filters.get_all_payloads()})
                 return
             haystack = f"{getattr(track, 'title', '')} {getattr(track, 'author', '')}".lower()
             from .filters import Equalizer
@@ -3025,13 +3038,12 @@ class Player(VoiceProtocol):
             else:
                 preset = Equalizer.rich()
 
-            prev_tag = getattr(self, "_auto_fx_tag", None)
             if prev_tag == preset.tag and self._filters.has_filter(filter_tag=preset.tag):
                 return
             if prev_tag and prev_tag != preset.tag and self._filters.has_filter(filter_tag=prev_tag):
                 self._filters.remove_filter(filter_tag=prev_tag)
             self._auto_fx_tag = preset.tag
-            await self.add_filter(preset, fast_apply=True)
+            await self.add_filter(preset, fast_apply=False)
         except Exception:
             pass
 
@@ -3254,6 +3266,11 @@ class Player(VoiceProtocol):
         if position < 0 or position > self._current.length:
 
             raise TrackInvalidPosition("Seek position must be between 0 and the track length")
+
+        # Lavalink expects `position` to be an integer number of milliseconds.
+        # self.position is a float (elapsed time estimate), so truncate it here
+        # instead of letting Lavalink reject the payload with a 400.
+        position = int(position)
 
 
 

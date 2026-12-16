@@ -45,19 +45,30 @@ plugins:
     allowDirectPlaylistIds: true
     # Valid client identifiers supported by youtube-plugin 1.18.2.
     # Clients are attempted in order; failures fall through to the next client.
-    # Prefer web/music clients first (ANDROID variants are commonly blocked with HTTP 400).
+    # MUSIC is search-only; TV/ANDROID_VR can use OAuth for playback.
     clients:
       - MUSIC
+      - TV
+      - ANDROID_VR
       - WEB
-      - MWEB
       - WEBEMBEDDED
       - TVHTML5_SIMPLY
       - IOS
+      - MWEB
       - ANDROID_MUSIC
-      - ANDROID_VR
     oauth:
-      enabled: false
-    # Optional PO Token (youtube-plugin 1.18.2+) to prevent YouTube 400 / bot-check errors:
+      # On the first start, Lavalink prints a URL + code for YouTube's device
+      # login. Complete it once, then copy the refresh token it prints into the
+      # matching `refreshToken` below so restarts skip the login flow.
+      # Use a burner Google account, not your primary one.
+      enabled: true
+      # tv:
+      #   refreshToken: "PASTE_TV_REFRESH_TOKEN"
+      # vr:
+      #   refreshToken: "PASTE_VR_REFRESH_TOKEN"
+    # Alternative to OAuth: a PO Token for the WEB/WEBEMBEDDED clients
+    # (generate one with https://github.com/iv-org/youtube-trusted-session-generator).
+    # Do not combine this with OAuth.
     # pot:
     #   token: "YOUR_PO_TOKEN"
     #   visitorData: "YOUR_VISITOR_DATA"

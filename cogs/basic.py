@@ -43,6 +43,28 @@ from voicelink import MongoDBHandler, LangHandler, Config
 from voicelink.views import SearchView, QueueView, LinkView, LyricsView, HelpView, JumpInView
 from voicelink.utils import format_ms, format_to_ms, truncate_string, dispatch_message, send_localized_message
 
+
+_recent_playlist_announcements: Dict[tuple, float] = {}
+
+
+async def _announce_playlist(ctx, name: str, count: int) -> None:
+    """Announce a loaded playlist, suppressing identical messages in a burst.
+
+    Repeated /play invocations (or a retry loop) used to post the same
+    "Added the playlist ..." line over and over in chat.
+    """
+    key = (getattr(getattr(ctx, "guild", None), "id", 0), str(name), int(count))
+    now = time.time()
+    if now - _recent_playlist_announcements.get(key, 0.0) < 15.0:
+        return
+    _recent_playlist_announcements[key] = now
+    if len(_recent_playlist_announcements) > 256:
+        cutoff = now - 60.0
+        for stale_key in [k for k, ts in _recent_playlist_announcements.items() if ts < cutoff]:
+            _recent_playlist_announcements.pop(stale_key, None)
+    await send_localized_message(ctx, "player.playback.playlistLoad", name, count)
+
+
 async def nowplay(ctx: commands.Context, player: voicelink.Player):
     track = player.current
     if not track:
@@ -338,7 +360,7 @@ class Basic(commands.Cog):
 
             if isinstance(tracks, voicelink.Playlist):
                 index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
-                await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index)
+                await _announce_playlist(ctx, tracks.name, index)
             else:
                 track_to_play = tracks[0]
                 position = await player.add_track(track_to_play, start_time=format_to_ms(start), end_time=format_to_ms(end), is_unlimited=is_vip)
@@ -421,7 +443,7 @@ class Basic(commands.Cog):
 
             if isinstance(tracks, voicelink.Playlist):
                 index = await player.add_track(tracks.tracks, is_unlimited=is_vip)
-                await send_localized_message(interaction, "player.playback.playlistLoad", tracks.name, index)
+                await _announce_playlist(interaction, tracks.name, index)
             else:
                 track_to_play = tracks[0]
                 position = await player.add_track(track_to_play, is_unlimited=is_vip)
@@ -528,7 +550,7 @@ class Basic(commands.Cog):
         try:
             if isinstance(tracks, voicelink.Playlist):
                 index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
-                await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index)
+                await _announce_playlist(ctx, tracks.name, index)
             else:
                 position = await player.add_track(tracks[0], start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
                 await announce_track(ctx, tracks[0], queued=position >= 1 and player.is_playing)
@@ -576,7 +598,7 @@ class Basic(commands.Cog):
         try:
             if isinstance(tracks, voicelink.Playlist):
                 index = await player.add_track(tracks.tracks, start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
-                await send_localized_message(ctx, "player.playback.playlistLoad", tracks.name, index)
+                await _announce_playlist(ctx, tracks.name, index)
             else:
                 texts = await LangHandler.get_lang(ctx.guild.id, "common.status.live", "player.playback.trackLoad")
                 await player.add_track(tracks[0], start_time=format_to_ms(start), end_time=format_to_ms(end), at_front=True)
@@ -825,7 +847,7 @@ class Basic(commands.Cog):
                 return await send_localized_message(ctx, "player.errors.noTrackFound")
 
             index = await player.add_track(tracks)
-            await send_localized_message(ctx, "player.playback.playlistLoad", attachment.filename, index)
+            await _announce_playlist(ctx, attachment.filename, index)
         except Exception as e:
             logger.error("error", exc_info=e)
             raise e

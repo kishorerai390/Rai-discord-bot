@@ -116,6 +116,38 @@ def _select_recovery_track(raw_tracks: object, requested_title: object):
     return selected if score >= 0.55 else None
 
 
+async def _announce_now_playing(player, track) -> None:
+    """Post/update one now-playing line, but only for tracks that actually play.
+
+    Dead YouTube tracks are skipped within ~1s of starting, so announcing on the
+    raw track-start event floods the channel with "Now Playing" messages for
+    songs nobody hears. Wait briefly, re-check the player, and edit a single
+    message instead of sending a new one per track.
+    """
+    try:
+        await asyncio.sleep(2.0)
+        if getattr(player, "current", None) is not track or not getattr(player, "is_playing", False):
+            return
+        from utils.emojis import get_emoji
+        clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
+        content = (
+            f"{get_emoji('musicbeat')} **Now Playing:** [{track.title}]({clean_uri}) "
+            f"— **{track.author}** (`{track.formatted_length}`)"
+        )
+        message = getattr(player, "_now_playing_message", None)
+        if message is not None:
+            try:
+                await message.edit(content=content)
+                return
+            except Exception:
+                player._now_playing_message = None
+        player._now_playing_message = await player.context.send(content)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        pass
+
+
 class Listeners(commands.Cog):
     """Music Cog."""
 
@@ -515,17 +547,11 @@ class Listeners(commands.Cog):
                 now = time.time()
                 last_key = getattr(player, "_last_announced_key", None)
                 last_ts = getattr(player, "_last_announced_ts", 0.0)
-                if announce_key != last_key or (now - last_ts) > 15.0:
+                # Throttle rapid skip/fail churn and never repeat the same track.
+                if announce_key != last_key and (now - last_ts) >= 6.0:
                     player._last_announced_key = announce_key
                     player._last_announced_ts = now
-                    try:
-                        from utils.emojis import get_emoji
-                        clean_uri = f"<{track.uri}>" if getattr(track, "uri", None) else ""
-                        await player.context.send(
-                            f"{get_emoji('musicbeat')} **Now Playing:** [{track.title}]({clean_uri}) — **{track.author}** (`{track.formatted_length}`)"
-                        )
-                    except Exception:
-                        pass
+                    asyncio.create_task(_announce_now_playing(player, track))
 
             # 1. Post/repost the interactive music controller with playback buttons and track card
             if hasattr(player, "invoke_controller"):
@@ -536,11 +562,6 @@ class Listeners(commands.Cog):
                 player.start_progress_ticker()
         except Exception as e:
             func.logger.warning(f"Could not post active controller on track start in guild {player.guild.id}: {e}")
-            if hasattr(player, "context") and hasattr(player.context, "send"):
-                try:
-                    await player.context.send(f"🎵 **Now Playing:** {track.title}")
-                except Exception:
-                    pass
 
         # 2. Auto-update Bot Presence status to show current song
         try:

@@ -817,7 +817,7 @@ async def test_autoplay_recommendations_are_announced_in_controller_channel():
 
 @pytest.mark.asyncio
 async def test_on_voicelink_track_start_deduplicates_rapid_now_playing():
-    """Repeated TrackStartEvent for the same track within 15s must not spam Now Playing."""
+    """Repeated TrackStartEvent for the same track must not spam Now Playing."""
     bot = MagicMock()
     bot.change_presence = AsyncMock()
     bot.http = MagicMock()
@@ -833,9 +833,21 @@ async def test_on_voicelink_track_start_deduplicates_rapid_now_playing():
     track.uri = "https://open.spotify.com/track/6YNh7d9B3Jlwlzkvq2MMbb"
     track.formatted_length = "04:34"
     track.track_id = "trk_1"
+    player._current = track
 
-    await listeners.on_voicelink_track_start(player, track)
-    await listeners.on_voicelink_track_start(player, track)
+    real_sleep = asyncio.sleep
+
+    async def _fast_sleep(delay, *args, **kwargs):
+        # Skip the 2s confirmation delay but still yield so the announced task runs.
+        if delay:
+            return None
+        await real_sleep(0)
+
+    with patch("cogs.listeners.asyncio.sleep", new=_fast_sleep):
+        await listeners.on_voicelink_track_start(player, track)
+        await listeners.on_voicelink_track_start(player, track)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
 
     player.context.send.assert_awaited_once()
 
