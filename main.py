@@ -1104,6 +1104,12 @@ from discord.ext import commands
 from logging.handlers import TimedRotatingFileHandler
 from voicelink import Config, LangHandler, MongoDBHandler, IPCClient, VoicelinkException
 from voicelink.utils import dispatch_message
+from voicelink.node_status import (
+    NODE_AUTH_FAILED,
+    NODE_RECONNECTING,
+    NODE_UNAVAILABLE,
+    classify_node_error,
+)
 
 class Translator(discord.app_commands.Translator):
     MISSING_TRANSLATOR: dict[str, list[str]] = {}
@@ -1394,15 +1400,13 @@ class Rem(commands.Bot):
             error = f"⚠️ {error}"
 
         err_str = str(error)
-        if (
-            "no nodes available" in err_str.lower()
-            or "no audio streaming nodes" in err_str.lower()
-            or "is unavailable" in err_str.lower()
-            or "nodenotavailable" in err_str.lower()
-        ):
-            error = "⚠️ **Audio node cluster is reconnecting.** Handshaking with audio stream nodes, please run `/play` again in 5 seconds!"
-        elif "502" in err_str or "openresty" in err_str or "<html" in err_str.lower():
-            error = "⚠️ The audio server is temporarily reconnecting. Please run `/play` again in a few moments."
+        error_kind = classify_node_error(error)
+        if error_kind == "auth":
+            error = NODE_AUTH_FAILED
+        elif error_kind == "reconnecting" or "no audio streaming nodes" in err_str.lower():
+            error = NODE_RECONNECTING
+        elif error_kind == "unavailable" or "502" in err_str or "openresty" in err_str.lower():
+            error = NODE_UNAVAILABLE
 
         try:
             if ctx.interaction:

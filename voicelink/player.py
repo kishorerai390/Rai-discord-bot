@@ -99,6 +99,13 @@ from .config import Config
 
 from .pool import Node, NodePool
 
+from .node_status import (
+    NODE_AUTH_FAILED,
+    NODE_RECONNECTING,
+    NODE_UNAVAILABLE,
+    is_temporary_node_error,
+)
+
 from .objects import Track, Playlist
 
 from .filters import Filter, Filters
@@ -259,7 +266,17 @@ async def connect_channel(ctx: Union[commands.Context, Interaction], channel: Vo
 
     if not NodePool.has_available_node():
 
-        raise VoicelinkException("⚠️ **Audio server is reconnecting.** Please try `/play` again in a moment!")
+        status = NodePool.get_recovery_status()
+
+        if status == "auth_failed":
+
+            raise VoicelinkException(NODE_AUTH_FAILED)
+
+        if status == "reconnecting":
+
+            raise VoicelinkException(NODE_RECONNECTING)
+
+        raise VoicelinkException(NODE_UNAVAILABLE)
 
 
 
@@ -1475,6 +1492,23 @@ class Player(VoiceProtocol):
                         await self.play(track, start=track.position)
                         self._consecutive_play_failures = 0
                     except Exception as e:
+                        if is_temporary_node_error(e):
+                            # A node outage is temporary: keep the requested
+                            # track at the front of the queue for automatic
+                            # replay after recovery instead of silently
+                            # skipping it.
+                            try:
+                                self.queue.put_at_front(track)
+                            except Exception:
+                                pass
+                            self._consecutive_play_failures = 0
+                            self.stop_progress_ticker()
+                            self._logger.warning(
+                                f"[Recovery] Guild {self.guild.id}: kept "
+                                f"'{getattr(track, 'title', 'track')}' in queue "
+                                f"while the audio node recovers."
+                            )
+                            return
                         consecutive = getattr(self, "_consecutive_play_failures", 0) + 1
                         self._consecutive_play_failures = consecutive
                         self._logger.error(f"Something went wrong while playing music in {self.guild.name}({self.guild.id})", exc_info=e)

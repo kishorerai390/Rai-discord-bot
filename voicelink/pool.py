@@ -53,6 +53,12 @@ from .utils import ExponentialBackoff, NodeStats, NodeInfo, Ping
 from .enums import RequestMethod
 from .ratelimit import YTRatelimit, YTToken, STRATEGY
 from .config import Config
+from .node_status import (
+    NODE_AUTH_FAILED,
+    NODE_UNAVAILABLE,
+    classify_node_error,
+    safe_error_detail,
+)
 
 if TYPE_CHECKING:
     from .player import Player
@@ -144,7 +150,10 @@ class Node:
         self._logger: Optional[logging.Logger] = logger
         self._stats: Optional[NodeStats] = None
 
-        self._websocket_uri: str = f"{'wss' if self._secure else 'ws'}://{self._host}:{self._port}/" + NODE_VERSION + "/websocket"
+        # Lavalink v4 supports session resumption when the client asks for it.
+        # Replaying the current track in reconnect() covers clients/forks that
+        # ignore the flag; neither path destroys the player or its queue.
+        self._websocket_uri: str = f"{'wss' if self._secure else 'ws'}://{self._host}:{self._port}/" + NODE_VERSION + "/websocket?resume=true"
         self._rest_uri: str = f"{'https' if self._secure else 'http'}://{self._host}:{self._port}"
 
         self._session: aiohttp.ClientSession = session or aiohttp.ClientSession()
@@ -164,6 +173,10 @@ class Node:
         self._consecutive_ws_closures: int = 0
         self._reconnect_not_before: float = 0.0
         self._unstable_connections: int = 0
+        # Structured recovery telemetry (never contains credentials).
+        self._reconnect_attempts: int = 0
+        self._last_error: str = ""
+        self._last_replay_at: float = 0.0
 
         user_id = str(bot.user.id) if (bot and bot.user) else str(getattr(bot, "client_id", 0) or os.getenv("CLIENT_ID", "1556676516274905218"))
         self._headers: Dict[str, str] = {
@@ -191,7 +204,17 @@ class Node:
             f"<Voicelink.node ws_uri={self._websocket_uri} rest_uri={self._rest_uri} "
             f"player_count={len(self._players)}>"
         )
-    
+
+    def _log_event(self, level: str, event: str, **fields: object) -> None:
+        """Emit a structured node event. Callers must pass already-safe values."""
+        if not self._logger:
+            return
+        details = " ".join(f"{key}={value}" for key, value in fields.items() if value is not None)
+        message = f"[Lavalink] event={event} node={self._identifier}"
+        if details:
+            message = f"{message} {details}"
+        getattr(self._logger, level, self._logger.info)(message)
+
     def get_player(self, guild_id: int) -> Optional[Player]:
         """Takes a guild ID as a parameter. Returns a voicelink Player object."""
         return self._players.get(guild_id, None)
@@ -263,17 +286,20 @@ class Node:
                 await player.on_voice_state_update(data["d"])
             
     async def _listen(self) -> None:
+        disconnect_reason = "websocket closed"
         while True:
             try:
                 msg = await self._websocket.receive()
 
                 if msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSE):
                     self._available = False
+                    disconnect_reason = "websocket closed"
                     self._logger.warning(f"WebSocket closed for node [{self._identifier}]")
                     break
 
                 elif msg.type == aiohttp.WSMsgType.ERROR:
                     self._available = False
+                    disconnect_reason = "websocket error"
                     self._logger.error(f"WebSocket error for node [{self._identifier}]")
                     break
                 
@@ -281,19 +307,26 @@ class Node:
                     self._bot.loop.create_task(self._handle_payload(msg.json()))
 
             except aiohttp.ClientConnectionError as e:
-                self._logger.error(f"Connection error: {e}")
+                disconnect_reason = safe_error_detail(e)
+                self._logger.error(f"Connection error: {disconnect_reason}")
                 self._available = False
                 break
             
             except Exception as e:
-                self._logger.exception(f"Unexpected error: {e}")
+                disconnect_reason = safe_error_detail(e)
+                self._logger.exception(f"Unexpected error: {disconnect_reason}")
                 self._available = False
                 break
 
         # A closed or errored socket is not eligible for playback until the
         # reconnect handshake and a fresh /stats health probe both succeed.
         self.is_healthy = False
+        self._last_error = disconnect_reason
         self._last_error_time = time.time()
+        self._log_event(
+            "warning", "node_disconnected", reason=disconnect_reason,
+            players=len(getattr(self, "_players", {})),
+        )
 
         # A socket that repeatedly closes immediately is a flapping upstream.
         # Back off independently of the reconnect-loop jitter so every new loop
@@ -347,12 +380,19 @@ class Node:
             return
 
         self._reconnecting = True
+        self._reconnect_attempts = 0
+        self._log_event(
+            "info", "reconnection_started",
+            reason=getattr(self, "_last_error", "") or "node unavailable",
+        )
         self._reconnect_task = self._bot.loop.create_task(self._reconnect_loop())
 
     async def _reconnect_loop(self) -> None:
         backoff = ExponentialBackoff(base=7)
         try:
             while not self._available:
+                attempt = getattr(self, "_reconnect_attempts", 0) + 1
+                self._reconnect_attempts = attempt
                 retry = min(backoff.delay(), MAX_RECONNECT_BACKOFF_SECONDS)
                 now = time.monotonic()
                 retry_after = max(0.0, getattr(self, "_retry_after", 0.0) - now)
@@ -364,9 +404,17 @@ class Node:
                     continue
                 try:
                     await self.connect()
+                    if self._available:
+                        self._log_event("info", "reconnection_successful", attempt=attempt)
+                        self._last_error = ""
+                        self._reconnect_attempts = 0
                 except Exception as e:
-                    error_detail = str(e).strip() or type(e).__name__
-                    self._logger.error(f"Reconnection failed: {error_detail}")
+                    error_detail = safe_error_detail(e)
+                    self._last_error = error_detail
+                    self._log_event(
+                        "error", "reconnection_failed", attempt=attempt,
+                        error_kind=classify_node_error(e), detail=error_detail,
+                    )
                     if _is_rate_limited_error(e):
                         self._retry_after = max(
                             getattr(self, "_retry_after", 0.0),
@@ -431,6 +479,7 @@ class Node:
                     self.is_healthy = False
                     self.consecutive_probe_failures = getattr(self, "consecutive_probe_failures", 0) + 1
                     self._last_error_time = time.time()
+                    self._last_error = err_text[:120].strip() or f"HTTP {resp.status}"
                 if self._logger:
                     error_body = err_text[:120].strip() or getattr(resp, "reason", None) or "empty response body"
                     log = self._logger.warning if resp.status >= 500 else self._logger.error
@@ -448,6 +497,27 @@ class Node:
 
     async def connect(self) -> Node:
         """Initiates a connection with a Lavalink node and adds it to the node pool."""
+
+        # Validate configuration before touching the network. Never include the
+        # password itself in the exception or in logs.
+        password = getattr(self, "_password", None)
+        host = getattr(self, "_host", None)
+        port = getattr(self, "_port", None)
+        if password is not None and (
+            not str(password).strip()
+            or str(password).strip().lower() in ("your_password", "yourpassword", "changeme", "password")
+        ):
+            self._last_error = "missing or placeholder credentials"
+            self._log_event("error", "authentication_failed", reason=self._last_error)
+            raise NodeConnectionFailure(f"{NODE_AUTH_FAILED} (missing credentials for node '{self._identifier}')")
+        if host is not None and not str(host).strip():
+            self._last_error = "missing node host"
+            self._log_event("error", "node_config_invalid", reason=self._last_error)
+            raise NodeConnectionFailure(f"{NODE_UNAVAILABLE} (node '{self._identifier}' has no host)")
+        if port is not None and (not isinstance(port, int) or not 1 <= port <= 65535):
+            self._last_error = "invalid node port"
+            self._log_event("error", "node_config_invalid", reason=self._last_error)
+            raise NodeConnectionFailure(f"{NODE_UNAVAILABLE} (node '{self._identifier}' has an invalid port)")
 
         if self._available and self.is_connected:
             self._logger.info(f"Node [{self._identifier}] already connected.")
@@ -502,7 +572,7 @@ class Node:
                     )
                 elif status in (401, 403):
                     raise NodeConnectionFailure(
-                        f"The password for node '{self._identifier}' is invalid."
+                        f"{NODE_AUTH_FAILED} (HTTP {status} for node '{self._identifier}')."
                     )
                 else:
                     raise NodeConnectionFailure(
@@ -526,12 +596,14 @@ class Node:
             # Lavalink's ready event and /stats confirms the REST API is healthy.
             self.is_healthy = False
             self.consecutive_probe_failures = 0
-            
+
             self._logger.info(f"Node [{self._identifier}] is connected!")
+            self._log_event("info", "node_connected", players=len(self._players))
         
         except BaseException as e:
             self._available = False
             self._connected_at = 0.0
+            self._last_error = safe_error_detail(e)
             if isinstance(e, Exception):
                 cooldown = _node_retry_cooldown_seconds(e)
                 if cooldown:
@@ -541,6 +613,10 @@ class Node:
                     )
                     self.is_healthy = False
                     self._last_error_time = time.time()
+            self._log_event(
+                "warning", "node_connection_failed",
+                error_kind=classify_node_error(e), detail=self._last_error,
+            )
 
             websocket = getattr(self, "_websocket", None)
             if websocket is not None and not getattr(websocket, "closed", False):
@@ -573,25 +649,57 @@ class Node:
         if self._reconnect_task:
             self._reconnect_task.cancel()
         self._reconnecting = False
-        
+        self._last_error = "explicit disconnect"
+
         self._logger.info(f"Node [{self._identifier}] is disconnected!")
+        self._log_event("info", "node_disconnected", reason="explicit disconnect")
 
     async def reconnect(self) -> None:
-        await asyncio.sleep(10)
+        """Replay active playback after a node/WebSocket recovery.
+
+        Player sessions, the current track and the queue are preserved. A
+        failed replay is logged but never tears the player down: the queue
+        stays available for the next recovery attempt or an explicit retry.
+        """
+        for _ in range(20):
+            if self.is_connected and self.is_healthy:
+                break
+            await asyncio.sleep(0.5)
+
+        recovered = 0
+        failed = 0
+        preserved_tracks = 0
         for player in self.players.copy().values():
-            await asyncio.sleep(3)
             try:
                 if player._voice_state:
                     await player._dispatch_voice_update(player._voice_state)
 
                 if player.current:
-                    await player.play(track=player.current, start=min(player._last_position, player.current.length))
-
+                    await player.play(
+                        track=player.current,
+                        start=min(player._last_position, player.current.length),
+                    )
                     if player.is_paused:
                         await player.set_pause(True)
-            except:
-                await player.teardown()
-            await asyncio.sleep(2)
+                recovered += 1
+            except Exception as e:
+                failed += 1
+                preserved_tracks += (1 if player.current else 0) + int(
+                    getattr(getattr(player, "queue", None), "count", 0) or 0
+                )
+                self._log_event(
+                    "warning", "playback_recovery_failed",
+                    guild=getattr(getattr(player, "guild", None), "id", "?"),
+                    error_kind=classify_node_error(e),
+                    detail=safe_error_detail(e),
+                )
+            await asyncio.sleep(0.5)
+
+        self._last_replay_at = time.monotonic()
+        self._log_event(
+            "info", "playback_recovery",
+            recovered=recovered, failed=failed, preserved_tracks=preserved_tracks,
+        )
 
     async def build_track(
         self,
@@ -1002,6 +1110,28 @@ class NodePool:
         return len(nodes) > 0
 
     @classmethod
+    def get_recovery_status(cls) -> str:
+        """Return a coarse status used for accurate user-facing messages.
+
+        Values: ``ready``, ``auth_failed``, ``reconnecting``, ``unavailable``.
+        No credentials or hostnames are exposed by this helper.
+        """
+        nodes = list(cls._nodes.values())
+        if cls.has_available_node():
+            return "ready"
+        if any(classify_node_error(getattr(n, "_last_error", "")) == "auth" for n in nodes):
+            return "auth_failed"
+        now = time.monotonic()
+        if any(
+            getattr(n, "_reconnecting", False)
+            or getattr(n, "_connecting", False)
+            or getattr(n, "_retry_after", 0.0) > now
+            for n in nodes
+        ):
+            return "reconnecting"
+        return "unavailable"
+
+    @classmethod
     def get_node(cls, *, identifier: str = None) -> Node:
         """Fetches a node from the node pool using it's identifier.
            If no identifier is provided, it will choose a node at random.
@@ -1169,6 +1299,16 @@ class NodePool:
             session=session, resume_key=resume_key, logger=logger
         )
 
-        await node.connect()
+        # Register before the handshake so concurrent callers reuse this node
+        # instead of creating a second socket for the same identifier.
         cls._nodes[node._identifier] = node
+        try:
+            await node.connect()
+        except BaseException:
+            # Keep rejected-credential nodes registered so the pool can report
+            # an accurate auth-failed status instead of a generic outage.
+            auth_failure = classify_node_error(getattr(node, "_last_error", "")) == "auth"
+            if not node.is_connected and not getattr(node, "_reconnecting", False) and not auth_failure:
+                cls._nodes.pop(node._identifier, None)
+            raise
         return node

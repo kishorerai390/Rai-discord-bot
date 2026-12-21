@@ -42,6 +42,7 @@ from function import (
 from voicelink import MongoDBHandler, LangHandler, Config
 from voicelink.views import SearchView, QueueView, LinkView, LyricsView, HelpView, JumpInView
 from voicelink.utils import format_ms, format_to_ms, truncate_string, dispatch_message, send_localized_message
+from voicelink.node_status import NODE_AUTH_FAILED, NODE_RECONNECTING, NODE_UNAVAILABLE, pending_playback
 
 
 _recent_playlist_announcements: Dict[tuple, float] = {}
@@ -226,6 +227,13 @@ class Basic(commands.Cog):
 
         try:
             player = await voicelink.connect_channel(ctx, target_channel)
+            if not voicelink.NodePool.has_available_node():
+                # Voice handshake succeeded, but no audio node is healthy yet.
+                return await dispatch_message(
+                    ctx,
+                    f"⚠️ Connected to {player.channel.mention}, but {NODE_RECONNECTING}",
+                    ephemeral=True,
+                )
             await send_localized_message(ctx, "voice.connection.connect", player.channel)
         except discord.errors.ClientException as exc:
             guild = ctx.guild
@@ -254,6 +262,12 @@ class Basic(commands.Cog):
                 # Retry exactly once; never loop or destroy a confirmed live connection.
                 try:
                     player = await voicelink.connect_channel(ctx, target_channel)
+                    if not voicelink.NodePool.has_available_node():
+                        return await dispatch_message(
+                            ctx,
+                            f"⚠️ Connected to {player.channel.mention}, but {NODE_RECONNECTING}",
+                            ephemeral=True,
+                        )
                     await send_localized_message(ctx, "voice.connection.connect", player.channel)
                 except Exception:
                     logger.exception(
@@ -294,6 +308,29 @@ class Basic(commands.Cog):
                 pass
             
         guild = ctx.guild
+
+        # Hold the request while the audio cluster is unhealthy instead of
+        # dropping it or creating a player with no node. The recovery watchdog
+        # enqueues it exactly once once a healthy node comes back.
+        if not voicelink.NodePool.has_available_node():
+            status = voicelink.NodePool.get_recovery_status()
+            if status == "auth_failed":
+                return await dispatch_message(ctx, NODE_AUTH_FAILED, ephemeral=True)
+            status_message = NODE_RECONNECTING if status == "reconnecting" else NODE_UNAVAILABLE
+            saved = pending_playback.add(
+                guild_id=guild.id,
+                requester_id=ctx.author.id,
+                query=query,
+                start=start,
+                end=end,
+            )
+            detail = (
+                "Your song is saved and will be queued automatically once the audio server is ready."
+                if saved
+                else "Your song is already waiting for the audio server to recover."
+            )
+            return await dispatch_message(ctx, f"{status_message} {detail}", ephemeral=True)
+
         bot_member = guild.me
         actual_voice_channel = getattr(getattr(bot_member, "voice", None), "channel", None)
         player: voicelink.Player = guild.voice_client
