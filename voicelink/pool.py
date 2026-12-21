@@ -177,6 +177,10 @@ class Node:
         self._reconnect_attempts: int = 0
         self._last_error: str = ""
         self._last_replay_at: float = 0.0
+        # Lavalink v4 marks a websocket handshake that resumed an existing
+        # session with ``resumed: true``; in that case audio is already
+        # restored and replaying it would restart/cut the current song.
+        self._resumed: bool = False
 
         user_id = str(bot.user.id) if (bot and bot.user) else str(getattr(bot, "client_id", 0) or os.getenv("CLIENT_ID", "1556676516274905218"))
         self._headers: Dict[str, str] = {
@@ -430,6 +434,7 @@ class Node:
 
         if op == "ready":
             self._session_id = data.get("sessionId")
+            self._resumed = bool(data.get("resumed"))
             # The WebSocket handshake alone is not enough to restore a node:
             # require a successful REST stats probe before node selection.
             if self._session_id:
@@ -522,6 +527,7 @@ class Node:
         if self._available and self.is_connected:
             self._logger.info(f"Node [{self._identifier}] already connected.")
             return self
+        self._resumed = False
         if self._websocket and self._websocket.closed:
             self._available = False
 
@@ -629,7 +635,7 @@ class Node:
             self._connecting = False
 
         if self.players:
-            await self.reconnect()
+            await self.reconnect(force=True)
 
         return self
 
@@ -654,13 +660,27 @@ class Node:
         self._logger.info(f"Node [{self._identifier}] is disconnected!")
         self._log_event("info", "node_disconnected", reason="explicit disconnect")
 
-    async def reconnect(self) -> None:
+    async def reconnect(self, *, force: bool = False) -> None:
         """Replay active playback after a node/WebSocket recovery.
 
         Player sessions, the current track and the queue are preserved. A
         failed replay is logged but never tears the player down: the queue
         stays available for the next recovery attempt or an explicit retry.
+
+        ``force`` is used after a real socket reconnect. Passive health flaps
+        must not replay a track that is already playing, or the song cuts.
         """
+        if getattr(self, "_resumed", False):
+            # Lavalink already restored the session; replaying would restart
+            # the current song from its last position and sound like a break.
+            self._last_replay_at = time.monotonic()
+            self._log_event(
+                "info", "playback_recovery",
+                recovered=len(self._players), failed=0,
+                preserved_tracks=0, skipped_reason="session_resumed",
+            )
+            return
+
         for _ in range(20):
             if self.is_connected and self.is_healthy:
                 break
@@ -668,8 +688,17 @@ class Node:
 
         recovered = 0
         failed = 0
+        skipped = 0
         preserved_tracks = 0
         for player in self.players.copy().values():
+            if (
+                not force
+                and getattr(player, "is_playing", False)
+                and getattr(player, "_lavalink_connected", True)
+            ):
+                # Still receiving playerUpdate from Lavalink: do not touch it.
+                skipped += 1
+                continue
             try:
                 if player._voice_state:
                     await player._dispatch_voice_update(player._voice_state)
@@ -698,7 +727,8 @@ class Node:
         self._last_replay_at = time.monotonic()
         self._log_event(
             "info", "playback_recovery",
-            recovered=recovered, failed=failed, preserved_tracks=preserved_tracks,
+            recovered=recovered, failed=failed, skipped=skipped,
+            preserved_tracks=preserved_tracks,
         )
 
     async def build_track(
