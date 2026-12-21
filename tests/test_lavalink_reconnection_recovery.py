@@ -59,6 +59,7 @@ class _FakePlayer:
         self._voice_state = {}
         self.is_paused = False
         self.is_playing = playing
+        self._lavalink_connected = True
         self.node = None
         self.context = MagicMock()
         self.play = AsyncMock(side_effect=NodeNotAvailable("node is unavailable"))
@@ -283,6 +284,7 @@ async def test_recovery_after_reconnection_replays_pending_play_once():
     listeners.bot = MagicMock()
     listeners.bot.get_guild.return_value = MagicMock()
     listeners.bot.get_guild.return_value.get_member.return_value = MagicMock()
+    listeners._node_recovery_notified_at = {}
 
     with patch(
         "voicelink.utils.dispatch_message", new_callable=AsyncMock
@@ -294,3 +296,67 @@ async def test_recovery_after_reconnection_replays_pending_play_once():
     assert pending_playback.size() == 0
     assert dispatch.call_args.args[1] == NODE_RECOVERED
     pending_playback.clear_guild(4242)
+
+
+@pytest.mark.asyncio
+async def test_resumed_lavalink_session_does_not_restart_the_song(monkeypatch):
+    node = _make_node()
+    node._available = True
+    node._session_id = "session-1"
+    node.is_healthy = True
+    node._resumed = True
+    player = _FakePlayer(playing=True)
+    node._players[player.guild.id] = player
+
+    async def fake_sleep(seconds):
+        return None
+
+    monkeypatch.setattr("voicelink.pool.asyncio.sleep", fake_sleep)
+    await node.reconnect(force=True)
+
+    player.play.assert_not_awaited()
+    assert any(
+        "skipped_reason=session_resumed" in str(c)
+        for c in node._logger.info.call_args_list
+    )
+
+
+@pytest.mark.asyncio
+async def test_health_flap_does_not_replay_an_actively_playing_song(monkeypatch):
+    node = _make_node()
+    node._available = True
+    node._session_id = "session-1"
+    node.is_healthy = True
+    player = _FakePlayer(playing=True)
+    node._players[player.guild.id] = player
+
+    async def fake_sleep(seconds):
+        return None
+
+    monkeypatch.setattr("voicelink.pool.asyncio.sleep", fake_sleep)
+    await node.reconnect()
+
+    player.play.assert_not_awaited()
+    assert any(
+        "event=playback_recovery" in str(c) and "skipped=1" in str(c)
+        for c in node._logger.info.call_args_list
+    )
+
+
+@pytest.mark.asyncio
+async def test_node_recovery_skips_replay_when_song_is_still_healthy():
+    node = _make_node()
+    node.is_healthy = True
+    player = _FakePlayer(playing=True)
+    player.node = node
+    node._players[player.guild.id] = player
+    node.reconnect = AsyncMock()
+
+    listeners = Listeners.__new__(Listeners)
+    listeners.bot = MagicMock()
+    listeners._node_recovery_notified_at = {}
+
+    with patch("voicelink.utils.dispatch_message", new_callable=AsyncMock):
+        await listeners._on_node_recovered(node)
+
+    node.reconnect.assert_not_awaited()

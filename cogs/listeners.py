@@ -171,6 +171,7 @@ class Listeners(commands.Cog):
         self._node_connecting: set[str] = set()
         self._node_retry_after: dict[str, float] = {}
         self._node_health_state: dict[str, bool] = {}
+        self._node_recovery_notified_at: dict[str, float] = {}
         self._last_render_keepalive: float = 0.0
         self._last_session_save: float = 0.0
 
@@ -320,12 +321,24 @@ class Listeners(commands.Cog):
         """Restore playback and replay ``/play`` requests held during an outage."""
         ident = getattr(node, "_identifier", "LAVALINK")
         try:
-            # Node.connect() replays active players when the socket comes back.
-            # Skip a second replay when that path already ran moments ago.
-            if time.monotonic() - getattr(node, "_last_replay_at", 0.0) > 60.0:
+            # Node.connect() already replays after a real socket recovery.
+            # A mere /stats health flap must never restart a healthy song.
+            players = list(getattr(node, "_players", {}).values())
+            needs_replay = any(
+                player is not None and (
+                    not getattr(player, "is_playing", False)
+                    or not getattr(player, "_lavalink_connected", True)
+                )
+                for player in players
+            )
+            if needs_replay and time.monotonic() - getattr(node, "_last_replay_at", 0.0) > 60.0:
                 await node.reconnect()
 
             from voicelink.utils import dispatch_message, format_to_ms
+
+            notified = getattr(self, "_node_recovery_notified_at", None)
+            if notified is None:
+                notified = self._node_recovery_notified_at = {}
 
             guild_ids = {int(g) for g in pending_playback.guild_ids()}
             guild_ids.update(int(g) for g in getattr(node, "_players", {}))
@@ -338,7 +351,12 @@ class Listeners(commands.Cog):
                     continue
 
                 context = getattr(player, "context", None)
-                if context is not None:
+                now = time.monotonic()
+                if (
+                    context is not None
+                    and now - notified.get(ident, 0.0) > 120.0
+                ):
+                    notified[ident] = now
                     try:
                         await dispatch_message(context, NODE_RECOVERED)
                     except Exception:
