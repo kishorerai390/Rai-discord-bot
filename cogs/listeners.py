@@ -36,6 +36,12 @@ from discord.ext import commands
 
 from voicelink import MongoDBHandler, Config
 from voicelink.utils import TempCtx
+from voicelink.node_status import (
+    NODE_RECOVERED,
+    classify_node_error,
+    pending_playback,
+    safe_error_detail,
+)
 
 
 _RECOVERY_NOISE_WORDS = {
@@ -164,6 +170,7 @@ class Listeners(commands.Cog):
         self._node_auth_failures: set[str] = set()
         self._node_connecting: set[str] = set()
         self._node_retry_after: dict[str, float] = {}
+        self._node_health_state: dict[str, bool] = {}
         self._last_render_keepalive: float = 0.0
         self._last_session_save: float = 0.0
 
@@ -177,9 +184,19 @@ class Listeners(commands.Cog):
             ident = n.get("identifier")
             if ident in self._node_auth_failures:
                 continue
+            if ident in self._node_connecting or time.time() < self._node_retry_after.get(ident, 0.0):
+                continue
             node = self.voicelink._nodes.get(ident)
-            if not node or not node.is_connected:
-                self.bot.loop.create_task(self._connect_node(n))
+            if node and (
+                node.is_connected
+                or getattr(node, "_connecting", False)
+                or getattr(node, "_reconnecting", False)
+            ):
+                continue
+            func.logger.info(
+                f"[Lavalink] event=reconnection_started node={ident} reason=preflight_check"
+            )
+            self.bot.loop.create_task(self._connect_node(n))
 
     async def self_healing_watchdog(self) -> None:
         """Periodic background self-healing monitor for audio nodes and stalled queues."""
@@ -235,6 +252,21 @@ class Listeners(commands.Cog):
                             self.bot.loop.create_task(self._connect_node(conf))
                         else:
                             self.bot.loop.create_task(self._connect_orphaned_node(node))
+
+                # 2b. Recovery transition: a node that was down is healthy again.
+                for ident, node in list(self.voicelink._nodes.items()):
+                    healthy = bool(node.is_connected and getattr(node, "is_healthy", False))
+                    was_healthy = self._node_health_state.get(ident)
+                    self._node_health_state[ident] = healthy
+                    # A cold start can become healthy before the first watchdog
+                    # tick; still drain requests saved during that window.
+                    recovering = was_healthy is False or (
+                        was_healthy is None and pending_playback.size() > 0
+                    )
+                    if healthy and recovering:
+                        func.logger.info(f"[Lavalink] event=node_recovered node={ident}")
+                        self.bot.loop.create_task(self._on_node_recovered(node))
+
                 # 3. Render free-tier Lavalink keep-alive ping every 10 minutes
                 now_ts = time.time()
                 if now_ts - getattr(self, "_last_render_keepalive", 0.0) >= 600:
@@ -276,10 +308,73 @@ class Listeners(commands.Cog):
         try:
             await node.connect()
         except Exception as e:
-            func.logger.warning(f'Node [{ident}] orphaned reconnection failed: {e}')
+            func.logger.warning(
+                f"[Lavalink] event=reconnection_failed node={ident} "
+                f"reason=orphan detail={safe_error_detail(e)}"
+            )
             error_text = str(e).lower()
             if "429" in error_text or "rate-limited" in error_text or "too many requests" in error_text:
                 self._node_retry_after[ident] = time.time() + 120.0
+
+    async def _on_node_recovered(self, node) -> None:
+        """Restore playback and replay ``/play`` requests held during an outage."""
+        ident = getattr(node, "_identifier", "LAVALINK")
+        try:
+            # Node.connect() replays active players when the socket comes back.
+            # Skip a second replay when that path already ran moments ago.
+            if time.monotonic() - getattr(node, "_last_replay_at", 0.0) > 60.0:
+                await node.reconnect()
+
+            from voicelink.utils import dispatch_message, format_to_ms
+
+            guild_ids = {int(g) for g in pending_playback.guild_ids()}
+            guild_ids.update(int(g) for g in getattr(node, "_players", {}))
+            for guild_id in guild_ids:
+                player = getattr(node, "_players", {}).get(guild_id)
+                if player is None:
+                    guild = self.bot.get_guild(guild_id)
+                    player = getattr(guild, "voice_client", None) if guild else None
+                if player is None or getattr(player, "node", None) is not node:
+                    continue
+
+                context = getattr(player, "context", None)
+                if context is not None:
+                    try:
+                        await dispatch_message(context, NODE_RECOVERED)
+                    except Exception:
+                        pass
+
+                # drain() removes entries first, so a retry cannot enqueue twice.
+                for entry in pending_playback.drain(guild_id):
+                    try:
+                        guild = self.bot.get_guild(guild_id)
+                        requester = guild.get_member(entry.requester_id) if guild else None
+                        tracks = await player.get_tracks(entry.query, requester=requester)
+                        if not tracks:
+                            continue
+                        if hasattr(tracks, "tracks"):
+                            tracks = tracks.tracks
+                        await player.add_track(
+                            tracks[0],
+                            start_time=format_to_ms(entry.start),
+                            end_time=format_to_ms(entry.end),
+                        )
+                        if not player.is_playing and not player.current:
+                            await player.do_next()
+                    except Exception as exc:
+                        func.logger.warning(
+                            f"[Recovery] Could not restore queued request in guild "
+                            f"{guild_id}: {safe_error_detail(exc)}"
+                        )
+            func.logger.info(
+                f"[Lavalink] event=playback_recovery node={ident} "
+                f"pending={pending_playback.size()}"
+            )
+        except Exception as exc:
+            func.logger.warning(
+                f"[Lavalink] event=playback_recovery_failed node={ident} "
+                f"detail={safe_error_detail(exc)}"
+            )
 
     async def _connect_node(self, n: dict) -> None:
         ident = n.get("identifier", "LAVALINK")
@@ -292,24 +387,32 @@ class Listeners(commands.Cog):
             return
 
         self._node_connecting.add(ident)
+        func.logger.info(f"[Lavalink] event=reconnection_started node={ident} reason=watchdog")
         for attempt in range(1, 11):
             try:
                 await self.voicelink.create_node(bot=self.bot, **n)
                 connected_node = self.voicelink._nodes.get(ident)
                 if connected_node is not None and connected_node.is_connected:
-                    func.logger.info(f'Node [{ident}] is connected!')
+                    self._node_health_state[ident] = True
+                    func.logger.info(
+                        f"[Lavalink] event=node_connected node={ident} attempt={attempt}"
+                    )
                 else:
                     func.logger.debug(f'Node [{ident}] connection already in progress.')
                 break
             except Exception as e:
                 error_text = str(e).lower()
+                error_kind = classify_node_error(e)
+                detail = safe_error_detail(e)
                 # Authentication failures are configuration errors, not transient outages.
                 # Stop retrying immediately so a bad password cannot hammer the node.
-                if any(marker in error_text for marker in ("invalid password", "unauthorized", "authentication failed", "http 401", "status code 401")):
+                if error_kind == "auth":
                     self._node_auth_failures.add(ident)
+                    self._node_health_state[ident] = False
                     func.logger.error(
-                        f'Node [{ident}] authentication failed; retries disabled for this process. '
-                        'Check the node password/authorization in the deployment environment.'
+                        f"[Lavalink] event=authentication_failed node={ident} "
+                        f"attempt={attempt} detail=credentials rejected; "
+                        "retries disabled for this process"
                     )
                     break
                 if "429" in error_text or "rate-limited" in error_text:
@@ -322,11 +425,11 @@ class Listeners(commands.Cog):
                     or ("upstream" in error_text and "error" in error_text)
                 ):
                     self._node_retry_after[ident] = time.time() + 120
-                    func.logger.warning(f"Node [{ident}] upstream returned a server error; backing off retries for 2m: {e}")
+                    func.logger.warning(f"Node [{ident}] upstream returned a server error; backing off retries for 2m: {detail}")
                     break
                 if "http 404" in error_text or "handshake failed: http 404" in error_text:
                     self._node_retry_after[ident] = time.time() + 300
-                    func.logger.warning(f"Node [{ident}] returned HTTP 404 on handshake; backing off retries for 5m. {e}")
+                    func.logger.warning(f"Node [{ident}] returned HTTP 404 on handshake; backing off retries for 5m. {detail}")
                     break
                 if any(marker in error_text for marker in (
                     "http 500", "http 502", "http 503", "http 504",
@@ -348,7 +451,10 @@ class Listeners(commands.Cog):
                     )
                     break
                 if attempt >= 10:
-                    func.logger.warning(f'Node [{ident}] connection failed (will retry in watchdog): {e}')
+                    func.logger.warning(
+                        f"[Lavalink] event=reconnection_failed node={ident} "
+                        f"attempt={attempt} kind={error_kind} detail={detail}"
+                    )
                 else:
                     await asyncio.sleep(0.5)
         self._node_connecting.discard(ident)
