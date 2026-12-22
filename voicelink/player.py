@@ -250,6 +250,11 @@ async def connect_channel(ctx: Union[commands.Context, Interaction], channel: Vo
 
             bot.loop.create_task(listeners_cog.ensure_nodes_connected())
 
+        # Wake any sleeping Render-hosted node immediately on a play request.
+        if listeners_cog and hasattr(listeners_cog, "_ping_render_nodes"):
+
+            bot.loop.create_task(listeners_cog._ping_render_nodes(Config().nodes))
+
 
 
         # Allow connecting node up to 4 seconds to complete handshake
@@ -1084,6 +1089,28 @@ class Player(VoiceProtocol):
         if self._current and not self._lavalink_connected:
             self._disconnected_update_streak = getattr(self, "_disconnected_update_streak", 0) + 1
             streak = self._disconnected_update_streak
+            if streak in (3, 15) and getattr(self, "_node", None) is not None:
+                node = self._node
+                node._voice_drop_events = int(getattr(node, "_voice_drop_events", 0) or 0) + 1
+                node._last_voice_drop_ts = time.time()
+                # Auto-quarantine a consistently voice-degraded node when an
+                # alternate is available, so other players stop landing on it.
+                if streak == 15:
+                    alternates = [
+                        n for n in NodePool._nodes.values()
+                        if n is not node
+                        and getattr(n, "_available", False)
+                        and getattr(n, "is_connected", False)
+                        and getattr(n, "is_healthy", True)
+                        and not NodePool._is_voice_quarantined(n)
+                    ]
+                    if alternates:
+                        node.is_healthy = False
+                        node._voice_quarantine_until = time.time() + 90.0
+                        self._logger.warning(
+                            f"[VoiceAuto] Quarantined node [{getattr(node, '_identifier', '?')}] "
+                            f"for 90s after guild {self.guild.id} voice-drop streak={streak}."
+                        )
             if discord_connected and not self._paused and streak in (3, 15):
                 self._logger.warning(
                     f"[Voice] Lavalink playerUpdate in guild {self.guild.id} on node [{getattr(self._node, '_identifier', '?')}] reports connected=False (pos={self._last_position}, ping={self._ping}, streak={streak})"
