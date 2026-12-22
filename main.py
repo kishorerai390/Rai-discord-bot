@@ -1190,6 +1190,30 @@ class Rem(commands.Bot):
                 return await message.channel.send("I don't have a bot prefix set.")
             return await message.channel.send(f"My prefix is `{prefix}`")
 
+        # "@Rem play" with no song recalls the previous session and replays its song/queue.
+        mention_tokens = (f"<@{self.user.id}>", f"<@!{self.user.id}>")
+        if any(token in stripped_content for token in mention_tokens) and not message.mention_everyone:
+            cleaned = stripped_content
+            for token in mention_tokens:
+                cleaned = cleaned.replace(token, "")
+            request = " ".join(cleaned.split()).strip(" !.,?").lower()
+            if request in (
+                "play", "p", "play song", "play music", "play again",
+                "play last", "play previous", "play last song", "play previous song",
+            ):
+                author_vc = getattr(getattr(message.author, "voice", None), "channel", None)
+                if author_vc is None:
+                    return await message.channel.send(
+                        "Join a voice channel first, then mention me with `play` to restore your last session."
+                    )
+                ctx = await self.get_context(message)
+                listeners = self.get_cog("Listeners")
+                if listeners and hasattr(listeners, "recall_last_session") and await listeners.recall_last_session(ctx, author_vc):
+                    return
+                return await message.channel.send(
+                    "No previous session or playback history found. Use `/play <song>` to start music."
+                )
+
         # Fetch guild settings and check if the mesage is in the music request channel
         try:
             settings = await MongoDBHandler.get_settings(message.guild.id)

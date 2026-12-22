@@ -516,6 +516,97 @@ class Listeners(commands.Cog):
         except Exception as e:
             func.logger.debug(f"[24/7 Resume] Failed to save session snapshot: {e}")
 
+    async def recall_last_session(self, ctx, target_channel) -> bool:
+        """Replay the previous session's active song/queue when mentioned with 'play'.
+
+        Uses ``last-session.json`` first (active track + queue), falling back to
+        the guild's playback history. Never duplicates an already-playing queue.
+        """
+        guild = target_channel.guild
+        try:
+            player = guild.voice_client
+            if player and getattr(player, "channel", None) == target_channel and player.is_playing:
+                return True
+
+            if player is None or getattr(player, "channel", None) != target_channel:
+                player = await voicelink.connect_channel(ctx, target_channel)
+            if player is None:
+                return False
+            player.context = ctx
+
+            sessions = func.open_json(Config.LAST_SESSION_FILE_DIR) or []
+            if isinstance(sessions, dict):
+                sessions = [sessions]
+            snapshot = next(
+                (
+                    s for s in sessions
+                    if int(s.get("guild_id") or 0) == guild.id
+                    or int(s.get("channel_id") or 0) == target_channel.id
+                ),
+                None,
+            )
+
+            restored = 0
+            if snapshot and not player.current and player.queue.is_empty:
+                track_ids = []
+                if snapshot.get("current_track_id"):
+                    track_ids.append(snapshot["current_track_id"])
+                for track_data in (snapshot.get("queue") or {}).get("tracks", []):
+                    tid = track_data.get("track_id")
+                    if tid and tid not in track_ids:
+                        track_ids.append(tid)
+
+                requester = guild.get_member(snapshot.get("dj")) or ctx.author
+                for tid in track_ids:
+                    try:
+                        decoded = voicelink.Track.decode(tid)
+                        player.queue._queue.append(
+                            voicelink.Track(track_id=tid, info=decoded, requester=requester)
+                        )
+                        restored += 1
+                    except Exception:
+                        continue
+                player.queue._position = -1
+                if "volume" in snapshot:
+                    try:
+                        await player.set_volume(max(0, min(150, int(snapshot["volume"]))))
+                    except Exception:
+                        pass
+
+            if player.queue.is_empty:
+                # Fallback: most recently played song in guild history.
+                from music_bot.database.db import MusicDatabase, MUSIC_DATABASE_PATH
+                from pathlib import Path
+                history = await MusicDatabase(Path(MUSIC_DATABASE_PATH)).get_history(guild.id, limit=1)
+                if not history:
+                    return False
+                entry = history[0]
+                query = entry.get("url") or f"ytmsearch:{entry.get('title', '')} {entry.get('artist', '')}".strip()
+                tracks = await player.get_tracks(query, requester=ctx.author)
+                if not tracks:
+                    return False
+                if hasattr(tracks, "tracks"):
+                    tracks = tracks.tracks
+                await player.add_track(tracks[0])
+                restored = 1
+
+            await player.do_next()
+            if snapshot and snapshot.get("is_paused"):
+                await player.set_pause(True, ctx.author)
+            if snapshot and snapshot.get("position"):
+                try:
+                    await player.seek(int(snapshot["position"]), ctx.author)
+                except Exception:
+                    pass
+            func.logger.info(
+                f"[SessionRecall] Guild {guild.id}: restored {restored} track(s) "
+                f"from {'last-session.json' if snapshot else 'playback history'}."
+            )
+            return True
+        except Exception as exc:
+            func.logger.warning(f"[SessionRecall] Failed to recall session in guild {guild.id}: {exc}")
+            return False
+
     async def restore_last_session_players(self) -> None:
         """Re-establish connections for players from the last session."""
         await self.bot.wait_until_ready()
