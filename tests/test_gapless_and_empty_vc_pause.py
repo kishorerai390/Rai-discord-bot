@@ -106,6 +106,70 @@ async def test_auto_resume_when_a_human_returns():
 
 
 @pytest.mark.asyncio
+async def test_leave_then_rejoin_pauses_and_resumes_the_song():
+    listeners = _listeners()
+    bot_member = SimpleNamespace(bot=True, voice=SimpleNamespace(self_deaf=True))
+    human = SimpleNamespace(bot=False, id=777)
+    human.guild = SimpleNamespace(id=42)
+
+    player = MagicMock()
+    player.is_playing = True
+    player._paused = False
+    player._paused_by_empty_vc = False
+    player.channel.id = 88
+    player.channel.members = [bot_member]
+    player.guild.id = 42
+    player.settings = {}
+    player.is_ipc_connected = False
+    player.ducking_enabled = False
+    player.dj = human
+    player.set_pause = AsyncMock()
+    human.guild.voice_client = player
+
+    # Last human leaves -> auto-pause.
+    before_join = SimpleNamespace(channel=SimpleNamespace(id=88))
+    left = SimpleNamespace(channel=None)
+    await listeners.on_voice_state_update(human, before_join, left)
+    assert player.set_pause.await_count == 1
+    assert player.set_pause.call_args.args[0] is True
+    assert player._paused_by_empty_vc is True
+
+    # Human returns -> resume the paused song.
+    listeners._jumpin_cooldowns[(42, 777)] = time.time()
+    player.channel.members = [human]
+    await listeners.on_voice_state_update(human, left, before_join)
+    assert player.set_pause.await_count == 2
+    assert player.set_pause.call_args.args[0] is False
+    assert player._paused_by_empty_vc is False
+
+
+@pytest.mark.asyncio
+async def test_manual_pause_is_not_overridden_when_someone_joins():
+    listeners = _listeners()
+    human = SimpleNamespace(bot=False, id=777)
+    human.guild = SimpleNamespace(id=42)
+
+    player = MagicMock()
+    player.channel.id = 88
+    player.channel.members = [human]
+    player.guild.id = 42
+    player.settings = {}
+    player.is_paused = True
+    player._paused_by_empty_vc = False
+    player.is_ipc_connected = False
+    player.dj = human
+    player.set_pause = AsyncMock()
+    human.guild.voice_client = player
+    listeners._jumpin_cooldowns[(42, 777)] = time.time()
+
+    await listeners.on_voice_state_update(
+        human, SimpleNamespace(channel=None), SimpleNamespace(channel=SimpleNamespace(id=88))
+    )
+
+    player.set_pause.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_explicit_set_pause_clears_empty_vc_flag():
     player = voicelink.Player.__new__(voicelink.Player)
     player._paused = True
