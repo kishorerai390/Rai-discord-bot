@@ -1458,7 +1458,24 @@ class Player(VoiceProtocol):
 
                 track = self.queue.get()
 
-
+                # Pre-play node health gate: if the current node has recent voice drops,
+                # try to switch to a healthier node from the pool before starting playback.
+                if getattr(self, "_node", None) is not None:
+                    node = self._node
+                    last_drop = float(getattr(node, "_last_voice_drop_ts", 0.0) or 0.0)
+                    if (time.time() - last_drop) < 120.0 and getattr(node, "_voice_drop_events", 0) >= 2:
+                        # Attempt failover to a node with zero recent voice drops
+                        from voicelink.pool import NodePool
+                        better = NodePool.get_best_node(algorithm=NodeAlgorithm.latency)
+                        if better is not None and better._identifier != getattr(node, "_identifier", None):
+                            self._logger.warning(
+                                f"[PrePlayGate] Node [{getattr(node, '_identifier', '?')}] has recent voice drops "
+                                f"(events={getattr(node, '_voice_drop_events', 0)}, age={int(time.time() - last_drop)}s); "
+                                f"switching to [{getattr(better, '_identifier', '?')}]"
+                            )
+                            self._node = better
+                            # Reset the track's node reference so the PATCH goes to the new node
+                            track._node = better
 
                 if not track:
 

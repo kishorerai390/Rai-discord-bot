@@ -1946,7 +1946,7 @@ class Basic(commands.Cog):
     @commands.hybrid_command(name="nodehealth", aliases=["nodes"])
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def nodehealth(self, ctx: commands.Context) -> None:
-        """Display Lavalink node connection status, latency, and active players."""
+        """Display Lavalink node connection status, latency, active players, and voice-drop health stats."""
         nodes = list(getattr(voicelink.NodePool, "_nodes", {}).values())
         if not nodes:
             return await dispatch_message(ctx, "⚠️ No Lavalink nodes are currently registered.", ephemeral=True)
@@ -1962,7 +1962,19 @@ class Basic(commands.Cog):
             lat_text = f"{latency:.0f}ms" if isinstance(latency, (int, float)) else "n/a"
             players_count = len(getattr(node, "_players", {}) or {})
             status_icon = "🟢" if (connected and healthy) else ("🟡" if connected else "🔴")
-            lines.append(f"{status_icon} **{ident}** — Latency: `{lat_text}` • Players: `{players_count}`")
+
+            # Voice-drop health telemetry
+            voice_drop_events = int(getattr(node, "_voice_drop_events", 0) or 0)
+            last_voice_drop_ts = float(getattr(node, "_last_voice_drop_ts", 0.0) or 0.0)
+            quarantine_until = getattr(node, "_voice_quarantine_until", None)
+            is_quarantined = quarantine_until is not None and quarantine_until > time.time() if isinstance(quarantine_until, (int, float)) else False
+            quarantine_text = f" • quarantined" if is_quarantined else ""
+            decay_penalty = min(voice_drop_events, 10) * 5000.0 if (time.time() - last_voice_drop_ts) < 120.0 else 0.0
+
+            lines.append(
+                f"{status_icon} **{ident}** — Latency: `{lat_text}` • Players: `{players_count}`"
+                f"{quarantine_text} • Voice-drops: {voice_drop_events}{' (recent)' if decay_penalty > 0 else ''}"
+            )
 
         embed = discord.Embed(
             title="🛰️ Lavalink Node Health",

@@ -288,6 +288,66 @@ class JumpInView(ui.View):
             )
         await interaction.response.send_modal(JumpInSearchModal(bot=self.bot, member=self.member, selected_vc=target_vc))
 
+    @ui.button(label="Resume Last", style=discord.ButtonStyle.success, emoji="⏎", row=1)
+    async def resume_last_btn(self, interaction: discord.Interaction, button: ui.Button):
+        if not self._is_authorized(interaction):
+            return await interaction.response.send_message(f"❌ This Jump In menu is for {self.member.mention}", ephemeral=True)
+
+        guild = interaction.guild
+        player: voicelink.Player = getattr(guild, "voice_client", None) if guild else None
+
+        # 1. Try last-session.json / playback history recall
+        last_track = None
+        try:
+            from cogs.listeners import Listeners
+            lcog = self.bot.get_cog("Listeners")
+            if lcog:
+                last_track = lcog.recall_last_session(player)
+        except Exception:
+            pass
+
+        if not last_track and hasattr(player, "queue") and hasattr(player.queue, "history") and player.queue.history:
+            last_track = player.queue.history[-1]
+
+        if not last_track:
+            return await interaction.followup.send(
+                "ℹ️ No previous track found in session history. Click **Search for song** to pick a track!",
+                ephemeral=True,
+            )
+
+        track_identifier = (
+            last_track.get("identifier")
+            if isinstance(last_track, dict)
+            else getattr(last_track, "identifier", None)
+        ) or (
+            last_track.get("uri")
+            if isinstance(last_track, dict)
+            else getattr(last_track, "uri", None)
+        ) or (
+            last_track.get("title")
+            if isinstance(last_track, dict)
+            else getattr(last_track, "title", None)
+        )
+
+        if not track_identifier:
+            return await interaction.followup.send("ℹ️ Could not identify the last track.", ephemeral=True)
+
+        try:
+            tracks = await player.get_tracks(track_identifier, requester=interaction.user)
+            if not tracks:
+                return await interaction.followup.send("❌ Could not reload the last track.", ephemeral=True)
+            track = tracks[0] if isinstance(tracks, list) else tracks.tracks[0]
+            await player.add_track(track)
+            if not player.is_playing:
+                await player.do_next()
+            return await interaction.followup.send(
+                f"▶️ Resumed last track: **{track.title}**!",
+                ephemeral=True,
+            )
+        except Exception as e:
+            logger.warning(f"Failed to resume last track: {e}")
+            return await interaction.followup.send("❌ Failed to resume last track.", ephemeral=True)
+
     @ui.button(label="Mute Notification", style=discord.ButtonStyle.secondary, emoji="🔕", row=0)
     async def notifications_off_btn(self, interaction: discord.Interaction, button: ui.Button):
         if not self._is_authorized(interaction):

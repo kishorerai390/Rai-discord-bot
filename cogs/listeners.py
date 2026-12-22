@@ -268,9 +268,33 @@ class Listeners(commands.Cog):
                         func.logger.info(f"[Lavalink] event=node_recovered node={ident}")
                         self.bot.loop.create_task(self._on_node_recovered(node))
 
-                # 3. Render free-tier Lavalink keep-alive ping every 10 minutes
+                # 2c. Accurate voice-channel status while audio recovers.
+                for guild in self.bot.guilds:
+                    player = getattr(guild, "voice_client", None)
+                    if player and getattr(player, "channel", None) and getattr(player, "current", None):
+                        node = getattr(player, "node", None)
+                        degrading = (
+                            node is None
+                            or not getattr(node, "is_healthy", True)
+                            or getattr(player, "_lavalink_connected", True) is False
+                        )
+                        if degrading and not getattr(player, "_recovery_status_set", False):
+                            player._recovery_status_set = True
+                            self.bot.loop.create_task(
+                                self._set_voice_status(player, "⚠️ Recovering audio…")
+                            )
+                        elif not degrading and getattr(player, "_recovery_status_set", False):
+                            player._recovery_status_set = False
+                            self.bot.loop.create_task(self._set_voice_status(player, ""))
+
+                # 3. Adaptive Render keep-alive: 60s while music plays, 150s idle.
                 now_ts = time.time()
-                if now_ts - getattr(self, "_last_render_keepalive", 0.0) >= 600:
+                active_voice = any(
+                    bool(getattr(getattr(g, "voice_client", None), "is_playing", False))
+                    for g in self.bot.guilds
+                )
+                keepalive_interval = 60.0 if active_voice else 150.0
+                if now_ts - getattr(self, "_last_render_keepalive", 0.0) >= keepalive_interval:
                     self._last_render_keepalive = now_ts
                     self.bot.loop.create_task(self._ping_render_nodes(cfg_nodes))
 
@@ -282,6 +306,28 @@ class Listeners(commands.Cog):
                 func.logger.debug(f"[Watchdog] Monitor check error: {e}")
 
             await asyncio.sleep(15)
+
+    async def _set_voice_status(self, player, text: str) -> None:
+        """Safely update a voice channel's status text."""
+        try:
+            import discord
+            route = discord.http.Route("PUT", f"/channels/{player.channel.id}/voice-status")
+            await self.bot.http.request(route, json={"status": text})
+        except Exception:
+            pass
+
+    def _schedule_session_snapshot(self) -> None:
+        """Throttled snapshot of the active session for later recall."""
+        now = time.time()
+        if now - float(getattr(self, "_last_track_snapshot_ts", 0.0) or 0.0) < 2.0:
+            return
+        self._last_track_snapshot_ts = now
+        try:
+            self.bot.loop.create_task(
+                asyncio.to_thread(self.save_last_session_players, prune_when_empty=False)
+            )
+        except Exception as exc:
+            func.logger.debug(f"[SessionSnapshot] Failed to schedule snapshot: {exc}")
 
     async def _ping_render_nodes(self, cfg_nodes: dict) -> None:
         """Keep Render-hosted Lavalink nodes warm to prevent free-tier cold-start timeouts."""
@@ -515,6 +561,35 @@ class Listeners(commands.Cog):
             os.replace(tmp_path, Config.LAST_SESSION_FILE_DIR)
         except Exception as e:
             func.logger.debug(f"[24/7 Resume] Failed to save session snapshot: {e}")
+
+    def recall_last_session(self, player: voicelink.Player) -> Optional[dict]:
+        """
+        Recall the last track from the saved session (last-session.json).
+        Returns a dict with track info, or None if no saved session.
+        Used by the JumpInView "Resume Last" button.
+        """
+        try:
+            import json
+            from cogs.listeners import Config
+            if not os.path.exists(Config.LAST_SESSION_FILE_DIR):
+                return None
+            players = func.open_json(Config.LAST_SESSION_FILE_DIR)
+            if not players:
+                return None
+            # Return the first (most recent) player's active track
+            first = players[0]
+            queue = first.get("queue", {})
+            tracks = queue.get("tracks", [])
+            if not tracks:
+                return None
+            # Return the currently playing track (first in queue)
+            current = first.get("current", {})
+            if current:
+                return current
+            # Fall back to the most recent track in the queue
+            return tracks[0]
+        except Exception:
+            return None
 
     async def restore_last_session_players(self) -> None:
         """Re-establish connections for players from the last session."""
