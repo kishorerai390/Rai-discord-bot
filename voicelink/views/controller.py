@@ -862,6 +862,23 @@ class FiltersButton(ControlButton):
         view.add_item(Effects(self.player, {"label": "Select an audio filter..."}, row=0))
         await interaction.response.send_message("🎛️ **Choose an audio filter:**", view=view, ephemeral=True)
 
+class ReplayLast(ControlButton):
+    """Optional controller button that restores the previous session's song/queue."""
+
+    async def callback(self, interaction: discord.Interaction):
+        from voicelink.session_recall import recall_session_for_player
+
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+        restored = await recall_session_for_player(self.player, requester=interaction.user)
+        message = (
+            "✅ Previous session recalled. Music is ready!"
+            if restored
+            else "⚠️ No previous session found. Use `/play <song>` to start music."
+        )
+        await interaction.followup.send(message, ephemeral=True)
+
+
 BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "back": Back,
     "play-pause": PlayPause,
@@ -894,6 +911,7 @@ BUTTON_TYPE: Dict[str, Type[Union[ControlButton, ControlSelect]]] = {
     "queue": QueueButton,
     "grab": GrabButton,
     "filters": FiltersButton,
+    "replay-last": ReplayLast,
 }
 
 DEFAULT_BUTTONS = [

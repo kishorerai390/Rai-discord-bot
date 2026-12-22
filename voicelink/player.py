@@ -1084,6 +1084,10 @@ class Player(VoiceProtocol):
         if self._current and not self._lavalink_connected:
             self._disconnected_update_streak = getattr(self, "_disconnected_update_streak", 0) + 1
             streak = self._disconnected_update_streak
+            if streak in (2, 10) and getattr(self, "_node", None) is not None:
+                node = self._node
+                node._voice_drop_events = int(getattr(node, "_voice_drop_events", 0) or 0) + 1
+                node._last_voice_drop_ts = time.time()
             if discord_connected and not self._paused and streak in (3, 15):
                 self._logger.warning(
                     f"[Voice] Lavalink playerUpdate in guild {self.guild.id} on node [{getattr(self._node, '_identifier', '?')}] reports connected=False (pos={self._last_position}, ping={self._ping}, streak={streak})"
