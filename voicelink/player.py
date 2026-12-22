@@ -1084,7 +1084,7 @@ class Player(VoiceProtocol):
         if self._current and not self._lavalink_connected:
             self._disconnected_update_streak = getattr(self, "_disconnected_update_streak", 0) + 1
             streak = self._disconnected_update_streak
-            if discord_connected and not self._paused and streak in (3, 15):
+            if discord_connected and not self._paused and streak in (2, 10):
                 self._logger.warning(
                     f"[Voice] Lavalink playerUpdate in guild {self.guild.id} on node [{getattr(self._node, '_identifier', '?')}] reports connected=False (pos={self._last_position}, ping={self._ping}, streak={streak})"
                 )
@@ -1095,7 +1095,7 @@ class Player(VoiceProtocol):
             if (
                 discord_connected
                 and not self._paused
-                and streak == 3
+                and streak == 2
                 and not getattr(self, "_voice_failover_in_progress", False)
             ):
                 # Lightweight recovery: re-register existing voice session on the same node
@@ -1114,9 +1114,9 @@ class Player(VoiceProtocol):
             if (
                 discord_connected
                 and not self._paused
-                and streak >= 8
+                and streak >= 5
                 and not getattr(self, "_voice_failover_in_progress", False)
-                and (time.time() - getattr(self, "_last_voice_failover_ts", 0.0)) >= 30.0
+                and (time.time() - getattr(self, "_last_voice_failover_ts", 0.0)) >= 15.0
             ):
                 asyncio.create_task(self._failover_disconnected_node())
         else:
@@ -1205,6 +1205,13 @@ class Player(VoiceProtocol):
             )
             target_node = candidates[0]
             new_id = getattr(target_node, "_identifier", "?")
+
+            # Quarantine the voice-degraded node so sentinel health probes do
+            # not immediately migrate other players back onto it while it is
+            # still dropping Discord voice WebSockets.
+            if old_node is not None:
+                old_node.is_healthy = False
+                old_node._voice_quarantine_until = time.time() + 90.0
 
             try:
                 if getattr(old_node, "_session_id", None):
