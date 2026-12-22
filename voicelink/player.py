@@ -1486,10 +1486,12 @@ class Player(VoiceProtocol):
 
                     try:
                         # Volume Safety & Smart Volume Normalization (Feature 10)
+                        # Send the play PATCH first so the next song starts
+                        # without waiting on normalization network calls.
                         if self.volume <= 0:
                             await self.set_volume(80)
-                        await self._apply_smart_volume_normalization(track)
                         await self.play(track, start=track.position)
+                        asyncio.create_task(self._apply_smart_volume_normalization(track))
                         self._consecutive_play_failures = 0
                     except Exception as e:
                         if is_temporary_node_error(e):
@@ -3084,7 +3086,9 @@ class Player(VoiceProtocol):
     async def _fade_in_playback(self) -> None:
         """Feature 1: Smooth DJ deck fade-in over ~0.9s on new track start."""
         try:
-            if not self.settings.get("crossfade", True):
+            # Opt-in only: the old default dipped volume for ~0.6s on every
+            # track start, which sounded like a gap between songs.
+            if not self.settings.get("crossfade", False):
                 return
             target = int(self.volume or 88)
             if target < 25:
@@ -3326,7 +3330,8 @@ class Player(VoiceProtocol):
 
         """Sets the pause state of the currently playing track."""
 
-
+        # Any explicit pause/resume clears the empty-channel auto-pause flag.
+        self._paused_by_empty_vc = False
 
         self._paused = pause
         if pause:
