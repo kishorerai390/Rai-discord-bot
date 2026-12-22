@@ -982,6 +982,15 @@ class InteractiveController(discord.ui.View):
         return False
 
     async def interaction_check(self, interaction: discord.Interaction):
+        # Acknowledge immediately so slow node/DB work cannot hit Discord's
+        # 3s interaction deadline ("Rem didn't respond in time"). Callbacks
+        # already handle deferred interactions via followup/message edit.
+        try:
+            if not interaction.response.is_done():
+                await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
+
         if not getattr(self.player.node, "_available", False):
             import voicelink
             try:
@@ -1029,7 +1038,19 @@ class InteractiveController(discord.ui.View):
         
         if isinstance(error, voicelink.VoicelinkException):
             return await report(str(error))
-        
+
+        if isinstance(error, (discord.NotFound, discord.InteractionResponded)):
+            # Interaction already expired on Discord's side; notify in-channel.
+            context = getattr(self.player, "bound_channel", None) or getattr(
+                getattr(getattr(self.player, "context", None), "channel", None), None
+            )
+            if context is not None and hasattr(context, "send"):
+                try:
+                    await context.send("⚠️ That control timed out. Please try again.")
+                except Exception:
+                    pass
+            return
+
         await super().on_error(interaction, error, item)
 
 

@@ -268,9 +268,10 @@ class Listeners(commands.Cog):
                         func.logger.info(f"[Lavalink] event=node_recovered node={ident}")
                         self.bot.loop.create_task(self._on_node_recovered(node))
 
-                # 3. Render free-tier Lavalink keep-alive ping every 10 minutes
+                # 3. Render free-tier Lavalink keep-alive ping every 2.5 minutes
+                #    to prevent free-tier spin-down and 404 handshakes.
                 now_ts = time.time()
-                if now_ts - getattr(self, "_last_render_keepalive", 0.0) >= 600:
+                if now_ts - getattr(self, "_last_render_keepalive", 0.0) >= 150:
                     self._last_render_keepalive = now_ts
                     self.bot.loop.create_task(self._ping_render_nodes(cfg_nodes))
 
@@ -488,7 +489,7 @@ class Listeners(commands.Cog):
         except Exception as e:
             func.logger.debug(f"[Sentinel] Watchdog init error: {e}")
 
-    def save_last_session_players(self) -> None:
+    def save_last_session_players(self, *, prune_when_empty: bool = True) -> None:
         """Persist active players so 24/7 sessions can auto-resume after restart."""
         try:
             import json
@@ -505,7 +506,9 @@ class Listeners(commands.Cog):
                         continue
 
             if not player_data:
-                if os.path.exists(Config.LAST_SESSION_FILE_DIR):
+                # Keep the last snapshot on track changes so @Rem play / auto-recall
+                # can still restore the previous session after a queue finishes.
+                if prune_when_empty and os.path.exists(Config.LAST_SESSION_FILE_DIR):
                     os.remove(Config.LAST_SESSION_FILE_DIR)
                 return
 
@@ -515,6 +518,19 @@ class Listeners(commands.Cog):
             os.replace(tmp_path, Config.LAST_SESSION_FILE_DIR)
         except Exception as e:
             func.logger.debug(f"[24/7 Resume] Failed to save session snapshot: {e}")
+
+    def _schedule_session_snapshot(self) -> None:
+        """Throttled snapshot on track changes so recall always has the last song."""
+        now = time.time()
+        if now - float(getattr(self, "_last_track_snapshot_ts", 0.0) or 0.0) < 2.0:
+            return
+        self._last_track_snapshot_ts = now
+        try:
+            self.bot.loop.create_task(
+                asyncio.to_thread(self.save_last_session_players, prune_when_empty=False)
+            )
+        except Exception as exc:
+            func.logger.debug(f"[SessionSnapshot] Failed to schedule snapshot: {exc}")
 
     async def restore_last_session_players(self) -> None:
         """Re-establish connections for players from the last session."""
@@ -725,6 +741,8 @@ class Listeners(commands.Cog):
         except Exception as rec_err:
             func.logger.debug(f"[Analytics] Failed to record track history: {rec_err}")
 
+        self._schedule_session_snapshot()
+
     @commands.Cog.listener()
     async def on_voicelink_track_end(self, player: voicelink.Player, track, reason: str = ""):
         import re
@@ -881,6 +899,7 @@ class Listeners(commands.Cog):
                     await player._play_idle_radio()
                     return
 
+        self._schedule_session_snapshot()
         await player.do_next()
 
     @commands.Cog.listener()
