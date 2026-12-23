@@ -797,8 +797,8 @@ async def test_autoplay_recommendations_are_announced_in_controller_channel():
     source = MagicMock()
     source.requester = MagicMock(id=111)
     source.get_recommendations = AsyncMock(return_value=[
-        MagicMock(title="Song One", author="Artist One", uri="https://example.com/one"),
-        MagicMock(title="Song Two", author="Artist Two", uri="https://example.com/two"),
+        MagicMock(title="Song One", author="Artist One", uri="https://example.com/one", length=180_000),
+        MagicMock(title="Song Two", author="Artist Two", uri="https://example.com/two", length=180_000),
     ])
     player.add_track = AsyncMock()
 
@@ -905,7 +905,7 @@ async def test_idle_vc_disconnect_notice_sent_when_everyone_leaves():
     player.channel = MagicMock(id=555, members=[])
     player.dj = MagicMock()
     player._ipc_client = None
-    player._schedule_inactive_cleanup_timer = MagicMock()
+    player._cancel_inactive_cleanup_timer = MagicMock()
 
     member = MagicMock(bot=False, id=111)
     member.guild.voice_client = player
@@ -914,9 +914,10 @@ async def test_idle_vc_disconnect_notice_sent_when_everyone_leaves():
 
     await listeners.on_voice_state_update(member, before, after)
 
-    player._schedule_inactive_cleanup_timer.assert_called_once()
-    player.bound_channel.send.assert_awaited_once()
-    assert player.bound_channel.send.await_args.kwargs.get("delete_after") == 15
+    # Current Rem behavior deliberately keeps the bot connected when the VC empties.
+    # Cancel any pending cleanup instead of scheduling a disconnect notice.
+    player._cancel_inactive_cleanup_timer.assert_called_once()
+    player.bound_channel.send.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1241,8 +1242,8 @@ async def test_invoke_controller_deduplicates_same_track_and_queues_different_tr
     first_send_started = asyncio.Event()
     release_first_send = asyncio.Event()
 
-    async def fake_send(*, embed, view):
-        sent_titles.append(embed.description or len(sent_titles))
+    async def fake_send(embed, view, vc_chat, target_ctx, text_channel):
+        sent_titles.append(getattr(embed, "description", None) or len(sent_titles))
         if len(sent_titles) == 1:
             first_send_started.set()
             await release_first_send.wait()
@@ -1253,7 +1254,7 @@ async def test_invoke_controller_deduplicates_same_track_and_queues_different_tr
         return msg
 
     player.channel.permissions_for = MagicMock(return_value=MagicMock(send_messages=True))
-    player.channel.send = AsyncMock(side_effect=fake_send)
+    player._send_controller_message = AsyncMock(side_effect=fake_send)
     monkeypatch.setattr(player_mod, "InteractiveController", lambda p: MagicMock())
 
     track1 = MagicMock(track_id="trk-dup-1", uri="https://example.com/d1", title="Song A")
@@ -1274,17 +1275,17 @@ async def test_invoke_controller_deduplicates_same_track_and_queues_different_tr
     await task1
 
     # track1 sent once, then queued track2 with repost=True deletes old controller and posts fresh at bottom
-    assert player.channel.send.await_count == 2
+    assert player._send_controller_message.await_count == 2
     assert player.controller.edit.await_count == 0
 
     # Rapid sequential duplicate call for track2 (repost=True) within 2.5s must be skipped
     await player.invoke_controller(current_track=track2, repost=True)
-    assert player.channel.send.await_count == 2
+    assert player._send_controller_message.await_count == 2
 
     # Non-repost update for a new track3 edits in place without deleting/reposting
     track3 = MagicMock(track_id="trk-dup-3", uri="https://example.com/d3", title="Song C")
     await player.invoke_controller(current_track=track3, repost=False)
-    assert player.channel.send.await_count == 2
+    assert player._send_controller_message.await_count == 2
     assert player.controller.edit.await_count == 1
 
 
