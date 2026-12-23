@@ -84,7 +84,7 @@ def test_node_selection_never_falls_back_to_unhealthy_nodes(monkeypatch):
 def test_node_selection_uses_healthy_vps_and_excludes_unhealthy_nodes(monkeypatch):
     private_render = _mock_node(
         "RAI_PRIVATE_LAVALINK",
-        host="rai-lavalink.onrender.com",
+        host="rem-lavalink.onrender.com",
         latency=2.0,
     )
     unstable_public = _mock_node("SERENETIA_V4", healthy=False, latency=1.0)

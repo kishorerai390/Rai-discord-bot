@@ -172,6 +172,8 @@ async def test_play_falls_back_to_soundcloud_on_track_load_error(monkeypatch):
     import voicelink
 
     monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={}))
+    # Exercise query fallback independently of the node-health recovery gate.
+    monkeypatch.setattr(voicelink.NodePool, "has_available_node", lambda: True)
 
     cog = Basic(bot=MagicMock())
     sc_track = MagicMock(title="Fallback Song", author="SC Artist", uri="https://soundcloud.com/a/b", formatted_length="03:20", length=200000, is_stream=False)
@@ -209,8 +211,11 @@ async def test_play_prefers_soundcloud_during_yt_400_cooldown(monkeypatch):
     import time
     from cogs.basic import Basic
     from voicelink.mongodb import MongoDBHandler
+    import voicelink
 
     monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={}))
+    # Exercise query fallback independently of the node-health recovery gate.
+    monkeypatch.setattr(voicelink.NodePool, "has_available_node", lambda: True)
 
     cog = Basic(bot=MagicMock())
     sc_track = MagicMock(title="Kalyani", author="Artist", uri="https://soundcloud.com/a/kalyani", formatted_length="03:45", length=225000, is_stream=False)

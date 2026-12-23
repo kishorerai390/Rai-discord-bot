@@ -28,6 +28,7 @@ import inspect
 import re
 import unicodedata
 from difflib import SequenceMatcher
+from typing import Optional
 import discord
 import voicelink
 import function as func
