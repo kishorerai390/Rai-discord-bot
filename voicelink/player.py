@@ -1586,7 +1586,7 @@ class Player(VoiceProtocol):
                 asyncio.create_task(self._apply_mood_auto_fx(track))
                 if not getattr(track, "position", 0):
                     asyncio.create_task(self._fade_in_playback())
-            await self.invoke_controller()
+            asyncio.create_task(self.invoke_controller())
             self.start_progress_ticker()
             asyncio.create_task(self.update_voice_status())
 
