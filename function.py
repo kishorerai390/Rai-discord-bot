@@ -96,7 +96,7 @@ def ensure_settings() -> dict:
             "identifier": "SERENETIA_V4"
         },
         "RAI_PRIVATE_LAVALINK": {
-            "host": "rai-lavalink.onrender.com",
+            "host": "rem-lavalink.onrender.com",
             "port": 443,
             "password": "youshallnotpass",
             "secure": True,
