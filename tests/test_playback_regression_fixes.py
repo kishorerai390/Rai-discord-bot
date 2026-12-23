@@ -204,7 +204,8 @@ async def test_do_next_skips_a_track_that_failed_to_start():
 
     assert player.play.await_count == 2
     assert player._current is next_track
-    player.invoke_controller.assert_awaited_once()
+    # Controller publication is owned by the TrackStart event, not do_next().
+    player.invoke_controller.assert_not_awaited()
 
 
 @pytest.mark.asyncio
