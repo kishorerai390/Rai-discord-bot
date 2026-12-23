@@ -317,17 +317,24 @@ async def test_voice_playback_confirmation():
     player = MagicMock()
     player.context = AsyncMock()
     player.guild.id = 1111
+    # Model a real Player state: a MagicMock's unset attributes are MagicMocks,
+    # which cannot be used in the numeric announcement throttle comparison.
+    player._last_announced_ts = 0.0
 
     track = MagicMock()
     track.title = "Verified Song"
     track.uri = "https://example.com/song"
     track.author = "Verified Artist"
     track.formatted_length = "03:45"
+    player.current = track
+    player.is_playing = True
 
-    # When Lavalink sends TrackStartEvent, listener is triggered
+    # When Lavalink sends TrackStartEvent, listener schedules the verified
+    # now-playing announcement; wait for its intentional 2-second validation.
     await listeners_cog.on_voicelink_track_start(player, track)
+    await asyncio.sleep(2.1)
 
-    # Verify that the active playback confirmation is dispatched
+    # Verify that the active playback confirmation is dispatched.
     player.context.send.assert_called_once()
     sent_text = player.context.send.call_args[0][0]
     assert "Now Playing" in sent_text
