@@ -64,6 +64,7 @@ class NekoSongsBot(commands.Bot):
             command_prefix=_determine_prefix,
             intents=intents,
             help_command=None,
+            strip_after_prefix=True,
         )
 
         self.db = MusicDatabase()
