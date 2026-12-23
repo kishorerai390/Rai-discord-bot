@@ -880,14 +880,14 @@ async def test_ping_render_nodes_only_pings_onrender_hosts():
 
     cfg_nodes = {
         "PUBLIC": {"host": "lavalinkv4.serenetia.com", "password": "a", "secure": True},
-        "RENDER": {"host": "rai-lavalink.onrender.com", "password": "secret", "secure": True, "identifier": "RAI_PRIVATE_LAVALINK"},
+        "RENDER": {"host": "rem-lavalink.onrender.com", "password": "secret", "secure": True, "identifier": "RAI_PRIVATE_LAVALINK"},
     }
 
     with patch("aiohttp.ClientSession", FakeSession):
         await listeners._ping_render_nodes(cfg_nodes)
 
     assert len(pinged) == 1
-    assert pinged[0][0] == "https://rai-lavalink.onrender.com/version"
+    assert pinged[0][0] == "https://rem-lavalink.onrender.com/version"
     assert pinged[0][1]["Authorization"] == "secret"
 
 
@@ -1025,7 +1025,7 @@ async def test_track_end_load_failed_circuit_breaker_stops_lofi_loop():
 def test_nodepool_prefers_vps_nodes_over_onrender_host(monkeypatch):
     """Render Web Services lack outbound UDP for Discord voice; VPS nodes must be preferred."""
     from voicelink.pool import NodePool
-    render_node = MagicMock(_identifier="RAI_PRIVATE_LAVALINK", _host="rai-lavalink.onrender.com", is_connected=True, _available=True, is_healthy=True, _last_error_time=0.0, latency_ms=1.0, players={})
+    render_node = MagicMock(_identifier="RAI_PRIVATE_LAVALINK", _host="rem-lavalink.onrender.com", is_connected=True, _available=True, is_healthy=True, _last_error_time=0.0, latency_ms=1.0, players={})
     vps_node = MagicMock(_identifier="SERENETIA_V4", _host="lavalinkv4.serenetia.com", is_connected=True, _available=True, is_healthy=True, _last_error_time=0.0, latency_ms=80.0, players={})
     monkeypatch.setattr(NodePool, "_nodes", {"RAI_PRIVATE_LAVALINK": render_node, "SERENETIA_V4": vps_node})
 
