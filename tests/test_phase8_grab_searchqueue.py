@@ -211,6 +211,7 @@ async def test_play_prefers_soundcloud_during_yt_400_cooldown(monkeypatch):
     import time
     from cogs.basic import Basic
     from voicelink.mongodb import MongoDBHandler
+    import voicelink
 
     monkeypatch.setattr(MongoDBHandler, "get_settings", AsyncMock(return_value={}))
     # Exercise query fallback independently of the node-health recovery gate.
