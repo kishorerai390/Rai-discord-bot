@@ -215,6 +215,9 @@ class Listeners(commands.Cog):
                         lavalink_connected = bool(getattr(player, "_lavalink_connected", getattr(player, "_is_connected", False)))
                         if not discord_connected:
                             continue
+                        await self._auto_pause_if_empty(player)
+                        if getattr(player, "_paused_by_empty_vc", False):
+                            continue
                         if getattr(player, "current", None) is not None and not lavalink_connected:
                             # A current track that lost voice output is handled by
                             # voice recovery; do not also restart it from here.
@@ -833,6 +836,12 @@ class Listeners(commands.Cog):
             )
             reason = "loadFailed"
 
+        if reason == "finished" and not getattr(getattr(player, "queue", None), "is_empty", True):
+            # Queue the next track immediately. Post-playback status, presence
+            # and controller work must not sit in front of the next song.
+            self.bot.loop.create_task(player.do_next())
+            return
+
         if reason == "loadFailed":
             func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting cluster stream recovery.")
             if track and (
@@ -1388,6 +1397,38 @@ class Listeners(commands.Cog):
         await asyncio.sleep(0.05)
         await player.do_next()
 
+    @staticmethod
+    def _has_human_listeners(channel) -> bool:
+        """True when at least one non-bot member is present in the voice channel."""
+        if channel is None:
+            return False
+        return any(not getattr(m, "bot", False) for m in (getattr(channel, "members", None) or []))
+
+    async def _auto_pause_if_empty(self, player) -> bool:
+        """Pause an active player when the last human leaves, without disconnecting."""
+        if player is None or getattr(player, "_paused", False):
+            return False
+        if not getattr(player, "is_playing", False):
+            return False
+        if getattr(player, "_paused_by_empty_vc", False):
+            return False
+        if self._has_human_listeners(getattr(player, "channel", None)):
+            return False
+        try:
+            await player.set_pause(True)
+            player._paused_by_empty_vc = True
+            cancel_timer = getattr(player, "_cancel_inactive_cleanup_timer", None)
+            if callable(cancel_timer):
+                cancel_timer()
+            func.logger.info(
+                f"[Voice] Guild {getattr(getattr(player, 'guild', None), 'id', '?')}: "
+                "auto-paused playback (no human listeners in voice channel)."
+            )
+            return True
+        except Exception as exc:
+            func.logger.debug(f"[Voice] Auto-pause failed: {exc}")
+            return False
+
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
         if member.bot:
@@ -1428,6 +1469,13 @@ class Listeners(commands.Cog):
             if after.channel.id != player.channel.id:
                 is_joined = False
                 
+        if is_joined and getattr(player, "_paused_by_empty_vc", False) and self._has_human_listeners(player.channel):
+            player._paused_by_empty_vc = False
+            try:
+                await player.set_pause(False, member)
+            except Exception as exc:
+                func.logger.debug(f"[Voice] Auto-resume failed in guild {player.guild.id}: {exc}")
+
         if is_joined and player.settings.get("24/7", False):
             if player.is_paused and len([m for m in player.channel.members if not m.bot or not m.voice.self_deaf]) == 1:
                 await player.set_pause(False, member)
@@ -1467,9 +1515,8 @@ class Listeners(commands.Cog):
                 ]
                 if not unmuted:
                     await player.duck_audio(False, duration=0.30)
-            if not player.is_paused and len([m for m in player.channel.members if not m.bot or not m.voice.self_deaf]) == 0:
-                # Stay connected in the voice channel when users leave; never auto-disconnect.
-                player._cancel_inactive_cleanup_timer()
+            # Stay connected in the voice channel when users leave; never auto-disconnect.
+            await self._auto_pause_if_empty(player)
 
         # if dj is not in the channel, find a new DJ
         if player.dj not in player.channel.members:
