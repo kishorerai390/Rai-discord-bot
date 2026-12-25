@@ -163,6 +163,8 @@ class Listeners(commands.Cog):
         self.voicelink = voicelink.NodePool()
         # Track objects may reject ad-hoc attributes; track recovery attempts externally.
         self._recovery_attempted: set[int] = set()
+        # Per-guild single-flight guard: only one recovery at a time per guild.
+        self._guild_recovery_in_progress: set[int] = set()
         # Prevent repeated stuck events from restarting the same source track forever.
         self._stuck_recovery_attempted: dict[tuple[int, str], float] = {}
         self._jumpin_cooldowns: dict[tuple[int, int], float] = {}
@@ -707,7 +709,12 @@ class Listeners(commands.Cog):
                             except Exception:
                                 pass
                     elif is_247 and hasattr(player, "_play_idle_radio"):
-                        await player._play_idle_radio()
+                        # Set in-progress guard before starting
+                        player._idle_radio_in_progress = True
+                        try:
+                            await player._play_idle_radio()
+                        finally:
+                            player._idle_radio_in_progress = False
 
                 restored += 1
                 func.logger.info(f"[24/7 Resume] Restored player for guild {channel.guild.id} in #{channel.name} (247={is_247}, queue={len(queue_tracks)}).")
@@ -872,7 +879,7 @@ class Listeners(commands.Cog):
                 except Exception as fn_err:
                     func.logger.debug(f"[LoadFailed Failover] change_node failed: {fn_err}")
 
-            if track and not getattr(track, "_recovered", False) and track_key not in self._recovery_attempted:
+            if track and not getattr(track, "_recovered", False) and track_key not in self._recovery_attempted and player.guild.id not in self._guild_recovery_in_progress:
                 if len(self._recovery_attempted) > 2048:
                     self._recovery_attempted.clear()
                 self._recovery_attempted.add(track_key)
@@ -951,10 +958,15 @@ class Listeners(commands.Cog):
             pass
 
         # Feature 7: 24/7 Lo-Fi / Ambient Radio Fallback on Queue Finish (Zero Dead Silence)
-        if getattr(getattr(player, "queue", None), "is_empty", False) and not getattr(player, "is_playing", False):
+        if reason != "loadFailed" and getattr(getattr(player, "queue", None), "is_empty", False) and not getattr(player, "is_playing", False):
             if getattr(player, "is_247", False) or (hasattr(player, "settings") and player.settings.get("24/7", False)):
                 if hasattr(player, "_play_idle_radio"):
-                    await player._play_idle_radio()
+                    # Set in-progress guard before starting
+                    player._idle_radio_in_progress = True
+                    try:
+                        await player._play_idle_radio()
+                    finally:
+                        player._idle_radio_in_progress = False
                     return
 
         await player.do_next()
