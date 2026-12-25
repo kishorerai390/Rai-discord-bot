@@ -1541,6 +1541,8 @@ class Basic(commands.Cog):
         if player:
             player.settings.update(updates)
             if new_val and not player.is_playing and player.queue.is_empty:
+                # Set in-progress guard to prevent duplicate idle-radio startup
+                player._idle_radio_in_progress = True
                 self.bot.loop.create_task(player._play_idle_radio())
 
         status_text = "Enabled ✅" if new_val else "Disabled ❌"
