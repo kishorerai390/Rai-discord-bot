@@ -880,9 +880,13 @@ class Listeners(commands.Cog):
                     func.logger.debug(f"[LoadFailed Failover] change_node failed: {fn_err}")
 
             if track and not getattr(track, "_recovered", False) and track_key not in self._recovery_attempted and player.guild.id not in self._guild_recovery_in_progress:
-                if len(self._recovery_attempted) > 2048:
-                    self._recovery_attempted.clear()
-                self._recovery_attempted.add(track_key)
+                self._guild_recovery_in_progress.add(player.guild.id)
+                try:
+                    if len(self._recovery_attempted) > 2048:
+                        self._recovery_attempted.clear()
+                    self._recovery_attempted.add(track_key)
+                finally:
+                    self._guild_recovery_in_progress.discard(player.guild.id)
 
                 clean_title = re.sub(r'\(.*?\)|\[.*?\]', '', getattr(track, "title", "")).split("|")[0].strip()
                 author = getattr(track, "author", "")
