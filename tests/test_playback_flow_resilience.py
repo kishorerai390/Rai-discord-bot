@@ -1561,3 +1561,42 @@ async def test_track_exception_and_load_failed_event_are_handled_once(first_even
     assert player.do_next.await_count == 1
     assert player._consecutive_stream_failures == 1
 
+
+
+def test_pre_start_track_failure_events_keep_current_track_metadata():
+    """Lavalink may fail a track before TrackStart; events must retain _current."""
+    from types import SimpleNamespace
+    from voicelink.events import TrackEndEvent, TrackExceptionEvent, TrackStuckEvent
+
+    current_track = SimpleNamespace(track_id="encoded-track-123", title="KALYANI")
+    player = SimpleNamespace(_current=current_track, _ending_track=None)
+
+    ended = TrackEndEvent({"reason": "loadFailed"}, player)
+    exception = TrackExceptionEvent(
+        {"exception": {"severity": "common", "message": "HTTP 400", "cause": ""}},
+        player,
+    )
+    stuck = TrackStuckEvent({"thresholdMs": 10000}, player)
+
+    assert ended.track is current_track
+    assert ended.handler_args == (player, current_track, "loadFailed")
+    assert exception.track is current_track
+    assert exception.handler_args[0:2] == (player, current_track)
+    assert stuck.track is current_track
+    assert "encoded-track-123" in repr(ended)
+
+
+def test_track_end_event_falls_back_to_ending_track_and_repr_handles_missing_track():
+    from types import SimpleNamespace
+    from voicelink.events import TrackEndEvent
+
+    previous_track = SimpleNamespace(track_id="previous-track")
+    player = SimpleNamespace(_current=None, _ending_track=previous_track)
+    event = TrackEndEvent({"reason": "finished"}, player)
+    assert event.track is previous_track
+
+    empty_player = SimpleNamespace(_current=None, _ending_track=None)
+    empty_event = TrackEndEvent({"reason": "loadFailed"}, empty_player)
+    assert empty_event.track is None
+    assert "track_id=None" in repr(empty_event)
+
