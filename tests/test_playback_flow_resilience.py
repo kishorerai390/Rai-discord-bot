@@ -274,6 +274,7 @@ async def test_track_exception_yt_400_prioritizes_soundcloud_and_sanitizes_stack
     )
 
     assert seen_queries[0].startswith("scsearch:")
+    assert any(query.startswith("spsearch:") for query in seen_queries)
     assert getattr(player._node, "_last_error_time", 0.0) > 0.0
     player.context.send.assert_awaited_once()
     sent_msg = player.context.send.await_args.args[0]
@@ -1520,3 +1521,43 @@ async def test_application_emojis_registry_and_sync():
     pe = get_partial_emoji("musicbeat")
     assert pe.id == 1579559019796766792
     assert pe.animated is True
+
+
+@pytest.mark.parametrize("first_event", ["exception", "load_failed"])
+@pytest.mark.asyncio
+async def test_track_exception_and_load_failed_event_are_handled_once(first_event):
+    """The exception and loadFailed events for one Lavalink track must not race queue advancement."""
+    bot = MagicMock()
+    bot.change_presence = AsyncMock()
+    bot.http = MagicMock()
+    bot.http.request = AsyncMock()
+    listeners = Listeners(bot)
+    player, _ = create_mock_player(bot=bot)
+    player.context.send = AsyncMock()
+    player.get_tracks = AsyncMock(return_value=None)
+
+    track = MagicMock()
+    track.title = "Mascara"
+    track.author = "Vijay Antony"
+    track.length = 180000
+    track._recovered = False
+    error = {
+        "message": (
+            "(yts.version: 1.18.2) All clients failed to load the item. "
+            "Client [IOS] failed: Invalid status code for player api response: 400"
+        )
+    }
+
+    from music_bot.services.resolver_service import AudioResolver
+    with patch.object(AudioResolver, "search", new=AsyncMock(return_value=[])), \\
+         patch("asyncio.sleep", new=AsyncMock()):
+        if first_event == "exception":
+            await listeners.on_voicelink_track_exception(player, track, error)
+            await listeners.on_voicelink_track_end(player, track, reason="loadFailed")
+        else:
+            await listeners.on_voicelink_track_end(player, track, reason="loadFailed")
+            await listeners.on_voicelink_track_exception(player, track, error)
+
+    assert player.do_next.await_count == 1
+    assert player._consecutive_stream_failures == 1
+
