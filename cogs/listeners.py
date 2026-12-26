@@ -1437,6 +1437,32 @@ class Listeners(commands.Cog):
         await asyncio.sleep(0.05)
         await player.do_next()
 
+    async def _maybe_auto_recall_on_join(self, player, member) -> None:
+        """Restore a saved session when someone joins the bot's idle voice channel."""
+        try:
+            if getattr(player, "current", None) or not getattr(getattr(player, "queue", None), "is_empty", True):
+                return
+            now = time.time()
+            if now - float(getattr(player, "_vc_recall_attempted_at", 0.0) or 0.0) < 60.0:
+                return
+            from voicelink.session_recall import _load_snapshot
+
+            snapshot = _load_snapshot(int(player.guild.id), int(getattr(player.channel, "id", 0) or 0))
+            if not snapshot:
+                return
+            player._vc_recall_attempted_at = now
+
+            async def _restore():
+                from voicelink.session_recall import recall_session_for_player
+                await recall_session_for_player(player, requester=member)
+
+            self.bot.loop.create_task(_restore())
+            func.logger.info(
+                f"[SessionRecall] Scheduling auto-recall for guild {player.guild.id} after {member.id} joined."
+            )
+        except Exception as exc:
+            func.logger.debug(f"[SessionRecall] Auto-recall on join skipped: {exc}")
+
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
         if member.bot:
@@ -1477,6 +1503,9 @@ class Listeners(commands.Cog):
             if after.channel.id != player.channel.id:
                 is_joined = False
                 
+        if is_joined and not member.bot:
+            await self._maybe_auto_recall_on_join(player, member)
+
         if is_joined and player.settings.get("24/7", False):
             if player.is_paused and len([m for m in player.channel.members if not m.bot or not m.voice.self_deaf]) == 1:
                 await player.set_pause(False, member)

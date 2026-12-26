@@ -177,6 +177,10 @@ class Node:
         self._reconnect_attempts: int = 0
         self._last_error: str = ""
         self._last_replay_at: float = 0.0
+        # Voice-WebSocket health telemetry used to rank nodes by real playback
+        # stability rather than REST /stats alone.
+        self._voice_drop_events: int = 0
+        self._last_voice_drop_ts: float = 0.0
         # Lavalink v4 marks a websocket handshake that resumed an existing
         # session with ``resumed: true``; in that case audio is already
         # restored and replaying it would restart/cut the current song.
@@ -1200,6 +1204,9 @@ class NodePool:
                 lat += 50000.0
             if str(getattr(n, "_host", "")).endswith(".onrender.com"):
                 lat += 100000.0
+            # Penalise nodes with recent Discord voice WebSocket drops.
+            if (now - float(getattr(n, "_last_voice_drop_ts", 0.0) or 0.0)) < 120.0:
+                lat += min(int(getattr(n, "_voice_drop_events", 0) or 0), 10) * 5000.0
             return (local_p * 40) + lat
 
         return min(available_nodes, key=node_score)
@@ -1246,6 +1253,8 @@ class NodePool:
             node.last_probe_time = time.time()
             node._last_error_time = 0.0
             node._retry_after = 0.0
+            if (time.time() - float(getattr(node, "_last_voice_drop_ts", 0.0) or 0.0)) > 300.0:
+                node._voice_drop_events = 0
             return True
         except Exception:
             node.consecutive_probe_failures = getattr(node, "consecutive_probe_failures", 0) + 1
@@ -1274,7 +1283,13 @@ class NodePool:
                             and n != node
                         ]
                         if healthy_nodes:
-                            best = min(healthy_nodes, key=lambda x: getattr(x, "latency_ms", 9999))
+                            best = min(
+                                healthy_nodes,
+                                key=lambda x: (
+                                    getattr(x, "latency_ms", 9999)
+                                    + min(int(getattr(x, "_voice_drop_events", 0) or 0), 10) * 5000
+                                ),
+                            )
                             try:
                                 await player.change_node(best._identifier)
                             except Exception:
