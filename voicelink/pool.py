@@ -1089,6 +1089,11 @@ class NodePool:
     def node_count(self) -> Optional[Node]:
         return len(self._nodes.values())
     
+    @staticmethod
+    def _is_voice_quarantined(node) -> bool:
+        """True while a node is temporarily barred after repeated voice drops."""
+        return float(getattr(node, "_voice_quarantine_until", 0.0) or 0.0) > time.time()
+
     @classmethod
     def get_best_node(cls, *, algorithm: NodeAlgorithm) -> Node:
         """Fetches the best node based on an NodeAlgorithm.
@@ -1110,6 +1115,7 @@ class NodePool:
             if getattr(node, "_available", False)
             and getattr(node, "is_connected", False)
             and getattr(node, "is_healthy", True)
+            and not cls._is_voice_quarantined(node)
             and (
                 not getattr(node, "_last_error_time", 0)
                 or (now - node._last_error_time) > 60
@@ -1134,6 +1140,7 @@ class NodePool:
             if getattr(node, "_available", False)
             and getattr(node, "is_connected", False)
             and getattr(node, "is_healthy", True)
+            and not cls._is_voice_quarantined(node)
         ]
         if identifier:
             nodes = [node for node in nodes if node._identifier == identifier]
@@ -1174,6 +1181,7 @@ class NodePool:
             if getattr(node, "_available", False)
             and getattr(node, "is_connected", False)
             and getattr(node, "is_healthy", True)
+            and not cls._is_voice_quarantined(node)
             and (
                 not getattr(node, "_last_error_time", 0)
                 or (now - node._last_error_time) > 60
@@ -1233,6 +1241,10 @@ class NodePool:
             or not node.is_connected
         ):
             return False
+        # A REST /stats probe cannot tell us whether Discord voice WebSockets
+        # are healthy; keep the quarantine until it expires.
+        if cls._is_voice_quarantined(node):
+            return False
         start_t = time.monotonic()
         try:
             resp = await node.send(RequestMethod.GET, "stats")
@@ -1270,6 +1282,7 @@ class NodePool:
                             n for n in cls._nodes.values()
                             if getattr(n, "_available", False)
                             and getattr(n, "is_healthy", True)
+                            and not cls._is_voice_quarantined(n)
                             and n.is_connected
                             and n != node
                         ]
