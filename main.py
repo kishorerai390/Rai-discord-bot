@@ -1582,10 +1582,13 @@ def ensure_lavalink():
             func.logger.error(f"Failed to spawn Lavalink: {e}")
 
 def run_bot_with_rate_limit_backoff(bot_instance, bot_token: str, *, sleep_fn=None) -> None:
-    """Run the Discord bot with exponential backoff on startup HTTP 429 to prevent Render crash-restart loops."""
+    """Retry Discord startup 429s without retrying before Discord's requested delay."""
+    import json
     import time
+
     if sleep_fn is None:
         sleep_fn = time.sleep
+
     attempt = 0
     while True:
         try:
@@ -1597,18 +1600,59 @@ def run_bot_with_rate_limit_backoff(bot_instance, bot_token: str, *, sleep_fn=No
         except discord.errors.HTTPException as exc:
             if getattr(exc, "status", None) != 429:
                 raise
+
             attempt += 1
+            response = getattr(exc, "response", None)
+            headers = getattr(response, "headers", {}) or {}
             retry_after = getattr(exc, "retry_after", None)
+            body_code = None
+            body_message = None
+            body_global = False
+
+            # discord.py versions differ in which response details they expose.
+            # Prefer the structured JSON retry_after, then the Retry-After header.
             try:
-                header_delay = float(retry_after) if retry_after is not None else 0.0
+                payload = json.loads(getattr(exc, "text", "") or "{}")
+                if isinstance(payload, dict):
+                    if retry_after is None:
+                        retry_after = payload.get("retry_after")
+                    body_code = payload.get("code")
+                    body_message = payload.get("message")
+                    body_global = bool(payload.get("global", False))
             except (TypeError, ValueError):
-                header_delay = 0.0
+                pass
+
+            if retry_after is None:
+                retry_after = headers.get("Retry-After") or headers.get("retry-after")
+            try:
+                server_delay = max(0.0, float(retry_after)) if retry_after is not None else 0.0
+            except (TypeError, ValueError):
+                server_delay = 0.0
+
             backoff_delay = min(300.0, 60.0 * (2 ** min(attempt - 1, 3)))
-            wait_seconds = max(backoff_delay, min(header_delay, 600.0))
+            # Never cap Discord's requested delay downward; doing so can cause
+            # repeated 429s and extend the lockout.
+            wait_seconds = max(backoff_delay, server_delay)
+            scope = headers.get("X-RateLimit-Scope") or headers.get("x-ratelimit-scope") or "unknown"
+            bucket = headers.get("X-RateLimit-Bucket") or headers.get("x-ratelimit-bucket") or "unknown"
+            global_header = headers.get("X-RateLimit-Global") or headers.get("x-ratelimit-global") or str(body_global)
+            safe_message = str(body_message or "unavailable").replace("\\n", " ")[:180]
+
             func.logger.warning(
-                f"[STARTUP] Discord login rate-limited (429); keeping health server alive and retrying in {wait_seconds:.0f}s (attempt {attempt})..."
+                "[STARTUP] Discord login rate-limited: status=429, attempt=%s, "
+                "retry_after=%.3fs, wait=%.0fs, global=%s, scope=%s, bucket=%s, "
+                "discord_code=%s, message=%s. Health server remains available.",
+                attempt,
+                server_delay,
+                wait_seconds,
+                global_header,
+                scope,
+                bucket,
+                body_code if body_code is not None else "unknown",
+                safe_message,
             )
             sleep_fn(wait_seconds)
+
             if hasattr(bot_instance, "clear"):
                 bot_instance.clear()
             http_client = getattr(bot_instance, "http", None)
