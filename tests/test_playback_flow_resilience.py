@@ -1549,14 +1549,14 @@ async def test_track_exception_and_load_failed_event_are_handled_once(first_even
     }
 
     from music_bot.services.resolver_service import AudioResolver
-    with patch.object(AudioResolver, "search", new=AsyncMock(return_value=[])), \\
-         patch("asyncio.sleep", new=AsyncMock()):
-        if first_event == "exception":
-            await listeners.on_voicelink_track_exception(player, track, error)
-            await listeners.on_voicelink_track_end(player, track, reason="loadFailed")
-        else:
-            await listeners.on_voicelink_track_end(player, track, reason="loadFailed")
-            await listeners.on_voicelink_track_exception(player, track, error)
+    with patch.object(AudioResolver, "search", new=AsyncMock(return_value=[])):
+        with patch("asyncio.sleep", new=AsyncMock()):
+            if first_event == "exception":
+                await listeners.on_voicelink_track_exception(player, track, error)
+                await listeners.on_voicelink_track_end(player, track, reason="loadFailed")
+            else:
+                await listeners.on_voicelink_track_end(player, track, reason="loadFailed")
+                await listeners.on_voicelink_track_exception(player, track, error)
 
     assert player.do_next.await_count == 1
     assert player._consecutive_stream_failures == 1
