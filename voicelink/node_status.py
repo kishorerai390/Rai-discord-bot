@@ -8,6 +8,7 @@ in-memory registry used to hold a ``/play`` request while a node recovers.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
@@ -129,9 +130,19 @@ class PendingPlayback:
 class PendingPlaybackRegistry:
     """Bounded, deduplicated registry of requests waiting for node recovery."""
 
-    def __init__(self, max_entries: int = 500) -> None:
+    def __init__(self, max_entries: int = 500, max_age_seconds: float = 600.0) -> None:
         self._max_entries = max(1, int(max_entries))
+        self._max_age_seconds = max(30.0, float(max_age_seconds))
         self._entries: Dict[Tuple[int, int, str, str, str], PendingPlayback] = {}
+        self._added_at: Dict[Tuple[int, int, str, str, str], float] = {}
+
+    def _prune_expired(self) -> None:
+        """Drop requests older than the TTL so old songs never play hours later."""
+        cutoff = time.monotonic() - self._max_age_seconds
+        expired = [key for key, ts in self._added_at.items() if ts < cutoff]
+        for key in expired:
+            self._entries.pop(key, None)
+            self._added_at.pop(key, None)
 
     @staticmethod
     def _key(
@@ -154,12 +165,16 @@ class PendingPlaybackRegistry:
         end: str = "0",
     ) -> bool:
         """Store a request. Returns False when it is already pending (no duplicates)."""
+        self._prune_expired()
         key = self._key(guild_id, requester_id, query, start, end)
         if key in self._entries:
             return False
         if len(self._entries) >= self._max_entries:
             # Drop the oldest waiting request; recovery cannot wait forever.
-            self._entries.pop(next(iter(self._entries)))
+            oldest = next(iter(self._entries))
+            self._entries.pop(oldest)
+            self._added_at.pop(oldest, None)
+        self._added_at[key] = time.monotonic()
         self._entries[key] = PendingPlayback(
             guild_id=int(guild_id),
             requester_id=int(requester_id),
@@ -170,18 +185,23 @@ class PendingPlaybackRegistry:
         return True
 
     def guild_ids(self) -> List[int]:
+        self._prune_expired()
         return sorted({entry.guild_id for entry in self._entries.values()})
 
     def drain(self, guild_id: int) -> List[PendingPlayback]:
         """Remove and return every pending request for a guild (exactly once)."""
+        self._prune_expired()
         keys = [key for key, entry in self._entries.items() if entry.guild_id == int(guild_id)]
         entries = [self._entries.pop(key) for key in keys]
+        for key in keys:
+            self._added_at.pop(key, None)
         return entries
 
     def clear_guild(self, guild_id: int) -> None:
         self.drain(guild_id)
 
     def size(self) -> int:
+        self._prune_expired()
         return len(self._entries)
 
 
