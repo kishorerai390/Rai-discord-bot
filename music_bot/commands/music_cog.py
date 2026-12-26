@@ -1581,10 +1581,42 @@ class MusicCog(commands.Cog, name="Music"):
         top="Play next / insert at the top of the queue (JukeBot style)",
     )
     async def music_play(self, interaction: discord.Interaction, query: str, top: bool = False) -> None:
-        await self.ensure_deferred(interaction, ephemeral=False)
+        # Defer the interaction response immediately to avoid Discord's 3-second deadline.
+        # This prevents "The application did not respond" errors.
+        if not await self.ensure_deferred(interaction, ephemeral=False):
+            # Defer failed (interaction already responded or timed out).
+            # Send an ephemeral error and return early - do not attempt a second response.
+            if not interaction.response.is_done():
+                try:
+                    await interaction.response.send_message(
+                        "? The request timed out. Please try again with `/play`.",
+                        ephemeral=True,
+                    )
+                except Exception:
+                    pass
+            return
+
+        # Check user permissions (voice channel, etc.) after defer.
         if not await self._check_permissions(interaction):
             return
-        await self._play_query(interaction, query, top=top)
+
+        # Execute the play query. All responses use followup.send since we've
+        # already deferred past Discord's 3-second interaction window.
+        try:
+            await self._play_query(interaction, query, top=top)
+        except Exception as e:
+            import logging
+            logger = logging.getLogger("NekoSongs.Client")
+            logger.error(f"[Playback] Error in music_play: {e}", exc_info=True)
+            if not interaction.response.is_done():
+                try:
+                    await interaction.followup.send(
+                        "? An error occurred while playing the requested song. "
+                        "Check the console logs for details.",
+                        ephemeral=True,
+                    )
+                except Exception:
+                    pass
 
     @music_play.autocomplete("query")
     async def music_play_autocomplete(
