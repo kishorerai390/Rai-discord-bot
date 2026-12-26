@@ -163,6 +163,9 @@ class Listeners(commands.Cog):
         self.voicelink = voicelink.NodePool()
         # Track objects may reject ad-hoc attributes; track recovery attempts externally.
         self._recovery_attempted: set[int] = set()
+        # TrackEnd(loadFailed) and TrackException can describe the same failed Lavalink track.
+        # Claim each guild/track pair once so recovery and queue advancement cannot race.
+        self._failed_track_event_claims: dict[tuple[int, int], float] = {}
         # Prevent repeated stuck events from restarting the same source track forever.
         self._stuck_recovery_attempted: dict[tuple[int, str], float] = {}
         self._jumpin_cooldowns: dict[tuple[int, int], float] = {}
@@ -179,6 +182,32 @@ class Listeners(commands.Cog):
         bot.loop.create_task(self.start_nodes())
         bot.loop.create_task(self.restore_last_session_players())
         bot.loop.create_task(self.self_healing_watchdog())
+
+    def _claim_failed_track_event(self, player, track) -> bool:
+        """Return True for the first failure event observed for a guild/track pair."""
+        if track is None:
+            return True
+        guild_id = getattr(getattr(player, "guild", None), "id", None)
+        if guild_id is None:
+            return True
+
+        now = time.monotonic()
+        claims = self._failed_track_event_claims
+        if len(claims) >= 1024:
+            cutoff = now - 300.0
+            self._failed_track_event_claims = {
+                key: claimed_at for key, claimed_at in claims.items()
+                if claimed_at >= cutoff
+            }
+            claims = self._failed_track_event_claims
+            if len(claims) >= 2048:
+                claims.clear()
+
+        key = (int(guild_id), id(track))
+        if key in claims:
+            return False
+        claims[key] = now
+        return True
 
     async def ensure_nodes_connected(self) -> None:
         """Immediately verifies and connects all configured nodes."""
@@ -738,6 +767,10 @@ class Listeners(commands.Cog):
     @commands.Cog.listener()
     async def on_voicelink_track_start(self, player: voicelink.Player, track, _=None):
         """Announce active track with interactive music player controller, and update bot & voice status."""
+        if track is not None:
+            guild_id = getattr(getattr(player, "guild", None), "id", None)
+            if guild_id is not None:
+                self._failed_track_event_claims.pop((int(guild_id), id(track)), None)
         try:
             if track and getattr(player, "context", None) and hasattr(player.context, "send"):
                 announce_key = (
@@ -832,6 +865,13 @@ class Listeners(commands.Cog):
                 "Upstream stream dropped. Triggering seamless audio recovery..."
             )
             reason = "loadFailed"
+
+        if reason == "loadFailed" and track is not None and not self._claim_failed_track_event(player, track):
+            func.logger.debug(
+                f"[Playback] Ignoring duplicate loadFailed event for guild {player.guild.id}, "
+                f"track '{getattr(track, 'title', 'unknown')}'."
+            )
+            return
 
         if reason == "loadFailed":
             func.logger.warning(f"[Playback] Track '{getattr(track, 'title', '')}' failed (loadFailed). Attempting cluster stream recovery.")
@@ -1245,6 +1285,12 @@ class Listeners(commands.Cog):
     async def on_voicelink_track_exception(self, player: voicelink.Player, track, error: dict):
         """Recover a failed track without immediately advancing past the fallback."""
         import re
+        if track is not None and not self._claim_failed_track_event(player, track):
+            func.logger.debug(
+                f"[Playback] Ignoring duplicate failure event for guild {player.guild.id}, "
+                f"track '{getattr(track, 'title', 'unknown')}'."
+            )
+            return
         if getattr(player, "_node", None) is not None:
             player._node._last_error_time = time.time()
         track_key = id(track) if track else None
@@ -1306,6 +1352,9 @@ class Listeners(commands.Cog):
                 queries = [f"scsearch:{base_q}"]
                 if clean_title and clean_title != base_q:
                     queries.append(f"scsearch:{clean_title}")
+                # Spotify metadata search is an independent fallback when YouTube's
+                # player clients are blocked; keep SoundCloud as the first choice.
+                queries.append(f"spsearch:{base_q}")
             else:
                 queries = [f"ytmsearch:{base_q}", f"ytsearch:{base_q}", f"scsearch:{base_q}"]
 

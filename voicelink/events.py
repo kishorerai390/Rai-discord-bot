@@ -71,15 +71,19 @@ class TrackEndEvent(VoicelinkEvent):
 
     def __init__(self, data: dict, player: Player):
         self.player: Player = player
-        self.track = self.player._ending_track
+        # A track may fail before TrackStartEvent is emitted. In that case
+        # _ending_track is still None, while _current still identifies the
+        # requested track until _dispatch_event clears it below.
+        self.track = getattr(self.player, "_current", None) or getattr(self.player, "_ending_track", None)
         self.reason: str = data["reason"]
 
         # on_voicelink_track_end(player, track, reason)
         self.handler_args = self.player, self.track, self.reason
 
     def __repr__(self) -> str:
+        track_id = getattr(self.track, "track_id", None)
         return (
-            f"<Voicelink.TrackEndEvent player={self.player} track_id={self.track.track_id} "
+            f"<Voicelink.TrackEndEvent player={self.player} track_id={track_id} "
             f"reason={self.reason}>"
         )
 
@@ -93,7 +97,7 @@ class TrackStuckEvent(VoicelinkEvent):
 
     def __init__(self, data: dict, player: Player):
         self.player: Player = player
-        self.track = self.player._ending_track
+        self.track = getattr(self.player, "_current", None) or getattr(self.player, "_ending_track", None)
         self.threshold: float = data["thresholdMs"]
 
         # on_voicelink_track_stuck(player, track, threshold)
@@ -112,7 +116,9 @@ class TrackExceptionEvent(VoicelinkEvent):
 
     def __init__(self, data: dict, player: Player):
         self.player: Player = player
-        self.track = self.player._ending_track
+        # TrackException can arrive before TrackStartEvent as well; preserve
+        # the current request so recovery can re-resolve it instead of skipping it.
+        self.track = getattr(self.player, "_current", None) or getattr(self.player, "_ending_track", None)
         self.exception: dict = data.get("exception", {
             "severity": "",
             "message": "",
