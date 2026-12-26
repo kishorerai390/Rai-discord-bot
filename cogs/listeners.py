@@ -767,6 +767,10 @@ class Listeners(commands.Cog):
     @commands.Cog.listener()
     async def on_voicelink_track_start(self, player: voicelink.Player, track, _=None):
         """Announce active track with interactive music player controller, and update bot & voice status."""
+        if track is not None:
+            guild_id = getattr(getattr(player, "guild", None), "id", None)
+            if guild_id is not None:
+                self._failed_track_event_claims.pop((int(guild_id), id(track)), None)
         try:
             if track and getattr(player, "context", None) and hasattr(player.context, "send"):
                 announce_key = (
